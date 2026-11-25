@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowUp,
+  ArrowRight,
   Check,
   ChevronDown,
+  Mic,
+  MicOff,
   Plus,
   Shield,
   Square,
@@ -14,6 +16,25 @@ export interface PendingImage {
   mimeType: string;
   dataBase64: string;
   name: string;
+}
+
+interface SpeechRecLike {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((ev: { results: ArrayLike<{ 0: { transcript: string }; isFinal: boolean }> }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+function getSpeechCtor(): (new () => SpeechRecLike) | null {
+  const w = window as unknown as {
+    SpeechRecognition?: new () => SpeechRecLike;
+    webkitSpeechRecognition?: new () => SpeechRecLike;
+  };
+  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
 function ConfigPopover({
@@ -62,7 +83,7 @@ function ConfigPopover({
         className={`inline-flex max-w-[155px] items-center gap-1 rounded-lg px-2 py-1 text-[12px] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] ${
           mutedStyle
             ? 'font-normal text-[var(--ink-muted)]'
-            : 'font-medium text-[var(--ink-secondary)]'
+            : 'font-medium text-[var(--ink-body)]'
         }`}
       >
         {prefixIcon}
@@ -196,7 +217,11 @@ export function Composer({
 }) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const speechRef = useRef<SpeechRecLike | null>(null);
   const [slashIdx, setSlashIdx] = useState(0);
+  const [listening, setListening] = useState(false);
+
+  const hasSpeech = useMemo(() => Boolean(getSpeechCtor()), []);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -204,6 +229,40 @@ export function Composer({
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
   }, [prompt]);
+
+  useEffect(() => {
+    return () => {
+      speechRef.current?.stop();
+    };
+  }, []);
+
+  const toggleVoice = () => {
+    if (listening) {
+      speechRef.current?.stop();
+      setListening(false);
+      return;
+    }
+    const Ctor = getSpeechCtor();
+    if (!Ctor) return;
+    const rec = new Ctor();
+    rec.lang = 'vi-VN';
+    rec.continuous = false;
+    rec.interimResults = false;
+    rec.onresult = (ev) => {
+      let spoken = '';
+      for (let i = 0; i < ev.results.length; i += 1) {
+        spoken += ev.results[i][0].transcript;
+      }
+      if (spoken.trim()) {
+        onPromptChange(prompt ? `${prompt.trimEnd()} ${spoken.trim()}` : spoken.trim());
+      }
+    };
+    rec.onerror = () => setListening(false);
+    rec.onend = () => setListening(false);
+    speechRef.current = rec;
+    setListening(true);
+    rec.start();
+  };
 
   const matchingSlash = useMemo(() => {
     if (!prompt.startsWith('/') || prompt.includes(' ') || slashCommands.length === 0) {
@@ -234,7 +293,7 @@ export function Composer({
   };
 
   return (
-    <div className="shrink-0 bg-[var(--bg-canvas)] px-3 sm:px-6 pt-1.5 pb-[max(0.8rem,env(safe-area-inset-bottom))]">
+    <div className="shrink-0 bg-[var(--bg-canvas)] px-3 sm:px-6 pt-1.5 pb-[max(0.85rem,env(safe-area-inset-bottom))]">
       <div className="relative mx-auto w-full max-w-[46rem]">
         {matchingSlash.length > 0 && (
           <div className="absolute inset-x-0 bottom-full mb-2 z-30 rounded-xl bg-[var(--bg-elevated)] p-1.5 shadow-[var(--shadow-popover)]">
@@ -266,7 +325,7 @@ export function Composer({
             e.preventDefault();
             if (canSend && !isRunning) onSend();
           }}
-          className="rounded-[18px] border border-[var(--border-subtle)] bg-[var(--bg-composer)] transition-colors focus-within:border-[var(--border-focus)]"
+          className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-composer)] shadow-[var(--composer-halo)] transition-colors focus-within:border-[var(--border-focus)]"
         >
           {images.length > 0 && (
             <div className="flex flex-wrap gap-1.5 px-3 pt-2.5">
@@ -321,7 +380,7 @@ export function Composer({
               }
             }}
             rows={1}
-            placeholder="Nhập yêu cầu, / cho lệnh, dán ảnh trực tiếp..."
+            placeholder="Ask anything, @ to mention, / for actions"
             className="block w-full resize-none bg-transparent px-3.5 pt-3 pb-1.5 text-[13.5px] leading-relaxed text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none"
           />
 
@@ -372,6 +431,22 @@ export function Composer({
 
               {contextPct !== null && <ContextRing pct={contextPct} />}
 
+              {hasSpeech && (
+                <button
+                  type="button"
+                  onClick={toggleVoice}
+                  title={listening ? 'Dừng ghi âm' : 'Nhập bằng giọng nói'}
+                  aria-label="Nhập bằng giọng nói"
+                  className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition ${
+                    listening
+                      ? 'bg-[var(--status-error-bg)] text-[var(--status-error)] animate-pulse'
+                      : 'text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  {listening ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+                </button>
+              )}
+
               {isRunning ? (
                 <button
                   type="button"
@@ -387,9 +462,9 @@ export function Composer({
                   type="submit"
                   disabled={!canSend}
                   aria-label="Gửi tin nhắn"
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--cta-fill)] text-[var(--cta-ink)] transition hover:bg-[var(--cta-fill-hover)] disabled:opacity-28"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--cta-fill)] text-[var(--cta-ink)] transition hover:bg-[var(--cta-fill-hover)] disabled:bg-[var(--bg-hover)] disabled:text-[var(--ink-muted)] disabled:opacity-100"
                 >
-                  <ArrowUp className="h-3.5 w-3.5" strokeWidth={2.4} />
+                  <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.2} />
                 </button>
               )}
             </div>

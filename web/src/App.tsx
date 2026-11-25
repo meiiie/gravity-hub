@@ -345,6 +345,14 @@ export default function App() {
     [detail]
   );
 
+  const defaultNewCwd = useMemo(() => {
+    if (detail?.summary.projectPath) return detail.summary.projectPath;
+    for (const g of projects) {
+      if (g.path) return g.path;
+    }
+    return null;
+  }, [detail, projects]);
+
   const handlePairSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError(null);
@@ -516,7 +524,9 @@ export default function App() {
       activeSessionId={activeSessionId}
       wsConnected={wsConnected}
       theme={theme}
+      defaultNewCwd={defaultNewCwd}
       onToggleTheme={toggleTheme}
+      onToggleDesktopSidebar={() => setDesktopSidebarOpen((v) => !v)}
       onSelectSession={openSession}
       onCreateSession={handleCreateSession}
       onPinProject={handlePinProject}

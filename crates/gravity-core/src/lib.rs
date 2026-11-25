@@ -146,9 +146,15 @@ impl HubRuntime {
             None => (false, None),
         };
 
+        let hostname = std::env::var("COMPUTERNAME")
+            .or_else(|_| std::env::var("HOSTNAME"))
+            .unwrap_or_else(|_| "gravity-host".to_string())
+            .to_ascii_lowercase();
+
         HubHealthResponse {
             status: "ok".to_string(),
             version: env!("CARGO_PKG_VERSION").to_string(),
+            hostname,
             agy_available,
             agy_version,
             active_sessions,

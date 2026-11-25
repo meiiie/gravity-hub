@@ -113,6 +113,7 @@ export interface SessionDetail {
 export interface HubHealthResponse {
   status: string;
   version: string;
+  hostname: string;
   agyAvailable: boolean;
   agyVersion: string | null;
   activeSessions: number;

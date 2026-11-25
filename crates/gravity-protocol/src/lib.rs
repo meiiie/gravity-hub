@@ -325,6 +325,7 @@ pub struct CreateSessionRequest {
 pub struct HubHealthResponse {
     pub status: String,
     pub version: String,
+    pub hostname: String,
     pub agy_available: bool,
     pub agy_version: Option<String>,
     pub active_sessions: usize,

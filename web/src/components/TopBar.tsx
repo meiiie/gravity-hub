@@ -49,16 +49,18 @@ export function TopBar({
         <ChevronLeft className="h-5 w-5" />
       </button>
 
-      {/* Desktop sidebar toggle */}
-      <button
-        type="button"
-        onClick={onToggleDesktopSidebar}
-        title={sidebarVisible ? 'Ẩn thanh bên' : 'Hiện thanh bên'}
-        aria-label="Bật tắt thanh bên"
-        className="hidden md:inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
-      >
-        <PanelLeft className="h-4 w-4" />
-      </button>
+      {/* Desktop sidebar toggle (shown only when sidebar is collapsed) */}
+      {!sidebarVisible && (
+        <button
+          type="button"
+          onClick={onToggleDesktopSidebar}
+          title="Hiện thanh bên"
+          aria-label="Hiện thanh bên"
+          className="hidden md:inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+        >
+          <PanelLeft className="h-4 w-4" />
+        </button>
+      )}
 
       {/* Session Breadcrumb */}
       <div className="flex min-w-0 flex-1 items-center gap-2">

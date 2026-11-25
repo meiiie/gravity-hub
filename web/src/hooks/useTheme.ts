@@ -23,7 +23,7 @@ export function useTheme() {
     document.documentElement.dataset.theme = theme;
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute('content', theme === 'dark' ? '#0c0c0d' : '#ffffff');
+      meta.setAttribute('content', theme === 'dark' ? '#101010' : '#ffffff');
     }
     try {
       window.localStorage.setItem(STORAGE_KEY, theme);

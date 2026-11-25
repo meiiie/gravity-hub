@@ -1,4 +1,4 @@
-/* GravityHub Design Tokens — Single Source of Truth (Audited WCAG AA/AAA) */
+/* GravityHub Design Tokens v4 — Aligned with Official Antigravity Remote Control (#101010 / #131314 / #a8c7fa) */
 
 :root,
 [data-theme='dark'] {
@@ -11,37 +11,38 @@
   --dur-fast: 140ms;
   --dur-base: 220ms;
 
-  --bg-canvas: #0c0c0d;
-  --bg-sidebar: #111113;
-  --bg-elevated: #17171a;
-  --bg-hover: #1e1e22;
-  --bg-active: #232328;
-  --bg-user-bubble: #19191d;
-  --bg-code-block: #121215;
+  --bg-canvas: #101010;
+  --bg-sidebar: #131314;
+  --bg-elevated: #1b1b1d;
+  --bg-hover: rgba(255, 255, 255, 0.065);
+  --bg-active: #1e1f22;
+  --bg-user-bubble: #1b1b1e;
+  --bg-code-block: #141416;
   --bg-inline-code: rgba(255, 255, 255, 0.068);
-  --bg-file-chip: rgba(148, 163, 184, 0.13);
-  --bg-composer: #141417;
-  --bg-backdrop: rgba(0, 0, 0, 0.62);
+  --bg-file-chip: rgba(168, 199, 250, 0.12);
+  --bg-composer: #161618;
+  --bg-backdrop: rgba(0, 0, 0, 0.64);
 
-  --border-subtle: rgba(255, 255, 255, 0.075);
+  --border-subtle: rgba(255, 255, 255, 0.08);
   --border-strong: rgba(255, 255, 255, 0.14);
-  --border-focus: rgba(255, 255, 255, 0.26);
+  --border-focus: rgba(255, 255, 255, 0.24);
+  --composer-halo: 0 0 0 3px rgba(255, 255, 255, 0.025);
 
-  --ink-primary: #f2f2f4;
-  --ink-body: #d9d9de;
-  --ink-secondary: #9c9ca6;
-  --ink-muted: #767680;
-  --ink-code-inline: #c6d5e6;
+  --ink-primary: #e8e8ec;
+  --ink-body: #d4d4d9;
+  --ink-secondary: #9d9da6;
+  --ink-muted: #7f7f88;
+  --ink-code-inline: #a8c7fa;
 
-  --shine-base: #71717a;
-  --shine-mid: #c6c6ce;
+  --shine-base: #767680;
+  --shine-mid: #c8c8d2;
   --shine-peak: #ffffff;
 
-  --cta-fill: #f4f4f5;
+  --cta-fill: #eaeaea;
   --cta-fill-hover: #ffffff;
-  --cta-ink: #0c0c0d;
+  --cta-ink: #101010;
 
-  --link: #7ab3ff;
+  --link: #8ab4f8;
   --status-working: #d4d4dc;
   --status-working-accent: #eab308;
   --status-working-bg: rgba(234, 179, 8, 0.12);
@@ -52,13 +53,11 @@
   --status-error: #f87171;
   --status-error-bg: #2b1215;
 
-  /* Unified diff colors (GitHub Primer Dark) */
   --diff-add-bg: rgba(46, 160, 67, 0.14);
   --diff-add-ink: #7ee787;
   --diff-del-bg: rgba(248, 81, 73, 0.13);
   --diff-del-ink: #ffa198;
 
-  /* Syntax highlighting (GitHub Primer Dark) */
   --syn-comment: #8b949e;
   --syn-keyword: #ff7b72;
   --syn-string: #a5d6ff;
@@ -68,8 +67,8 @@
   --syn-type: #ffa657;
   --syn-tag: #7ee787;
 
-  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.52), 0 0 0 1px var(--border-strong);
-  --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.68), 0 0 0 1px var(--border-strong);
+  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.55), 0 0 0 1px var(--border-strong);
+  --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.72), 0 0 0 1px var(--border-strong);
 }
 
 [data-theme='light'] {
@@ -78,24 +77,25 @@
   --bg-canvas: #ffffff;
   --bg-sidebar: #f7f7f8;
   --bg-elevated: #ffffff;
-  --bg-hover: #ededf0;
-  --bg-active: #e6e6eb;
+  --bg-hover: rgba(0, 0, 0, 0.05);
+  --bg-active: #e8e8ed;
   --bg-user-bubble: #f3f3f5;
   --bg-code-block: #f6f6f8;
   --bg-inline-code: rgba(0, 0, 0, 0.055);
-  --bg-file-chip: rgba(30, 64, 175, 0.08);
+  --bg-file-chip: rgba(29, 91, 191, 0.08);
   --bg-composer: #ffffff;
   --bg-backdrop: rgba(15, 15, 20, 0.42);
 
-  --border-subtle: rgba(0, 0, 0, 0.075);
+  --border-subtle: rgba(0, 0, 0, 0.08);
   --border-strong: rgba(0, 0, 0, 0.14);
   --border-focus: rgba(0, 0, 0, 0.3);
+  --composer-halo: 0 0 0 3px rgba(0, 0, 0, 0.03);
 
   --ink-primary: #111113;
   --ink-body: #232329;
   --ink-secondary: #52525b;
   --ink-muted: #6b6b76;
-  --ink-code-inline: #1f4273;
+  --ink-code-inline: #1d4e9e;
 
   --shine-base: #8a8a94;
   --shine-mid: #3a3a42;
@@ -116,13 +116,11 @@
   --status-error: #b91c1c;
   --status-error-bg: #fef2f2;
 
-  /* Unified diff colors (GitHub Primer Light) */
   --diff-add-bg: #dafbe1;
   --diff-add-ink: #116329;
   --diff-del-bg: #ffebe9;
   --diff-del-ink: #a40e26;
 
-  /* Syntax highlighting (GitHub Primer Light) */
   --syn-comment: #6e7781;
   --syn-keyword: #cf222e;
   --syn-string: #0a3069;
