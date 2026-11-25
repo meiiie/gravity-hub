@@ -3,7 +3,8 @@ import {
   ArrowUp,
   Check,
   ChevronDown,
-  ImagePlus,
+  Plus,
+  Shield,
   Square,
   X,
 } from 'lucide-react';
@@ -18,9 +19,15 @@ export interface PendingImage {
 function ConfigPopover({
   option,
   onSelect,
+  prefixIcon,
+  mutedStyle = false,
+  alignRight = false,
 }: {
   option: ConfigOption;
   onSelect: (value: string) => void;
+  prefixIcon?: React.ReactNode;
+  mutedStyle?: boolean;
+  alignRight?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -52,15 +59,19 @@ function ConfigPopover({
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="inline-flex max-w-[155px] items-center gap-1 rounded-lg px-2 py-1 text-[12px] font-medium text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+        className={`inline-flex max-w-[155px] items-center gap-1 rounded-lg px-2 py-1 text-[12px] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] ${
+          mutedStyle
+            ? 'font-normal text-[var(--ink-muted)]'
+            : 'font-medium text-[var(--ink-secondary)]'
+        }`}
       >
+        {prefixIcon}
         <span className="truncate">{label}</span>
-        <ChevronDown className="h-3 w-3 shrink-0 opacity-60" />
+        <ChevronDown className="h-3 w-3 shrink-0 opacity-55" />
       </button>
 
       {open && (
         <>
-          {/* Mobile backdrop */}
           <div
             onClick={() => setOpen(false)}
             className="fixed inset-0 z-40 bg-[var(--bg-backdrop)] sm:hidden"
@@ -68,9 +79,12 @@ function ConfigPopover({
           <div
             role="listbox"
             aria-label={option.name}
-            className="fixed inset-x-3 bottom-3 z-50 max-h-[60dvh] overflow-y-auto rounded-2xl bg-[var(--bg-elevated)] p-1.5 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:bottom-full sm:left-0 sm:mb-2 sm:w-60 sm:max-h-72 sm:rounded-xl"
+            className={`fixed inset-x-3 bottom-3 z-50 max-h-[62dvh] overflow-y-auto rounded-2xl bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:bottom-full sm:mb-2 sm:w-60 sm:max-h-72 sm:rounded-xl sm:p-1.5 ${
+              alignRight ? 'sm:right-0' : 'sm:left-0'
+            }`}
           >
-            <div className="px-2.5 py-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+            <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-[var(--border-strong)] sm:hidden" />
+            <div className="px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
               {option.name}
             </div>
             {option.options.map((choice) => {
@@ -85,7 +99,7 @@ function ConfigPopover({
                     setOpen(false);
                     if (!selected) onSelect(choice.value);
                   }}
-                  className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 sm:py-1.5 text-left text-[12.5px] transition ${
+                  className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2.5 sm:py-1.5 text-left text-[13px] sm:text-[12.5px] transition ${
                     selected
                       ? 'bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
                       : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
@@ -119,7 +133,7 @@ function ContextRing({ pct }: { pct: number }) {
     clamped >= 85
       ? 'var(--status-error)'
       : clamped >= 65
-        ? 'var(--status-working)'
+        ? 'var(--status-working-accent)'
         : 'var(--ink-secondary)';
 
   return (
@@ -127,7 +141,7 @@ function ContextRing({ pct }: { pct: number }) {
       title={`Ngữ cảnh đã dùng: ${clamped}%`}
       className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[11px] font-mono tabular-nums text-[var(--ink-muted)]"
     >
-      <svg width="16" height="16" viewBox="0 0 18 18" className="-rotate-90">
+      <svg width="15" height="15" viewBox="0 0 18 18" className="-rotate-90">
         <circle
           cx="9"
           cy="9"
@@ -184,7 +198,6 @@ export function Composer({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [slashIdx, setSlashIdx] = useState(0);
 
-  // Auto-grow textarea cleanly up to 180px
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
@@ -197,11 +210,11 @@ export function Composer({
       return [];
     }
     const q = prompt.slice(1).toLowerCase();
-    return slashCommands
-      .filter((c) => c.name.toLowerCase().includes(q))
-      .slice(0, 6);
+    return slashCommands.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 6);
   }, [prompt, slashCommands]);
 
+  const leftOptions = configOptions.filter((o) => o.id !== 'mode');
+  const modeOption = configOptions.find((o) => o.id === 'mode');
   const canSend = prompt.trim().length > 0 || images.length > 0;
 
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
@@ -221,9 +234,8 @@ export function Composer({
   };
 
   return (
-    <div className="shrink-0 bg-[var(--bg-canvas)] px-3 sm:px-6 pt-2 pb-[max(0.85rem,env(safe-area-inset-bottom))]">
+    <div className="shrink-0 bg-[var(--bg-canvas)] px-3 sm:px-6 pt-1.5 pb-[max(0.8rem,env(safe-area-inset-bottom))]">
       <div className="relative mx-auto w-full max-w-[46rem]">
-        {/* Live ACP slash command suggestions */}
         {matchingSlash.length > 0 && (
           <div className="absolute inset-x-0 bottom-full mb-2 z-30 rounded-xl bg-[var(--bg-elevated)] p-1.5 shadow-[var(--shadow-popover)]">
             {matchingSlash.map((cmd, idx) => (
@@ -254,7 +266,7 @@ export function Composer({
             e.preventDefault();
             if (canSend && !isRunning) onSend();
           }}
-          className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-composer)] transition-colors focus-within:border-[var(--border-focus)]"
+          className="rounded-[18px] border border-[var(--border-subtle)] bg-[var(--bg-composer)] transition-colors focus-within:border-[var(--border-focus)]"
         >
           {images.length > 0 && (
             <div className="flex flex-wrap gap-1.5 px-3 pt-2.5">
@@ -309,11 +321,11 @@ export function Composer({
               }
             }}
             rows={1}
-            placeholder="Nhập yêu cầu cho Antigravity... (/ cho lệnh, dán ảnh trực tiếp)"
-            className="block w-full resize-none bg-transparent px-3.5 pt-3 pb-1.5 text-[14px] leading-relaxed text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none"
+            placeholder="Nhập yêu cầu, / cho lệnh, dán ảnh trực tiếp..."
+            className="block w-full resize-none bg-transparent px-3.5 pt-3 pb-1.5 text-[13.5px] leading-relaxed text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none"
           />
 
-          <div className="flex items-center justify-between gap-1.5 px-2 pb-2 pt-0.5">
+          <div className="flex items-center justify-between gap-1 px-2 pb-2 pt-0.5">
             <div className="flex min-w-0 flex-wrap items-center gap-0.5">
               <input
                 ref={fileInputRef}
@@ -331,21 +343,33 @@ export function Composer({
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 title="Đính kèm ảnh"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                aria-label="Đính kèm ảnh"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
               >
-                <ImagePlus className="h-4 w-4" />
+                <Plus className="h-4 w-4" />
               </button>
 
-              {configOptions.map((opt) => (
+              {leftOptions.map((opt) => (
                 <ConfigPopover
                   key={opt.id}
                   option={opt}
+                  mutedStyle={opt.id === 'thought_level'}
                   onSelect={(val) => onConfigChange(opt, val)}
                 />
               ))}
             </div>
 
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1">
+              {modeOption && (
+                <ConfigPopover
+                  option={modeOption}
+                  mutedStyle
+                  alignRight
+                  prefixIcon={<Shield className="h-3 w-3 shrink-0 opacity-75" />}
+                  onSelect={(val) => onConfigChange(modeOption, val)}
+                />
+              )}
+
               {contextPct !== null && <ContextRing pct={contextPct} />}
 
               {isRunning ? (
@@ -353,9 +377,9 @@ export function Composer({
                   type="button"
                   onClick={onCancel}
                   title="Dừng lượt hiện tại"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--status-error)]/35 bg-[var(--status-error-bg)] px-3 text-[12px] font-medium text-[var(--status-error)] transition hover:opacity-90"
+                  className="inline-flex h-7 items-center gap-1.5 rounded-full border border-[var(--status-error)]/35 bg-[var(--status-error-bg)] px-2.5 text-[11.5px] font-medium text-[var(--status-error)] transition hover:opacity-90"
                 >
-                  <Square className="h-3 w-3 fill-current" />
+                  <Square className="h-2.5 w-2.5 fill-current" />
                   <span>Dừng</span>
                 </button>
               ) : (
@@ -363,9 +387,9 @@ export function Composer({
                   type="submit"
                   disabled={!canSend}
                   aria-label="Gửi tin nhắn"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[var(--cta-fill)] text-[var(--cta-ink)] transition hover:bg-[var(--cta-fill-hover)] disabled:opacity-30"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--cta-fill)] text-[var(--cta-ink)] transition hover:bg-[var(--cta-fill-hover)] disabled:opacity-28"
                 >
-                  <ArrowUp className="h-4 w-4" strokeWidth={2.25} />
+                  <ArrowUp className="h-3.5 w-3.5" strokeWidth={2.4} />
                 </button>
               )}
             </div>

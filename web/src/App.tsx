@@ -633,16 +633,35 @@ export default function App() {
         )}
       </main>
 
-      {/* Desktop toggleable Right Inspector Drawer */}
+      {/* Desktop toggleable Right Inspector Drawer + Mobile Bottom Sheet */}
       {inspectorOpen && detail && (
-        <div className="hidden lg:block h-full">
-          <InspectorDrawer
-            detail={detail}
-            turns={turns}
-            onJumpToTurn={handleJumpToTurn}
-            onClose={() => setInspectorOpen(false)}
-          />
-        </div>
+        <>
+          <div className="hidden lg:block h-full">
+            <InspectorDrawer
+              detail={detail}
+              turns={turns}
+              onJumpToTurn={handleJumpToTurn}
+              onClose={() => setInspectorOpen(false)}
+            />
+          </div>
+          <div className="fixed inset-0 z-40 flex items-end bg-[var(--bg-backdrop)] lg:hidden">
+            <div onClick={() => setInspectorOpen(false)} className="fixed inset-0" />
+            <div className="relative z-10 max-h-[72dvh] w-full overflow-hidden rounded-t-2xl bg-[var(--bg-sidebar)] shadow-[var(--shadow-modal)]">
+              <div className="mx-auto mt-2 h-1 w-9 rounded-full bg-[var(--border-strong)]" />
+              <div className="h-[68dvh] [&>aside]:w-full [&>aside]:border-l-0">
+                <InspectorDrawer
+                  detail={detail}
+                  turns={turns}
+                  onJumpToTurn={(idx) => {
+                    setInspectorOpen(false);
+                    handleJumpToTurn(idx);
+                  }}
+                  onClose={() => setInspectorOpen(false)}
+                />
+              </div>
+            </div>
+          </div>
+        </>
       )}
 
       <CommandPalette

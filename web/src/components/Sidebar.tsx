@@ -229,7 +229,7 @@ export function Sidebar({
             }`}
           >
             {counts.active > 0 && (
-              <span className="h-1.5 w-1.5 rounded-full bg-[var(--status-working)]" />
+              <span className="h-1.5 w-1.5 rounded-full bg-[var(--status-working-accent)]" />
             )}
             <span>Đang chạy</span>
             <span className="font-mono text-[11px] tabular-nums text-[var(--ink-muted)]">
@@ -290,22 +290,30 @@ export function Sidebar({
                   <div className="pl-2 space-y-0.5">
                     {group.sessions.map((s) => {
                       const selected = s.id === activeSessionId;
+                      const isActive =
+                        s.status === 'running' ||
+                        s.status === 'cancelling' ||
+                        s.status === 'needs_approval' ||
+                        s.status === 'error';
                       return (
                         <button
                           key={s.id}
                           type="button"
                           onClick={() => onSelectSession(s.id)}
-                          className={`flex min-h-[38px] sm:min-h-[32px] w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition ${
+                          className={`flex min-h-[38px] sm:min-h-[31px] w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] transition ${
                             selected
                               ? 'bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
                               : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
                           }`}
                         >
-                          <StatusGlyph status={s.status} />
                           <span className="min-w-0 flex-1 truncate">{s.title}</span>
-                          <span className="shrink-0 font-mono text-[11px] tabular-nums text-[var(--ink-muted)]">
-                            {formatRelativeTime(s.updatedAt)}
-                          </span>
+                          {isActive ? (
+                            <StatusGlyph status={s.status} />
+                          ) : (
+                            <span className="shrink-0 font-mono text-[11px] tabular-nums text-[var(--ink-muted)]">
+                              {formatRelativeTime(s.updatedAt)}
+                            </span>
+                          )}
                         </button>
                       );
                     })}

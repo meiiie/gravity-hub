@@ -38,7 +38,7 @@ export function TopBar({
   };
 
   return (
-    <header className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 sm:px-4">
+    <header className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/90 px-3 sm:px-4 backdrop-blur-md">
       {/* Mobile back button */}
       <button
         type="button"
@@ -112,7 +112,7 @@ export function TopBar({
             onClick={onToggleInspector}
             title={inspectorOpen ? 'Đóng bảng chi tiết' : 'Mở bảng chi tiết phiên'}
             aria-label="Bật tắt bảng chi tiết phiên"
-            className={`hidden md:inline-flex h-7 w-7 items-center justify-center rounded-md transition ${
+            className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition ${
               inspectorOpen
                 ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
                 : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'

@@ -9,7 +9,7 @@ All metrics below were collected on `--release` builds (`opt-level = 3`, thin LT
 - **CPU**: 8 logical cores
 - **Rust toolchain**: `1.97.1-x86_64-pc-windows-msvc`
 - **Antigravity CLI**: `agy 1.5.17`
-- **Release binary size**: `7.26 MB` (`7,617,024` bytes, `target/release/gravity-hub.exe`, includes bundled React 19 PWA + offline `Be Vietnam Pro` & `JetBrains Mono` fonts + client-side QR encoder)
+- **Release binary size**: `7.91 MB` (`8,289,280` bytes, `target/release/gravity-hub.exe`, includes bundled React 19 PWA + offline `Inter` (134/134 Vietnamese glyphs verified) & `JetBrains Mono` fonts + 14-language `highlight.js` + client-side QR encoder)
 - **Measured process RSS (full harness + Tokio + SQLite + Reqwest + WS)**: `25.42 MB`
 
 ## 1. Security, Contrast & Multi-Viewport Quality Gates

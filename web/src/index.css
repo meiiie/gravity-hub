@@ -1,7 +1,7 @@
-@import '@fontsource/be-vietnam-pro/400.css';
-@import '@fontsource/be-vietnam-pro/500.css';
-@import '@fontsource/be-vietnam-pro/600.css';
-@import '@fontsource/be-vietnam-pro/700.css';
+@import '@fontsource/inter/400.css';
+@import '@fontsource/inter/500.css';
+@import '@fontsource/inter/600.css';
+@import '@fontsource/inter/700.css';
 @import '@fontsource/jetbrains-mono/400.css';
 @import '@fontsource/jetbrains-mono/500.css';
 @import 'tailwindcss';
@@ -17,8 +17,9 @@
     background-color: var(--bg-canvas);
     color: var(--ink-primary);
     font-family: var(--font-sans);
-    font-size: 14px;
-    line-height: 1.5;
+    font-size: 13.5px;
+    line-height: 1.55;
+    letter-spacing: -0.006em;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     overscroll-behavior: none;
@@ -29,6 +30,7 @@
   kbd,
   .font-mono {
     font-family: var(--font-mono);
+    letter-spacing: 0;
   }
 
   button,
@@ -45,7 +47,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Rune-grade smooth CSS-grid accordion (zero pop-in, zero height jump) */
+/* Rune-grade smooth CSS-grid accordion */
 .gh-accordion {
   display: grid;
   grid-template-rows: 0fr;
@@ -60,44 +62,83 @@
   overflow: hidden;
 }
 
-/* Subtle shimmer for active thinking/working state */
-@keyframes gh-shimmer {
+/* Antigravity signature specular Shine sweep text */
+@keyframes gh-shine-sweep {
   0% {
-    background-position: 200% 0;
+    background-position: 185% 0;
   }
   100% {
-    background-position: -200% 0;
+    background-position: -125% 0;
   }
 }
 
-.gh-shimmer-text {
-  background: linear-gradient(
-    90deg,
-    var(--ink-secondary) 0%,
-    var(--ink-primary) 50%,
-    var(--ink-secondary) 100%
+.gh-shine {
+  background-image: linear-gradient(
+    110deg,
+    var(--shine-base) 30%,
+    var(--shine-mid) 45%,
+    var(--shine-peak) 50%,
+    var(--shine-mid) 55%,
+    var(--shine-base) 70%
   );
-  background-size: 200% 100%;
+  background-size: 260% 100%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  animation: gh-shimmer 2.2s linear infinite;
+  animation: gh-shine-sweep 1.85s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* Antigravity 2x2 matrix pulsing dots */
+@keyframes gh-matrix-pulse {
+  0%,
+  100% {
+    opacity: 0.26;
+    transform: scale(0.86);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+.gh-matrix-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: gh-matrix-pulse 1.25s ease-in-out infinite;
+}
+
+.gh-matrix-dot-1 {
+  animation-delay: 0ms;
+}
+.gh-matrix-dot-2 {
+  animation-delay: 160ms;
+}
+.gh-matrix-dot-3 {
+  animation-delay: 320ms;
+}
+.gh-matrix-dot-4 {
+  animation-delay: 480ms;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .gh-accordion,
-  .gh-shimmer-text,
+  .gh-shine,
+  .gh-matrix-dot,
   * {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+  .gh-shine {
+    color: var(--ink-secondary);
+    background-image: none;
+  }
 }
 
-/* Markdown reading typography (Orca × Antigravity open-canvas rhythm) */
+/* Antigravity × Orca open-canvas markdown reading rhythm */
 .gh-prose {
   color: var(--ink-body);
-  font-size: 14px;
-  line-height: 1.68;
+  font-size: 13.5px;
+  line-height: 1.66;
   word-break: break-word;
   overflow-wrap: anywhere;
 }
@@ -111,7 +152,7 @@
 }
 
 .gh-prose p {
-  margin: 0.65em 0;
+  margin: 0.58em 0;
 }
 
 .gh-prose strong,
@@ -126,28 +167,28 @@
 .gh-prose h4 {
   color: var(--ink-primary);
   font-weight: 600;
-  letter-spacing: -0.015em;
-  margin-top: 1.25em;
-  margin-bottom: 0.45em;
+  letter-spacing: -0.018em;
+  margin-top: 1.2em;
+  margin-bottom: 0.42em;
   line-height: 1.35;
 }
 
 .gh-prose h1 {
-  font-size: 1.25rem;
+  font-size: 1.2rem;
 }
 
 .gh-prose h2 {
-  font-size: 1.1rem;
+  font-size: 1.07rem;
 }
 
 .gh-prose h3 {
-  font-size: 0.98rem;
+  font-size: 0.96rem;
 }
 
 .gh-prose ul,
 .gh-prose ol {
-  margin: 0.55em 0;
-  padding-left: 1.4em;
+  margin: 0.5em 0;
+  padding-left: 1.35em;
 }
 
 .gh-prose ul {
@@ -159,17 +200,22 @@
 }
 
 .gh-prose li {
-  margin: 0.25em 0;
+  margin: 0.24em 0;
 }
 
 .gh-prose li::marker {
   color: var(--ink-muted);
 }
 
+.gh-prose input[type='checkbox'] {
+  accent-color: var(--ink-primary);
+  margin-right: 0.4em;
+}
+
 .gh-prose a {
   color: var(--link);
   text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--link) 42%, transparent);
+  text-decoration-color: color-mix(in srgb, var(--link) 36%, transparent);
   text-underline-offset: 0.24em;
   transition: text-decoration-color var(--dur-fast) ease;
 }
@@ -178,13 +224,19 @@
   text-decoration-color: var(--link);
 }
 
+/* Borderless subtle Antigravity inline code chip */
 .gh-prose :not(pre) > code {
-  font-size: 0.86em;
+  font-size: 0.855em;
   background-color: var(--bg-inline-code);
-  border: 1px solid var(--border-subtle);
-  color: var(--ink-primary);
-  padding: 0.08rem 0.34rem;
+  border: 0;
+  color: var(--ink-code-inline);
+  padding: 0.1em 0.36em;
   border-radius: 5px;
+  font-weight: 450;
+}
+
+.gh-prose :not(pre) > code.gh-code-short {
+  white-space: nowrap;
 }
 
 .gh-prose a > code {
@@ -193,29 +245,42 @@
 
 .gh-prose blockquote {
   border-left: 2px solid var(--border-strong);
-  margin: 0.75em 0;
-  padding: 0.1rem 0 0.1rem 0.9rem;
+  margin: 0.72em 0;
+  padding: 0.08rem 0 0.08rem 0.85rem;
   color: var(--ink-secondary);
 }
 
 .gh-prose hr {
   border: 0;
   border-top: 1px solid var(--border-subtle);
-  margin: 1.15em 0;
+  margin: 1.1em 0;
+}
+
+.gh-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  margin: 0.8em 0;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
 }
 
 .gh-prose table {
   width: 100%;
   border-collapse: collapse;
-  margin: 0.85em 0;
-  font-size: 13px;
+  margin: 0;
+  font-size: 12.5px;
 }
 
 .gh-prose th,
 .gh-prose td {
-  border: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
   padding: 0.45rem 0.65rem;
   text-align: left;
+  white-space: nowrap;
+}
+
+.gh-prose tr:last-child td {
+  border-bottom: 0;
 }
 
 .gh-prose th {
@@ -225,7 +290,7 @@
 }
 
 .gh-code-wrap {
-  margin: 0.85em 0;
+  margin: 0.8em 0;
   border: 1px solid var(--border-subtle);
   border-radius: 10px;
   background-color: var(--bg-code-block);
@@ -236,7 +301,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0.38rem 0.75rem;
+  padding: 0.35rem 0.75rem;
   border-bottom: 1px solid var(--border-subtle);
   font-size: 11px;
   color: var(--ink-muted);
@@ -248,7 +313,7 @@
   color: var(--ink-secondary);
   font-size: 11px;
   font-family: var(--font-sans);
-  padding: 0.15rem 0.45rem;
+  padding: 0.14rem 0.45rem;
   border-radius: 5px;
   transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
 }
@@ -260,9 +325,9 @@
 
 .gh-code-wrap pre {
   margin: 0;
-  padding: 0.85rem 0.95rem;
+  padding: 0.8rem 0.95rem;
   overflow-x: auto;
-  font-size: 12.5px;
+  font-size: 12px;
   line-height: 1.6;
   color: var(--ink-primary);
 }
@@ -275,10 +340,51 @@
   color: inherit;
 }
 
-/* Quiet sleek scrollbars */
+/* Syntax highlight token map */
+.hljs-comment,
+.hljs-quote {
+  color: var(--syn-comment);
+  font-style: italic;
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-meta .hljs-keyword,
+.hljs-deletion {
+  color: var(--syn-keyword);
+}
+.hljs-string,
+.hljs-regexp,
+.hljs-meta .hljs-string {
+  color: var(--syn-string);
+}
+.hljs-number,
+.hljs-literal,
+.hljs-variable.constant_,
+.hljs-attr,
+.hljs-attribute {
+  color: var(--syn-number);
+}
+.hljs-title,
+.hljs-title.function_,
+.hljs-section {
+  color: var(--syn-title);
+}
+.hljs-type,
+.hljs-built_in,
+.hljs-title.class_,
+.hljs-variable {
+  color: var(--syn-type);
+}
+.hljs-tag,
+.hljs-name,
+.hljs-addition {
+  color: var(--syn-tag);
+}
+
+/* Quiet scrollbars */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 
 ::-webkit-scrollbar-track {

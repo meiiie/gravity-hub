@@ -2,7 +2,7 @@
 
 High-performance **Rust** local control plane and installable **Web / Mobile PWA** for remotely driving Google Antigravity (App & CLI via native ACP) with sub-millisecond relay latency, minimal memory footprint, and an extensible `AgentAdapter` architecture ready for Codex and Claude Code.
 
-- **Single native binary**: `7.26 MB` (`gravity-hub.exe` with embedded React 19 + Tailwind v4 PWA, offline `Be Vietnam Pro` & `JetBrains Mono` fonts, and client-side QR pairing)
+- **Single native binary**: `7.91 MB` (`gravity-hub.exe` with embedded React 19 + Tailwind v4 PWA, offline `Inter` & `JetBrains Mono` fonts, 14-language syntax highlighter, and client-side QR pairing)
 - **Zero `unsafe` Rust**: `#![forbid(unsafe_code)]` across all workspace crates
 - **All Antigravity sessions, grouped by real project**: merges Antigravity App (`~/.gemini/antigravity`) and CLI (`~/.gemini/antigravity-cli`) sessions with native `agy acp` `session/list` and `session/resume`
 - **Orca × Antigravity open-canvas UX**: dual WCAG-audited themes (`Obsidian` dark & `Paper` light), collapsed inline activity step rails, custom popover / mobile bottom-sheet selectors, `Ctrl+K` Command Palette, session Inspector with turn outline, and mobile-first inbox navigation
@@ -26,7 +26,7 @@ Measured by `cargo run --release -p gravity-harness -- --all` on Windows x86_64 
 
 | Metric | Measured Result | Runs | Errors |
 | --- | --- | --- | --- |
-| Release single-binary size (PWA + offline fonts + QR) | **7.26 MB** | — | 0 |
+| Release single-binary size (PWA + offline Inter/Mono + hljs + QR) | **7.91 MB** | — | 0 |
 | Harness process RSS | **25.42 MB** | — | 0 |
 | Vault SQLite summary scan (P50 / P95) | **7.35 ms** / **48.33 ms** | 11 | 0 |
 | Full JSONL transcript parse (`13.17 MB`, 51 files, P50) | **84.93 ms** (**155.12 MB/s**) | 7 | 0 (100% parsed) |

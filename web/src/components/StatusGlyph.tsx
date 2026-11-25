@@ -1,5 +1,21 @@
-import { Loader2 } from 'lucide-react';
 import type { RunStatus } from '../types';
+
+/** Antigravity's signature 2x2 pulsing matrix indicator. */
+export function MatrixSpinner({ className = 'h-3 w-3' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 12 12"
+      fill="currentColor"
+      aria-label="Đang chạy"
+      className={`${className} shrink-0 text-[var(--status-working)]`}
+    >
+      <rect x="1.2" y="1.2" width="3.6" height="3.6" rx="1" className="gh-matrix-dot gh-matrix-dot-1" />
+      <rect x="7.2" y="1.2" width="3.6" height="3.6" rx="1" className="gh-matrix-dot gh-matrix-dot-2" />
+      <rect x="7.2" y="7.2" width="3.6" height="3.6" rx="1" className="gh-matrix-dot gh-matrix-dot-3" />
+      <rect x="1.2" y="7.2" width="3.6" height="3.6" rx="1" className="gh-matrix-dot gh-matrix-dot-4" />
+    </svg>
+  );
+}
 
 export function StatusGlyph({
   status,
@@ -9,12 +25,7 @@ export function StatusGlyph({
   showIdle?: boolean;
 }) {
   if (status === 'running' || status === 'cancelling') {
-    return (
-      <Loader2
-        aria-label="Đang chạy"
-        className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--status-working)]"
-      />
-    );
+    return <MatrixSpinner />;
   }
   if (status === 'needs_approval') {
     return (
@@ -39,7 +50,7 @@ export function StatusGlyph({
   return (
     <span
       aria-label="Sẵn sàng"
-      className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--ink-muted)] opacity-50"
+      className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--ink-muted)] opacity-45"
     />
   );
 }

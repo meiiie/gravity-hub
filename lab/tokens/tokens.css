@@ -4,8 +4,8 @@
 [data-theme='dark'] {
   color-scheme: dark;
 
-  --font-sans: 'Be Vietnam Pro Variable', 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
 
   --ease-out-expo: cubic-bezier(0.19, 1, 0.22, 1);
   --dur-fast: 140ms;
@@ -13,30 +13,37 @@
 
   --bg-canvas: #0c0c0d;
   --bg-sidebar: #111113;
-  --bg-elevated: #18181b;
-  --bg-hover: #1f1f23;
-  --bg-active: #252529;
-  --bg-user-bubble: #1a1a1e;
-  --bg-code-block: #131316;
-  --bg-inline-code: #1d1d21;
+  --bg-elevated: #17171a;
+  --bg-hover: #1e1e22;
+  --bg-active: #232328;
+  --bg-user-bubble: #19191d;
+  --bg-code-block: #121215;
+  --bg-inline-code: rgba(255, 255, 255, 0.068);
+  --bg-file-chip: rgba(148, 163, 184, 0.13);
   --bg-composer: #141417;
   --bg-backdrop: rgba(0, 0, 0, 0.62);
 
-  --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.15);
-  --border-focus: rgba(255, 255, 255, 0.28);
+  --border-subtle: rgba(255, 255, 255, 0.075);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --border-focus: rgba(255, 255, 255, 0.26);
 
   --ink-primary: #f2f2f4;
-  --ink-body: #dcdce0;
-  --ink-secondary: #a1a1aa;
-  --ink-muted: #7c7c86;
+  --ink-body: #d9d9de;
+  --ink-secondary: #9c9ca6;
+  --ink-muted: #767680;
+  --ink-code-inline: #c6d5e6;
+
+  --shine-base: #71717a;
+  --shine-mid: #c6c6ce;
+  --shine-peak: #ffffff;
 
   --cta-fill: #f4f4f5;
   --cta-fill-hover: #ffffff;
   --cta-ink: #0c0c0d;
 
   --link: #7ab3ff;
-  --status-working: #eab308;
+  --status-working: #d4d4dc;
+  --status-working-accent: #eab308;
   --status-working-bg: rgba(234, 179, 8, 0.12);
   --status-approval: #f97316;
   --status-approval-ink: #fdba74;
@@ -45,8 +52,24 @@
   --status-error: #f87171;
   --status-error-bg: #2b1215;
 
-  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.48), 0 0 0 1px var(--border-strong);
-  --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.65), 0 0 0 1px var(--border-strong);
+  /* Unified diff colors (GitHub Primer Dark) */
+  --diff-add-bg: rgba(46, 160, 67, 0.14);
+  --diff-add-ink: #7ee787;
+  --diff-del-bg: rgba(248, 81, 73, 0.13);
+  --diff-del-ink: #ffa198;
+
+  /* Syntax highlighting (GitHub Primer Dark) */
+  --syn-comment: #8b949e;
+  --syn-keyword: #ff7b72;
+  --syn-string: #a5d6ff;
+  --syn-number: #79c0ff;
+  --syn-title: #d2a8ff;
+  --syn-attr: #79c0ff;
+  --syn-type: #ffa657;
+  --syn-tag: #7ee787;
+
+  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.52), 0 0 0 1px var(--border-strong);
+  --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.68), 0 0 0 1px var(--border-strong);
 }
 
 [data-theme='light'] {
@@ -56,28 +79,35 @@
   --bg-sidebar: #f7f7f8;
   --bg-elevated: #ffffff;
   --bg-hover: #ededf0;
-  --bg-active: #e5e5ea;
+  --bg-active: #e6e6eb;
   --bg-user-bubble: #f3f3f5;
   --bg-code-block: #f6f6f8;
-  --bg-inline-code: #ededf0;
+  --bg-inline-code: rgba(0, 0, 0, 0.055);
+  --bg-file-chip: rgba(30, 64, 175, 0.08);
   --bg-composer: #ffffff;
   --bg-backdrop: rgba(15, 15, 20, 0.42);
 
-  --border-subtle: rgba(0, 0, 0, 0.08);
-  --border-strong: rgba(0, 0, 0, 0.15);
-  --border-focus: rgba(0, 0, 0, 0.34);
+  --border-subtle: rgba(0, 0, 0, 0.075);
+  --border-strong: rgba(0, 0, 0, 0.14);
+  --border-focus: rgba(0, 0, 0, 0.3);
 
   --ink-primary: #111113;
   --ink-body: #232329;
   --ink-secondary: #52525b;
   --ink-muted: #6b6b76;
+  --ink-code-inline: #1f4273;
+
+  --shine-base: #8a8a94;
+  --shine-mid: #3a3a42;
+  --shine-peak: #09090b;
 
   --cta-fill: #141416;
   --cta-fill-hover: #27272a;
   --cta-ink: #ffffff;
 
   --link: #1d5bbf;
-  --status-working: #b45309;
+  --status-working: #3f3f46;
+  --status-working-accent: #b45309;
   --status-working-bg: rgba(180, 83, 9, 0.1);
   --status-approval: #c2410c;
   --status-approval-ink: #9a3412;
@@ -85,6 +115,22 @@
   --status-success: #15803d;
   --status-error: #b91c1c;
   --status-error-bg: #fef2f2;
+
+  /* Unified diff colors (GitHub Primer Light) */
+  --diff-add-bg: #dafbe1;
+  --diff-add-ink: #116329;
+  --diff-del-bg: #ffebe9;
+  --diff-del-ink: #a40e26;
+
+  /* Syntax highlighting (GitHub Primer Light) */
+  --syn-comment: #6e7781;
+  --syn-keyword: #cf222e;
+  --syn-string: #0a3069;
+  --syn-number: #0550ae;
+  --syn-title: #8250df;
+  --syn-attr: #0550ae;
+  --syn-type: #953800;
+  --syn-tag: #116329;
 
   --shadow-popover: 0 10px 28px rgba(15, 15, 25, 0.12), 0 0 0 1px var(--border-strong);
   --shadow-modal: 0 24px 60px rgba(15, 15, 25, 0.18), 0 0 0 1px var(--border-strong);
