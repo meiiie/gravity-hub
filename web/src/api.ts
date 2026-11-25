@@ -1,0 +1,80 @@
+import type {
+  ConfigOption,
+  HubHealthResponse,
+  ProjectGroup,
+  SessionDetail,
+  SessionSummary,
+} from './types';
+
+async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers ?? {}),
+    },
+    ...init,
+  });
+  if (res.status === 401) {
+    throw new Error('UNAUTHORIZED');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(typeof data.error === 'string' ? data.error : `HTTP ${res.status}`);
+  }
+  return data as T;
+}
+
+export const api = {
+  authStatus: () => apiFetch<{ authenticated: boolean }>('/api/auth/status'),
+  pair: (token: string) =>
+    apiFetch<{ ok: boolean }>('/api/auth/pair', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    }),
+  health: () => apiFetch<HubHealthResponse>('/api/health'),
+  listProjects: () => apiFetch<{ projects: ProjectGroup[] }>('/api/projects'),
+  pinProject: (path: string) =>
+    apiFetch<{ project: ProjectGroup }>('/api/projects', {
+      method: 'POST',
+      body: JSON.stringify({ path }),
+    }),
+  sync: () => apiFetch<{ projects: ProjectGroup[] }>('/api/sync', { method: 'POST' }),
+  createSession: (cwd: string, initialPrompt?: string) =>
+    apiFetch<{ session: SessionSummary }>('/api/sessions', {
+      method: 'POST',
+      body: JSON.stringify({ cwd, initialPrompt }),
+    }),
+  getSession: (id: string) => apiFetch<SessionDetail>(`/api/sessions/${encodeURIComponent(id)}`),
+  attachSession: (id: string) =>
+    apiFetch<{ configOptions: ConfigOption[] }>(
+      `/api/sessions/${encodeURIComponent(id)}/attach`,
+      { method: 'POST' }
+    ),
+  sendPrompt: (
+    id: string,
+    text: string,
+    images: { mimeType: string; dataBase64: string }[] = []
+  ) =>
+    apiFetch<{ ok: boolean }>(`/api/sessions/${encodeURIComponent(id)}/prompt`, {
+      method: 'POST',
+      body: JSON.stringify({ text, images }),
+    }),
+  cancelTurn: (id: string) =>
+    apiFetch<{ ok: boolean }>(`/api/sessions/${encodeURIComponent(id)}/cancel`, {
+      method: 'POST',
+    }),
+  setConfig: (id: string, configId: string, value: string) =>
+    apiFetch<{ configOptions: ConfigOption[] }>(
+      `/api/sessions/${encodeURIComponent(id)}/config`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ configId, value }),
+      }
+    ),
+  respondApproval: (requestId: string, optionId: string | null, cancelled = false) =>
+    apiFetch<{ ok: boolean }>(`/api/approvals/${encodeURIComponent(requestId)}`, {
+      method: 'POST',
+      body: JSON.stringify({ optionId, cancelled }),
+    }),
+};

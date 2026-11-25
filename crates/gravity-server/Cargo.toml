@@ -1,0 +1,35 @@
+[package]
+name = "gravity-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "gravity-hub"
+path = "src/main.rs"
+
+[dependencies]
+gravity-protocol = { path = "../gravity-protocol" }
+gravity-vault = { path = "../gravity-vault" }
+gravity-adapter = { path = "../gravity-adapter" }
+gravity-core = { path = "../gravity-core" }
+tokio.workspace = true
+axum.workspace = true
+tower.workspace = true
+tower-http.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+clap.workspace = true
+futures-util.workspace = true
+subtle.workspace = true
+rand.workspace = true
+hex.workspace = true
+mime_guess.workspace = true
+rust-embed.workspace = true
+chrono.workspace = true
+dirs.workspace = true

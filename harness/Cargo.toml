@@ -1,0 +1,26 @@
+[package]
+name = "gravity-harness"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gravity-protocol = { path = "../crates/gravity-protocol" }
+gravity-vault = { path = "../crates/gravity-vault" }
+gravity-adapter = { path = "../crates/gravity-adapter" }
+gravity-core = { path = "../crates/gravity-core" }
+gravity-server = { path = "../crates/gravity-server" }
+tokio.workspace = true
+axum.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+clap.workspace = true
+chrono.workspace = true
+tempfile.workspace = true
+reqwest.workspace = true
+tokio-tungstenite.workspace = true
+futures-util.workspace = true
+sysinfo.workspace = true

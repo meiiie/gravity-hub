@@ -1,0 +1,143 @@
+export type ProviderKind = 'antigravity';
+export type SessionOrigin = 'antigravity_app' | 'antigravity_cli' | 'antigravity_acp';
+export type RunStatus = 'idle' | 'running' | 'needs_approval' | 'cancelling' | 'error';
+
+export interface SessionSummary {
+  id: string;
+  provider: ProviderKind;
+  origin: SessionOrigin;
+  title: string;
+  preview: string;
+  projectPath: string | null;
+  projectKey: string;
+  projectName: string;
+  status: RunStatus;
+  stepCount: number;
+  updatedAt: string;
+  model?: string;
+  mode?: string;
+  thoughtLevel?: string;
+  contextUsed?: number;
+  contextLimit?: number;
+  resumable: boolean;
+  isLiveAttached: boolean;
+}
+
+export interface ProjectGroup {
+  key: string;
+  name: string;
+  path: string | null;
+  activeCount: number;
+  sessionCount: number;
+  sessions: SessionSummary[];
+}
+
+export interface TokenUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cachedReadTokens: number;
+  thoughtTokens?: number;
+}
+
+export interface ToolCallInfo {
+  id: string;
+  name: string;
+  title?: string;
+  kind?: string;
+  status?: string;
+  input?: unknown;
+  output?: unknown;
+}
+
+export type TimelineItemKind =
+  | { kind: 'user_message'; text: string }
+  | { kind: 'assistant_message'; text: string; model?: string; usage?: TokenUsage }
+  | { kind: 'thinking'; text: string }
+  | { kind: 'tool_call'; tool: ToolCallInfo }
+  | { kind: 'tool_output'; toolCallId?: string; text: string; exitCode?: number }
+  | { kind: 'notice'; level: 'info' | 'warning' | 'error'; text: string };
+
+export interface TimelineItem {
+  id: string;
+  stepIndex: number;
+  timestamp: string;
+  payload: TimelineItemKind;
+}
+
+export interface ConfigChoice {
+  value: string;
+  name: string;
+  description?: string;
+}
+
+export interface ConfigOption {
+  id: string;
+  name: string;
+  category: string;
+  currentValue: string;
+  options: ConfigChoice[];
+}
+
+export interface SlashCommandInfo {
+  name: string;
+  description: string;
+}
+
+export interface ApprovalOption {
+  optionId: string;
+  label: string;
+  kind?: string;
+  warning?: string;
+}
+
+export interface ApprovalRequest {
+  requestId: string;
+  sessionId: string;
+  toolCallId: string;
+  title: string;
+  command?: string;
+  isQuestion: boolean;
+  options: ApprovalOption[];
+  createdAt: string;
+}
+
+export interface SessionDetail {
+  summary: SessionSummary;
+  items: TimelineItem[];
+  configOptions: ConfigOption[];
+  slashCommands: SlashCommandInfo[];
+  pendingApprovals: ApprovalRequest[];
+  latestSeq: number;
+}
+
+export interface HubHealthResponse {
+  status: string;
+  version: string;
+  agyAvailable: boolean;
+  agyVersion: string | null;
+  activeSessions: number;
+  totalSessions: number;
+  uptimeSecs: number;
+}
+
+export type HubEventPayload =
+  | { type: 'sessions_updated'; projects: ProjectGroup[] }
+  | { type: 'session_status_changed'; status: RunStatus; title?: string }
+  | { type: 'assistant_delta'; text: string; is_thought: boolean }
+  | { type: 'timeline_appended'; item: TimelineItem }
+  | { type: 'tool_call_updated'; tool: ToolCallInfo }
+  | { type: 'usage_updated'; used: number; limit: number }
+  | { type: 'config_options_updated'; options: ConfigOption[] }
+  | { type: 'slash_commands_updated'; commands: SlashCommandInfo[] }
+  | { type: 'approval_requested'; approval: ApprovalRequest }
+  | { type: 'approval_resolved'; request_id: string; selected_option_id?: string; cancelled: boolean }
+  | { type: 'turn_finished'; stop_reason: string; usage?: TokenUsage }
+  | { type: 'error'; message: string }
+  | { type: 'pong'; server_time: string };
+
+export interface HubEvent {
+  seq: number;
+  sessionId?: string;
+  timestamp: string;
+  payload: HubEventPayload;
+}

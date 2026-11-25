@@ -1,0 +1,33 @@
+# Rust build outputs
+/target/
+**/*.rs.bk
+
+# Frontend build outputs & deps
+web/node_modules/
+web/.vite/
+web/dist/
+*.tsbuildinfo
+
+# Local runtime state, secrets, logs
+.env
+.env.*
+!.env.example
+.gravity-hub/
+*.db
+*.db-shm
+*.db-wal
+*.log
+
+# pstack third-party skills & scratch experiments (Layer 1 & 4 hygiene)
+.agents/
+scratch/
+
+# Local personal context overrides (Layer 2)
+AGENTS.local.md
+CLAUDE.local.md
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

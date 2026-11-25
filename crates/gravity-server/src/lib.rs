@@ -1,0 +1,472 @@
+pub mod assets;
+pub mod auth;
+
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use chrono::Utc;
+use futures_util::{SinkExt, StreamExt};
+use gravity_core::{CoreError, HubRuntime};
+use gravity_protocol::{
+    ClientWsMessage, CreateSessionRequest, HubEvent, HubEventPayload, PromptImageAttachment,
+};
+use serde::Deserialize;
+use serde_json::json;
+use tower_http::compression::CompressionLayer;
+use tower_http::trace::TraceLayer;
+use tracing::{debug, warn};
+
+pub use auth::{AuthConfig, SESSION_COOKIE_NAME};
+
+#[derive(Clone)]
+pub struct AppState {
+    pub runtime: Arc<HubRuntime>,
+    pub auth: AuthConfig,
+}
+
+#[derive(Debug, Deserialize)]
+struct PairRequest {
+    token: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct PinProjectRequest {
+    path: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PromptBody {
+    text: String,
+    #[serde(default)]
+    images: Vec<PromptImageAttachment>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ConfigBody {
+    config_id: String,
+    value: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ApprovalBody {
+    #[serde(default)]
+    option_id: Option<String>,
+    #[serde(default)]
+    cancelled: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct WsQuery {
+    token: Option<String>,
+}
+
+pub fn build_router(state: AppState) -> Router {
+    Router::new()
+        .route("/healthz", get(healthz))
+        .route("/api/auth/pair", post(auth_pair))
+        .route("/api/auth/status", get(auth_status))
+        .route("/api/health", get(api_health))
+        .route(
+            "/api/projects",
+            get(api_list_projects).post(api_pin_project),
+        )
+        .route("/api/sync", post(api_sync))
+        .route("/api/sessions", post(api_create_session))
+        .route("/api/sessions/{id}", get(api_get_session))
+        .route("/api/sessions/{id}/attach", post(api_attach_session))
+        .route("/api/sessions/{id}/prompt", post(api_send_prompt))
+        .route("/api/sessions/{id}/cancel", post(api_cancel_turn))
+        .route("/api/sessions/{id}/config", post(api_set_config))
+        .route("/api/approvals/{request_id}", post(api_respond_approval))
+        .route("/ws", get(ws_handler))
+        .fallback(assets::serve_static)
+        .layer(CompressionLayer::new())
+        .layer(TraceLayer::new_for_http())
+        .with_state(state)
+}
+
+fn require_auth(
+    state: &AppState,
+    headers: &HeaderMap,
+    query_token: Option<&str>,
+) -> Option<Response> {
+    if state.auth.authorize_headers(headers, query_token) {
+        None
+    } else {
+        Some(
+            (
+                StatusCode::UNAUTHORIZED,
+                Json(json!({ "error": "unauthorized" })),
+            )
+                .into_response(),
+        )
+    }
+}
+
+fn map_core_error(err: &CoreError) -> Response {
+    let status = match err {
+        CoreError::SessionNotFound(_) => StatusCode::NOT_FOUND,
+        CoreError::InvalidPath(_) => StatusCode::BAD_REQUEST,
+        CoreError::AdapterUnavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
+        CoreError::Adapter(_) | CoreError::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    };
+    (status, Json(json!({ "error": err.to_string() }))).into_response()
+}
+
+async fn healthz() -> impl IntoResponse {
+    Json(json!({
+        "status": "ok",
+        "version": env!("CARGO_PKG_VERSION")
+    }))
+}
+
+async fn auth_status(State(state): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+    let authenticated = state.auth.authorize_headers(&headers, None);
+    Json(json!({ "authenticated": authenticated }))
+}
+
+async fn auth_pair(State(state): State<AppState>, Json(body): Json<PairRequest>) -> Response {
+    if !state.auth.verify(body.token.trim()) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": "invalid pairing token" })),
+        )
+            .into_response();
+    }
+
+    let cookie = format!(
+        "{SESSION_COOKIE_NAME}={}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000",
+        state.auth.token()
+    );
+    let mut resp = (StatusCode::OK, Json(json!({ "ok": true }))).into_response();
+    if let Ok(val) = HeaderValue::from_str(&cookie) {
+        resp.headers_mut().insert(header::SET_COOKIE, val);
+    }
+    resp
+}
+
+async fn api_health(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(r) = require_auth(&state, &headers, None) {
+        return r;
+    }
+    Json(state.runtime.health().await).into_response()
+}
+
+async fn api_list_projects(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(r) = require_auth(&state, &headers, None) {
+        return r;
+    }
+    let projects = state.runtime.list_projects().await;
+    Json(json!({ "projects": projects })).into_response()
+}
+
+async fn api_pin_project(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<PinProjectRequest>,
+) -> Response {
+    if let Some(r) = require_auth(&state, &headers, None) {
+        return r;
+    }
+    match state.runtime.pin_project(&body.path).await {
+        Ok(project) => (StatusCode::CREATED, Json(json!({ "project": project }))).into_response(),
+        Err(err) => map_core_error(&err),
+    }
+}
+
+async fn api_sync(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(r) = require_auth(&state, &headers, None) {
+        return r;
+    }
+    state.runtime.refresh_sessions_from_vault().await;
+    state.runtime.sync_sessions_from_adapter().await;
+    let projects = state.runtime.list_projects().await;
+    Json(json!({ "projects": projects })).into_response()
+}
+
+async fn api_create_session(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<CreateSessionRequest>,
+) -> Response {
+    if let Some(r) = require_auth(&state, &headers, None) {
+        return r;
+    }
+    match state
+        .runtime
+        .create_session(&body.cwd, body.initial_prompt)
+        .await
+    {
+        Ok(session) => (StatusCode::CREATED, Json(json!({ "session": session }))).into_response(),
+        Err(err) => map_core_error(&err),
+    }
+}
+
+async fn api_get_session(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    if let Some(r) = require_auth(&state, &headers, None) {
+        return r;
+    }
+    if id.contains("..") || id.contains(['/', '\\']) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "invalid session id" })),
+        )
+            .into_response();
+    }
+    match state.runtime.get_session_detail(&id).await {
+        Ok(detail) => Json(detail).into_response(),
+        Err(err) => map_core_error(&err),
+    }
+}
+
+async fn api_attach_session(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    if let Some(r) = require_auth(&state, &headers, None) {
+        return r;
+    }
+    match state.runtime.ensure_attached(&id).await {
+        Ok(options) => Json(json!({ "configOptions": options })).into_response(),
+        Err(err) => map_core_error(&err),
+    }
+}
+
+async fn api_send_prompt(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(body): Json<PromptBody>,
+) -> Response {
+    if let Some(r) = require_auth(&state, &headers, None) {
+        return r;
+    }
+    match state.runtime.send_prompt(&id, body.text, body.images).await {
+        Ok(()) => (StatusCode::ACCEPTED, Json(json!({ "ok": true }))).into_response(),
+        Err(err) => map_core_error(&err),
+    }
+}
+
+async fn api_cancel_turn(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    if let Some(r) = require_auth(&state, &headers, None) {
+        return r;
+    }
+    match state.runtime.cancel_turn(&id).await {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(err) => map_core_error(&err),
+    }
+}
+
+async fn api_set_config(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(body): Json<ConfigBody>,
+) -> Response {
+    if let Some(r) = require_auth(&state, &headers, None) {
+        return r;
+    }
+    match state
+        .runtime
+        .set_config_option(&id, &body.config_id, &body.value)
+        .await
+    {
+        Ok(options) => Json(json!({ "configOptions": options })).into_response(),
+        Err(err) => map_core_error(&err),
+    }
+}
+
+async fn api_respond_approval(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(request_id): Path<String>,
+    Json(body): Json<ApprovalBody>,
+) -> Response {
+    if let Some(r) = require_auth(&state, &headers, None) {
+        return r;
+    }
+    match state
+        .runtime
+        .respond_approval(&request_id, body.option_id.as_deref(), body.cancelled)
+        .await
+    {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(err) => map_core_error(&err),
+    }
+}
+
+async fn ws_handler(
+    ws: WebSocketUpgrade,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<WsQuery>,
+) -> Response {
+    if let Some(r) = require_auth(&state, &headers, query.token.as_deref()) {
+        return r;
+    }
+    ws.on_upgrade(move |socket| handle_ws_socket(socket, state))
+}
+
+async fn handle_ws_socket(socket: WebSocket, state: AppState) {
+    let (mut sink, mut stream) = socket.split();
+    let mut rx = state.runtime.subscribe_events();
+    let (direct_tx, mut direct_rx) = tokio::sync::mpsc::channel::<HubEvent>(128);
+    let subscribed = Arc::new(tokio::sync::RwLock::new(HashSet::<String>::new()));
+
+    // Writer task merges broadcast events (filtered by subscribed sessions or global events)
+    // and direct replay/pong responses.
+    let sub_reader = Arc::clone(&subscribed);
+    let writer = tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                Some(ev) = direct_rx.recv() => {
+                    if let Ok(txt) = serde_json::to_string(&ev)
+                        && sink.send(Message::Text(txt.into())).await.is_err()
+                    {
+                        break;
+                    }
+                }
+                res = rx.recv() => {
+                    match res {
+                        Ok(ev) => {
+                            let deliver = match &ev.session_id {
+                                None => true,
+                                Some(sid) => {
+                                    let guard = sub_reader.read().await;
+                                    guard.is_empty() || guard.contains(sid)
+                                }
+                            };
+                            if deliver
+                                && let Ok(txt) = serde_json::to_string(&ev)
+                                && sink.send(Message::Text(txt.into())).await.is_err()
+                            {
+                                break;
+                            }
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                            warn!("ws client lagged by {skipped} events");
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                    }
+                }
+            }
+        }
+    });
+
+    while let Some(Ok(msg)) = stream.next().await {
+        let Message::Text(text) = msg else {
+            if matches!(msg, Message::Close(_)) {
+                break;
+            }
+            continue;
+        };
+        let Ok(cmd) = serde_json::from_str::<ClientWsMessage>(&text) else {
+            debug!("ignoring malformed WS message");
+            continue;
+        };
+        match cmd {
+            ClientWsMessage::Subscribe {
+                session_id,
+                after_seq,
+            } => {
+                subscribed.write().await.insert(session_id.clone());
+                if after_seq > 0 {
+                    let missed = state.runtime.replay_events(&session_id, after_seq).await;
+                    for ev in missed {
+                        if direct_tx.send(ev).await.is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+            ClientWsMessage::Unsubscribe { session_id } => {
+                subscribed.write().await.remove(&session_id);
+            }
+            ClientWsMessage::SendPrompt {
+                session_id,
+                text,
+                images,
+            } => {
+                if let Err(err) = state.runtime.send_prompt(&session_id, text, images).await {
+                    let _ = direct_tx
+                        .send(HubEvent {
+                            seq: 0,
+                            session_id: Some(session_id),
+                            timestamp: Utc::now().to_rfc3339(),
+                            payload: HubEventPayload::Error {
+                                message: err.to_string(),
+                            },
+                        })
+                        .await;
+                }
+            }
+            ClientWsMessage::CancelTurn { session_id } => {
+                let _ = state.runtime.cancel_turn(&session_id).await;
+            }
+            ClientWsMessage::SetConfigOption {
+                session_id,
+                config_id,
+                value,
+            } => {
+                if let Err(err) = state
+                    .runtime
+                    .set_config_option(&session_id, &config_id, &value)
+                    .await
+                {
+                    let _ = direct_tx
+                        .send(HubEvent {
+                            seq: 0,
+                            session_id: Some(session_id),
+                            timestamp: Utc::now().to_rfc3339(),
+                            payload: HubEventPayload::Error {
+                                message: err.to_string(),
+                            },
+                        })
+                        .await;
+                }
+            }
+            ClientWsMessage::RespondApproval {
+                request_id,
+                option_id,
+                cancelled,
+            } => {
+                let _ = state
+                    .runtime
+                    .respond_approval(&request_id, option_id.as_deref(), cancelled)
+                    .await;
+            }
+            ClientWsMessage::Ping => {
+                let _ = direct_tx
+                    .send(HubEvent {
+                        seq: 0,
+                        session_id: None,
+                        timestamp: Utc::now().to_rfc3339(),
+                        payload: HubEventPayload::Pong {
+                            server_time: Utc::now().to_rfc3339(),
+                        },
+                    })
+                    .await;
+            }
+        }
+    }
+
+    writer.abort();
+}

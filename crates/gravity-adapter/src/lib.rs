@@ -1,0 +1,190 @@
+pub mod acp_client;
+
+use std::path::{Path, PathBuf};
+
+use async_trait::async_trait;
+use gravity_protocol::{
+    ApprovalRequest, ConfigOption, PromptImageAttachment, ProviderKind, SessionSummary,
+    SlashCommandInfo, TokenUsage, ToolCallInfo,
+};
+use thiserror::Error;
+
+pub use acp_client::AntigravityAcpAdapter;
+
+#[derive(Debug, Error)]
+pub enum AdapterError {
+    #[error("failed to start agent binary: {0}")]
+    SpawnFailed(String),
+    #[error("agent process disconnected")]
+    Disconnected,
+    #[error("RPC timeout calling {0}")]
+    Timeout(String),
+    #[error("ACP RPC error ({code}): {message}")]
+    Rpc { code: i64, message: String },
+    #[error("protocol error: {0}")]
+    Protocol(String),
+    #[error("invalid input: {0}")]
+    InvalidInput(String),
+}
+
+#[derive(Debug, Clone)]
+pub struct SessionHandleInfo {
+    pub session_id: String,
+    pub config_options: Vec<ConfigOption>,
+}
+
+#[derive(Debug, Clone)]
+pub enum AdapterEvent {
+    AssistantDelta {
+        session_id: String,
+        text: String,
+        is_thought: bool,
+    },
+    ToolCallUpdated {
+        session_id: String,
+        tool: ToolCallInfo,
+    },
+    UsageUpdated {
+        session_id: String,
+        used: u64,
+        limit: u64,
+    },
+    TitleUpdated {
+        session_id: String,
+        title: String,
+    },
+    SlashCommandsUpdated {
+        session_id: String,
+        commands: Vec<SlashCommandInfo>,
+    },
+    ConfigOptionsUpdated {
+        session_id: String,
+        options: Vec<ConfigOption>,
+    },
+    ApprovalRequested(ApprovalRequest),
+}
+
+/// Extensible provider abstraction. Antigravity (`agy acp`) implements this today;
+/// future providers (Codex `app-server`, Claude Code SDK) implement the exact same trait.
+#[async_trait]
+pub trait AgentAdapter: Send + Sync {
+    fn provider(&self) -> ProviderKind;
+    async fn version(&self) -> Option<String>;
+    async fn list_sessions(&self) -> Result<Vec<SessionSummary>, AdapterError>;
+    async fn create_session(&self, cwd: &Path) -> Result<SessionHandleInfo, AdapterError>;
+    async fn resume_session(
+        &self,
+        session_id: &str,
+        cwd: &Path,
+    ) -> Result<SessionHandleInfo, AdapterError>;
+    async fn send_prompt(
+        &self,
+        session_id: &str,
+        text: &str,
+        images: &[PromptImageAttachment],
+    ) -> Result<(String, Option<TokenUsage>), AdapterError>;
+    async fn cancel_turn(&self, session_id: &str) -> Result<(), AdapterError>;
+    async fn set_config_option(
+        &self,
+        session_id: &str,
+        config_id: &str,
+        value: &str,
+    ) -> Result<Vec<ConfigOption>, AdapterError>;
+    async fn respond_approval(
+        &self,
+        request_id: &str,
+        option_id: Option<&str>,
+        cancelled: bool,
+    ) -> Result<(), AdapterError>;
+}
+
+/// Discovers the installed Antigravity CLI (`agy`) binary across explicit override,
+/// `PATH`, and standard Google installer directories.
+pub fn discover_agy_binary(explicit: Option<&Path>) -> Option<PathBuf> {
+    if let Some(path) = explicit
+        && path.is_file()
+    {
+        return Some(path.to_path_buf());
+    }
+
+    if let Ok(env_bin) = std::env::var("GRAVITY_HUB_AGY_BIN") {
+        let p = PathBuf::from(env_bin.trim());
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+
+    let exe_name = if cfg!(windows) { "agy.exe" } else { "agy" };
+
+    if let Ok(path_var) = std::env::var("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            let candidate = dir.join(exe_name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+
+    if cfg!(windows)
+        && let Ok(local_app_data) = std::env::var("LOCALAPPDATA")
+    {
+        let candidate = PathBuf::from(local_app_data)
+            .join("agy")
+            .join("bin")
+            .join("agy.exe");
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+
+    if let Some(home) = dirs::home_dir() {
+        let candidate = home.join(".local").join("bin").join(exe_name);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use acp_client::parse_config_options;
+    use serde_json::json;
+
+    #[test]
+    fn parses_acp_config_options_cleanly() {
+        let sample = json!({
+            "configOptions": [
+                {
+                    "id": "model",
+                    "name": "Model",
+                    "category": "model",
+                    "currentValue": "gemini-4-neon",
+                    "options": [
+                        { "value": "gemini-4-neon", "name": "Gemini 4 Neon" },
+                        { "value": "claude-opus-4-6-thinking", "name": "Claude Opus 4.6" }
+                    ]
+                },
+                {
+                    "id": "mode",
+                    "name": "Mode",
+                    "category": "mode",
+                    "currentValue": "default",
+                    "options": [
+                        { "value": "default", "name": "Default", "description": "Ask before edits" }
+                    ]
+                }
+            ]
+        });
+        let parsed = parse_config_options(&sample);
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].id, "model");
+        assert_eq!(parsed[0].options.len(), 2);
+        assert_eq!(
+            parsed[1].options[0].description.as_deref(),
+            Some("Ask before edits")
+        );
+    }
+}
