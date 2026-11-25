@@ -9,19 +9,19 @@ use std::time::Instant;
 use chrono::Utc;
 use gravity_adapter::{AdapterError, AdapterEvent, AgentAdapter};
 use gravity_protocol::{
-    ApprovalRequest, ConfigOption, HubEvent, HubEventPayload, HubHealthResponse, ProjectGroup,
+    ApprovalRequest, ConfigChoice, ConfigOption, HubEventPayload, HubHealthResponse, ProjectGroup,
     PromptImageAttachment, ProviderKind, RunStatus, SessionDetail, SessionOrigin, SessionSummary,
     SlashCommandInfo, TimelineItem, TimelineItemKind, normalize_workspace_path,
 };
 use gravity_vault::{
-    VaultRoots, VaultWatchEvent, VaultWatcherHandle, load_session_transcript, read_transcript_file,
-    scan_all_sessions, start_vault_watcher,
+    VaultRoots, VaultWatchEvent, VaultWatcherHandle, read_transcript_file, scan_all_sessions,
+    start_vault_watcher,
 };
 use thiserror::Error;
 use tokio::sync::{Mutex, RwLock, broadcast, mpsc};
 use tracing::{debug, info, warn};
 
-pub use event_bus::EventBus;
+pub use event_bus::{EventBus, PublishedEvent};
 pub use state_db::StateDb;
 
 #[derive(Debug, Error)]
@@ -42,8 +42,12 @@ pub enum CoreError {
 struct LiveSessionState {
     attached_in_acp: bool,
     in_flight_acp_turn: bool,
+    turbo_auto_approve: bool,
     config_options: Vec<ConfigOption>,
     slash_commands: Vec<SlashCommandInfo>,
+    disk_cache_loaded: bool,
+    cached_disk_items: Vec<TimelineItem>,
+    cached_model: Option<String>,
     live_items: Vec<TimelineItem>,
     stream_text_buf: String,
     stream_thought_buf: String,
@@ -124,12 +128,16 @@ impl HubRuntime {
         Ok(runtime)
     }
 
-    pub fn subscribe_events(&self) -> broadcast::Receiver<HubEvent> {
+    pub fn subscribe_events(&self) -> broadcast::Receiver<PublishedEvent> {
         self.event_bus.subscribe()
     }
 
-    pub async fn replay_events(&self, session_id: &str, after_seq: u64) -> Vec<HubEvent> {
+    pub async fn replay_events(&self, session_id: &str, after_seq: u64) -> Vec<PublishedEvent> {
         self.event_bus.replay_since(session_id, after_seq).await
+    }
+
+    pub async fn shutdown(&self) {
+        self.state_db.lock().await.optimize();
     }
 
     pub async fn health(&self) -> HubHealthResponse {
@@ -262,28 +270,61 @@ impl HubRuntime {
             .cloned()
             .ok_or_else(|| CoreError::SessionNotFound(session_id.to_string()))?;
 
-        // Load full disk transcript via Vault (fast, <5ms)
-        let mut items = Vec::new();
-        let mut next_offset = 0u64;
-        if let Some(ref roots) = self.vault_roots
-            && let Ok(Some(chunk)) = load_session_transcript(roots, session_id, 0)
-        {
-            next_offset = chunk.stats.next_offset;
-            if summary.model.is_none() {
-                summary.model = chunk.stats.latest_model;
+        // Incremental O(1) disk transcript cache: if file length matches cached byte offset,
+        // return cached items directly with zero disk I/O and zero JSON parsing.
+        let transcript_path = self
+            .vault_roots
+            .as_ref()
+            .and_then(|roots| roots.transcript_path(session_id));
+
+        if let Some(path) = transcript_path {
+            let (already_loaded, cached_offset) = {
+                let live_map = self.live.read().await;
+                live_map
+                    .get(session_id)
+                    .map_or((false, 0), |e| (e.disk_cache_loaded, e.transcript_offset))
+            };
+
+            let file_len = std::fs::metadata(&path).map_or(0, |m| m.len());
+            if !already_loaded || file_len != cached_offset {
+                let read_offset = if already_loaded && file_len > cached_offset {
+                    cached_offset
+                } else {
+                    0
+                };
+                let path_clone = path.clone();
+                if let Ok(Ok(chunk)) = tokio::task::spawn_blocking(move || {
+                    read_transcript_file(&path_clone, read_offset)
+                })
+                .await
+                {
+                    let mut live_map = self.live.write().await;
+                    let entry = live_map.entry(session_id.to_string()).or_default();
+                    if read_offset == 0 {
+                        entry.cached_disk_items = chunk.items;
+                    } else {
+                        entry.cached_disk_items.extend(chunk.items);
+                    }
+                    entry.transcript_offset = chunk.stats.next_offset;
+                    entry.disk_cache_loaded = true;
+                    if chunk.stats.latest_model.is_some() {
+                        entry.cached_model = chunk.stats.latest_model;
+                    }
+                }
             }
-            items = chunk.items;
         }
 
-        let (config_options, slash_commands) = {
+        let (items, config_options, slash_commands) = {
             let mut live_map = self.live.write().await;
             let entry = live_map.entry(session_id.to_string()).or_default();
-            entry.transcript_offset = next_offset;
+            if summary.model.is_none() && entry.cached_model.is_some() {
+                summary.model.clone_from(&entry.cached_model);
+            }
+            let mut items = entry.cached_disk_items.clone();
             entry.next_step_index = items.last().map_or(0, |i| i.step_index + 1);
             if items.is_empty() && !entry.live_items.is_empty() {
-                items = entry.live_items.clone();
+                items.clone_from(&entry.live_items);
             } else if !entry.live_items.is_empty() {
-                // Append any in-memory live items whose step_index is newer than disk
                 let disk_max = items.last().map_or(0, |i| i.step_index);
                 for li in &entry.live_items {
                     if li.step_index > disk_max {
@@ -291,7 +332,8 @@ impl HubRuntime {
                     }
                 }
             }
-            (entry.config_options.clone(), entry.slash_commands.clone())
+            let opts = augment_config_options(&entry.config_options, entry.turbo_auto_approve);
+            (items, opts, entry.slash_commands.clone())
         };
 
         let pending_approvals: Vec<ApprovalRequest> = self
@@ -396,7 +438,10 @@ impl HubRuntime {
             if let Some(state) = live_map.get(session_id)
                 && state.attached_in_acp
             {
-                return Ok(state.config_options.clone());
+                return Ok(augment_config_options(
+                    &state.config_options,
+                    state.turbo_auto_approve,
+                ));
             }
         }
 
@@ -420,7 +465,16 @@ impl HubRuntime {
         };
 
         let handle = adapter.resume_session(session_id, &cwd_path).await?;
-        let (model, mode, thought_level) = extract_selected_options(&handle.config_options);
+        let turbo_enabled = {
+            let mut live_map = self.live.write().await;
+            let state = live_map.entry(session_id.to_string()).or_default();
+            state.attached_in_acp = true;
+            state.config_options.clone_from(&handle.config_options);
+            state.turbo_auto_approve
+        };
+
+        let augmented = augment_config_options(&handle.config_options, turbo_enabled);
+        let (model, mode, thought_level) = extract_selected_options(&augmented);
 
         {
             let mut sessions = self.sessions.write().await;
@@ -438,23 +492,16 @@ impl HubRuntime {
             }
         }
 
-        {
-            let mut live_map = self.live.write().await;
-            let state = live_map.entry(session_id.to_string()).or_default();
-            state.attached_in_acp = true;
-            state.config_options.clone_from(&handle.config_options);
-        }
-
         self.event_bus
             .emit(
                 Some(session_id.to_string()),
                 HubEventPayload::ConfigOptionsUpdated {
-                    options: handle.config_options.clone(),
+                    options: augmented.clone(),
                 },
             )
             .await;
 
-        Ok(handle.config_options)
+        Ok(augmented)
     }
 
     pub async fn send_prompt(
@@ -669,10 +716,28 @@ impl HubRuntime {
             .adapter
             .as_ref()
             .ok_or_else(|| CoreError::AdapterUnavailable("agy CLI not found".into()))?;
+
+        // Turbo mode uses ACP's native `auto` mode paired with GravityHub's per-session
+        // auto-approval policy on non-question permission prompts.
+        let is_turbo_request = config_id == "mode" && value == "turbo";
+        let acp_value = if is_turbo_request { "auto" } else { value };
+
         let options = adapter
-            .set_config_option(session_id, config_id, value)
+            .set_config_option(session_id, config_id, acp_value)
             .await?;
-        let (model, mode, thought_level) = extract_selected_options(&options);
+
+        let turbo_enabled = {
+            let mut live_map = self.live.write().await;
+            let state = live_map.entry(session_id.to_string()).or_default();
+            if config_id == "mode" {
+                state.turbo_auto_approve = is_turbo_request;
+            }
+            state.config_options.clone_from(&options);
+            state.turbo_auto_approve
+        };
+
+        let augmented = augment_config_options(&options, turbo_enabled);
+        let (model, mode, thought_level) = extract_selected_options(&augmented);
         {
             let mut sessions = self.sessions.write().await;
             if let Some(s) = sessions.get_mut(session_id) {
@@ -687,20 +752,15 @@ impl HubRuntime {
                 }
             }
         }
-        {
-            let mut live_map = self.live.write().await;
-            let state = live_map.entry(session_id.to_string()).or_default();
-            state.config_options.clone_from(&options);
-        }
         self.event_bus
             .emit(
                 Some(session_id.to_string()),
                 HubEventPayload::ConfigOptionsUpdated {
-                    options: options.clone(),
+                    options: augmented.clone(),
                 },
             )
             .await;
-        Ok(options)
+        Ok(augmented)
     }
 
     pub async fn respond_approval(
@@ -921,7 +981,14 @@ impl HubRuntime {
                     session_id,
                     options,
                 } => {
-                    let (model, mode, thought_level) = extract_selected_options(&options);
+                    let turbo_enabled = {
+                        let mut live_map = self.live.write().await;
+                        let entry = live_map.entry(session_id.clone()).or_default();
+                        entry.config_options.clone_from(&options);
+                        entry.turbo_auto_approve
+                    };
+                    let augmented = augment_config_options(&options, turbo_enabled);
+                    let (model, mode, thought_level) = extract_selected_options(&augmented);
                     {
                         let mut sessions = self.sessions.write().await;
                         if let Some(s) = sessions.get_mut(&session_id) {
@@ -936,23 +1003,40 @@ impl HubRuntime {
                             }
                         }
                     }
-                    {
-                        let mut live_map = self.live.write().await;
-                        live_map
-                            .entry(session_id.clone())
-                            .or_default()
-                            .config_options
-                            .clone_from(&options);
-                    }
                     self.event_bus
                         .emit(
                             Some(session_id),
-                            HubEventPayload::ConfigOptionsUpdated { options },
+                            HubEventPayload::ConfigOptionsUpdated { options: augmented },
                         )
                         .await;
                 }
                 AdapterEvent::ApprovalRequested(approval) => {
                     let sid = approval.session_id.clone();
+                    let auto_approve = !approval.is_question
+                        && self
+                            .live
+                            .read()
+                            .await
+                            .get(&sid)
+                            .is_some_and(|s| s.turbo_auto_approve);
+
+                    if auto_approve
+                        && let Some(ref adapter) = self.adapter
+                        && let Some(opt) = select_turbo_allow_option(&approval)
+                    {
+                        debug!(
+                            "turbo auto-approving request {} with option {}",
+                            approval.request_id, opt.option_id
+                        );
+                        if adapter
+                            .respond_approval(&approval.request_id, Some(&opt.option_id), false)
+                            .await
+                            .is_ok()
+                        {
+                            continue;
+                        }
+                    }
+
                     self.pending_approvals
                         .write()
                         .await
@@ -984,61 +1068,135 @@ impl HubRuntime {
     }
 
     async fn run_vault_watch_loop(self: Arc<Self>, mut rx: mpsc::Receiver<VaultWatchEvent>) {
-        while let Some(ev) = rx.recv().await {
-            match ev {
-                VaultWatchEvent::SummariesChanged => {
+        // Coalesce bursty SQLite WAL write events over a 75 ms trailing window
+        // so high-frequency Antigravity App updates never trigger scan storms.
+        let mut summaries_dirty = false;
+        let mut flush_timer = Box::pin(tokio::time::sleep(std::time::Duration::from_hours(1)));
+
+        loop {
+            tokio::select! {
+                maybe_ev = rx.recv() => {
+                    let Some(ev) = maybe_ev else { break };
+                    match ev {
+                        VaultWatchEvent::SummariesChanged => {
+                            if !summaries_dirty {
+                                summaries_dirty = true;
+                                flush_timer.as_mut().reset(
+                                    tokio::time::Instant::now()
+                                        + std::time::Duration::from_millis(75),
+                                );
+                            }
+                        }
+                        VaultWatchEvent::TranscriptChanged { session_id, path } => {
+                            self.handle_transcript_delta(session_id, path).await;
+                        }
+                    }
+                }
+                () = &mut flush_timer, if summaries_dirty => {
+                    summaries_dirty = false;
                     self.refresh_sessions_from_vault().await;
                     let projects = self.list_projects().await;
                     self.event_bus
                         .emit(None, HubEventPayload::SessionsUpdated { projects })
                         .await;
                 }
-                VaultWatchEvent::TranscriptChanged { session_id, path } => {
-                    let (offset, in_flight) = {
-                        let live_map = self.live.read().await;
-                        live_map
-                            .get(&session_id)
-                            .map_or((0, false), |s| (s.transcript_offset, s.in_flight_acp_turn))
-                    };
-                    // Skip disk tailing for sessions currently streaming an active ACP turn to avoid duplicates.
-                    if in_flight && offset == 0 {
-                        continue;
-                    }
-                    let path_clone = path.clone();
-                    let Ok(Ok(chunk)) = tokio::task::spawn_blocking(move || {
-                        read_transcript_file(&path_clone, offset)
-                    })
-                    .await
-                    else {
-                        continue;
-                    };
-                    if chunk.items.is_empty() {
-                        continue;
-                    }
-                    debug!(
-                        "tailed {} live item(s) from {}",
-                        chunk.items.len(),
-                        path.display()
-                    );
-                    {
-                        let mut live_map = self.live.write().await;
-                        let entry = live_map.entry(session_id.clone()).or_default();
-                        entry.transcript_offset = chunk.stats.next_offset;
-                    }
-                    if !in_flight {
-                        for item in chunk.items {
-                            self.event_bus
-                                .emit(
-                                    Some(session_id.clone()),
-                                    HubEventPayload::TimelineAppended { item },
-                                )
-                                .await;
-                        }
-                    }
-                }
             }
         }
     }
+
+    async fn handle_transcript_delta(&self, session_id: String, path: PathBuf) {
+        let (offset, in_flight, loaded) = {
+            let live_map = self.live.read().await;
+            live_map.get(&session_id).map_or((0, false, false), |s| {
+                (
+                    s.transcript_offset,
+                    s.in_flight_acp_turn,
+                    s.disk_cache_loaded,
+                )
+            })
+        };
+        if in_flight && offset == 0 {
+            return;
+        }
+        let path_clone = path.clone();
+        let Ok(Ok(chunk)) =
+            tokio::task::spawn_blocking(move || read_transcript_file(&path_clone, offset)).await
+        else {
+            return;
+        };
+        if chunk.items.is_empty() {
+            return;
+        }
+        debug!(
+            "tailed {} live item(s) from {}",
+            chunk.items.len(),
+            path.display()
+        );
+        {
+            let mut live_map = self.live.write().await;
+            let entry = live_map.entry(session_id.clone()).or_default();
+            entry.transcript_offset = chunk.stats.next_offset;
+            if loaded {
+                entry.cached_disk_items.extend(chunk.items.iter().cloned());
+            }
+            if chunk.stats.latest_model.is_some() {
+                entry.cached_model = chunk.stats.latest_model;
+            }
+        }
+        if !in_flight {
+            for item in chunk.items {
+                self.event_bus
+                    .emit(
+                        Some(session_id.clone()),
+                        HubEventPayload::TimelineAppended { item },
+                    )
+                    .await;
+            }
+        }
+    }
+}
+
+fn augment_config_options(options: &[ConfigOption], turbo_enabled: bool) -> Vec<ConfigOption> {
+    options
+        .iter()
+        .map(|opt| {
+            if opt.id != "mode" {
+                return opt.clone();
+            }
+            let mut cloned = opt.clone();
+            if !cloned.options.iter().any(|c| c.value == "turbo") {
+                cloned.options.push(ConfigChoice {
+                    value: "turbo".to_string(),
+                    name: "Turbo".to_string(),
+                    description: Some("Run all commands without restrictions.".to_string()),
+                });
+            }
+            if turbo_enabled {
+                cloned.current_value = "turbo".to_string();
+            }
+            cloned
+        })
+        .collect()
+}
+
+fn select_turbo_allow_option(
+    approval: &ApprovalRequest,
+) -> Option<&gravity_protocol::ApprovalOption> {
+    approval
+        .options
+        .iter()
+        .find(|o| {
+            o.kind
+                .as_deref()
+                .is_some_and(|k| k.contains("allow_always") || k.contains("allow_once"))
+        })
+        .or_else(|| {
+            approval
+                .options
+                .iter()
+                .find(|o| o.option_id.to_ascii_lowercase().contains("allow"))
+        })
+        .or_else(|| approval.options.first())
 }
 
 fn extract_selected_options(

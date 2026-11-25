@@ -714,6 +714,7 @@ dependencies = [
  "chrono",
  "dirs",
  "gravity-protocol",
+ "memchr",
  "notify",
  "rusqlite",
  "serde",

@@ -10,6 +10,8 @@ export interface EditDiffInfo {
   fileName: string;
   target: string;
   replacement: string;
+  added: number;
+  removed: number;
 }
 
 export interface CommandInfo {
@@ -17,11 +19,24 @@ export interface CommandInfo {
   command: string;
 }
 
+export type ToolActionVerb =
+  | 'Analyzed'
+  | 'Edited'
+  | 'Created'
+  | 'Ran'
+  | 'Searched'
+  | 'Tool';
+
 export interface ActivityToolStep {
   kind: 'tool';
   id: string;
   tool: ToolCallInfo;
+  verb: ToolActionVerb;
   label: string;
+  fileName?: string;
+  lineRange?: string;
+  linesAdded?: number;
+  linesRemoved?: number;
   detail?: string;
   outputText?: string;
   exitCode?: number;
@@ -41,7 +56,9 @@ export type ActivityStep = ActivityToolStep | ActivityThoughtStep;
 export interface ActivityClusterSegment {
   kind: 'activity';
   id: string;
-  steps: ActivityStep[];
+  focusTitle?: string;
+  actionSteps: ActivityToolStep[];
+  thoughtSteps: ActivityThoughtStep[];
   toolCount: number;
   thoughtCount: number;
   durationSec: number | null;
@@ -103,10 +120,6 @@ export type UserMessagePart =
   | { kind: 'text'; value: string }
   | { kind: 'file'; path: string; name: string };
 
-/**
- * Antigravity's transcript.jsonl stores each tool arg value as a JSON-encoded string
- * (e.g. `"\"E:\\foo\\bar.ts\""` or `"[{\"status\":\"done\"}]"`). Unwrap transparently.
- */
 export function unwrapJsonValue(val: unknown): unknown {
   if (typeof val !== 'string') return val;
   const trimmed = val.trim();
@@ -115,7 +128,8 @@ export function unwrapJsonValue(val: unknown): unknown {
     (trimmed.startsWith('[') && trimmed.endsWith(']')) ||
     (trimmed.startsWith('{') && trimmed.endsWith('}')) ||
     trimmed === 'true' ||
-    trimmed === 'false'
+    trimmed === 'false' ||
+    /^-?\d+$/.test(trimmed)
   ) {
     try {
       return JSON.parse(trimmed);
@@ -140,6 +154,37 @@ export function basename(pathValue: string): string {
   const normalized = unquoted.replace(/\\/g, '/').replace(/\/+$/, '');
   const parts = normalized.split('/');
   return parts[parts.length - 1] || unquoted;
+}
+
+/** Computes exact changed line counts (+added / -removed) trimming unchanged prefix/suffix lines. */
+function computeLineDiffCounts(target: string, replacement: string): { added: number; removed: number } {
+  const oldLines = target ? target.split('\n') : [];
+  const newLines = replacement ? replacement.split('\n') : [];
+
+  let prefix = 0;
+  while (
+    prefix < oldLines.length &&
+    prefix < newLines.length &&
+    oldLines[prefix] === newLines[prefix]
+  ) {
+    prefix += 1;
+  }
+
+  let oldEnd = oldLines.length;
+  let newEnd = newLines.length;
+  while (
+    oldEnd > prefix &&
+    newEnd > prefix &&
+    oldLines[oldEnd - 1] === newLines[newEnd - 1]
+  ) {
+    oldEnd -= 1;
+    newEnd -= 1;
+  }
+
+  return {
+    removed: Math.max(0, oldEnd - prefix),
+    added: Math.max(0, newEnd - prefix),
+  };
 }
 
 export function parseUserMessageParts(text: string): UserMessagePart[] {
@@ -198,7 +243,12 @@ function parsePlanSteps(args: Record<string, unknown> | null): PlanStep[] | null
 }
 
 export function describeToolCall(tool: ToolCallInfo): {
+  verb: ToolActionVerb;
   label: string;
+  fileName?: string;
+  lineRange?: string;
+  linesAdded?: number;
+  linesRemoved?: number;
   detail?: string;
   editDiff?: EditDiffInfo;
   commandInfo?: CommandInfo;
@@ -206,10 +256,6 @@ export function describeToolCall(tool: ToolCallInfo): {
 } {
   const args = unwrapToolArgs(tool.input);
   const name = tool.name;
-
-  if (tool.title && tool.title.trim().length > 0 && tool.title !== name) {
-    return { label: tool.title.trim(), unwrappedInput: args ?? undefined };
-  }
 
   const readPath = () => {
     const p =
@@ -223,82 +269,104 @@ export function describeToolCall(tool: ToolCallInfo): {
 
   if (name === 'read_file' || name === 'view_file') {
     const p = readPath();
+    const startLine = typeof args?.StartLine === 'number' ? args.StartLine : undefined;
+    const endLine = typeof args?.EndLine === 'number' ? args.EndLine : undefined;
+    const lineRange =
+      startLine !== undefined && endLine !== undefined
+        ? `#L${startLine}-${endLine}`
+        : startLine !== undefined
+          ? `#L${startLine}`
+          : undefined;
+    const fileName = p ? basename(p) : undefined;
     return {
-      label: 'Đọc tệp',
-      detail: p ? basename(p) : undefined,
+      verb: 'Analyzed',
+      label: 'Analyzed',
+      fileName,
+      lineRange,
+      detail: fileName,
       unwrappedInput: args ?? undefined,
     };
   }
+
   if (
     name === 'edit_file' ||
     name === 'replace_file_content' ||
     name === 'multi_replace_file_content'
   ) {
     const p = readPath();
+    const fileName = p ? basename(p) : undefined;
     const target = typeof args?.Target === 'string' ? args.Target : '';
     const replacement = typeof args?.Replacement === 'string' ? args.Replacement : '';
+    const counts = computeLineDiffCounts(target, replacement);
     const editDiff: EditDiffInfo | undefined =
       p && (target || replacement)
-        ? { filePath: p, fileName: basename(p), target, replacement }
+        ? {
+            filePath: p,
+            fileName: fileName || p,
+            target,
+            replacement,
+            added: counts.added,
+            removed: counts.removed,
+          }
         : undefined;
     return {
-      label: 'Sửa tệp',
-      detail: p ? basename(p) : undefined,
+      verb: 'Edited',
+      label: 'Edited',
+      fileName,
+      linesAdded: editDiff ? counts.added : undefined,
+      linesRemoved: editDiff ? counts.removed : undefined,
+      detail: fileName,
       editDiff,
       unwrappedInput: args ?? undefined,
     };
   }
+
   if (name === 'write_file' || name === 'write_to_file') {
     const p = readPath();
+    const fileName = p ? basename(p) : undefined;
+    const overwrite = args?.Overwrite === true;
+    const content = typeof args?.Content === 'string' ? args.Content : '';
+    const lineCount = content ? content.split('\n').length : 0;
+    const verb: ToolActionVerb = overwrite ? 'Edited' : 'Created';
     return {
-      label: 'Ghi tệp',
-      detail: p ? basename(p) : undefined,
+      verb,
+      label: verb,
+      fileName,
+      linesAdded: lineCount > 0 ? lineCount : undefined,
+      linesRemoved: lineCount > 0 ? 0 : undefined,
+      detail: fileName,
       unwrappedInput: args ?? undefined,
     };
   }
+
   if (name === 'run_command' || name === 'execute') {
     const summary = typeof args?.toolSummary === 'string' ? args.toolSummary.trim() : '';
     const cmd = typeof args?.CommandLine === 'string' ? args.CommandLine.trim() : '';
     const firstCmdLine = cmd.split('\n')[0]?.slice(0, 64);
     return {
-      label: 'Chạy lệnh',
+      verb: 'Ran',
+      label: 'Ran',
       detail: summary || firstCmdLine || undefined,
       commandInfo: cmd ? { summary: summary || undefined, command: cmd } : undefined,
       unwrappedInput: args ?? undefined,
     };
   }
+
   if (name === 'search_web') {
     const q = typeof args?.query === 'string' ? args.query.trim() : '';
     return {
-      label: 'Tìm kiếm',
+      verb: 'Searched',
+      label: 'Searched',
       detail: q ? q.slice(0, 64) : undefined,
       unwrappedInput: args ?? undefined,
     };
   }
-  if (name === 'invoke_subagent') {
-    const role = typeof args?.Role === 'string' ? args.Role.trim() : '';
-    return {
-      label: 'Subagent',
-      detail: role || undefined,
-      unwrappedInput: args ?? undefined,
-    };
-  }
-  if (name === 'send_message') {
-    return { label: 'Nhắn subagent', unwrappedInput: args ?? undefined };
-  }
-  if (name === 'update_focus') {
-    const f = typeof args?.focus === 'string' ? args.focus.trim() : '';
-    return { label: 'Tiêu điểm', detail: f || undefined, unwrappedInput: args ?? undefined };
-  }
-  if (name === 'update_steps') {
-    return { label: 'Cập nhật tiến độ', unwrappedInput: args ?? undefined };
-  }
-  if (name === 'manage_task') {
-    const action = typeof args?.Action === 'string' ? args.Action : '';
-    return { label: 'Quản lý tác vụ', detail: action || undefined, unwrappedInput: args ?? undefined };
+
+  if (tool.title && tool.title.trim().length > 0 && tool.title !== name) {
+    return { verb: 'Tool', label: tool.title.trim(), unwrappedInput: args ?? undefined };
   }
 
-  return { label: name, unwrappedInput: args ?? undefined };
+  return { verb: 'Tool', label: name, unwrappedInput: args ?? undefined };
 }
 
 export function formatDuration(seconds: number | null): string | null {
@@ -318,11 +386,14 @@ function computeElapsedSec(startIso: string, endIso: string): number | null {
 
 function summarizeCluster(cluster: ActivityClusterSegment): string {
   const dur = formatDuration(cluster.durationSec);
+  if (cluster.focusTitle) {
+    return cluster.focusTitle;
+  }
   if (dur) {
     return `Worked for ${dur}`;
   }
   if (cluster.toolCount === 0) {
-    return cluster.thoughtCount === 1 ? 'Thought briefly' : `Thought · ${cluster.thoughtCount} steps`;
+    return cluster.thoughtCount === 1 ? 'Thought briefly' : `Thought · ${cluster.thoughtCount}`;
   }
   return cluster.toolCount === 1 ? 'Worked · 1 step' : `Worked · ${cluster.toolCount} steps`;
 }
@@ -347,8 +418,35 @@ export function groupTimelineIntoTurns(items: TimelineItem[]): ConversationTurn[
     return current;
   };
 
+  const getActiveCluster = (): ActivityClusterSegment | null => activeCluster;
+
+  const ensureCluster = (id: string, ts: string, turn: ConversationTurn): ActivityClusterSegment => {
+    if (!activeCluster) {
+      activeCluster = {
+        kind: 'activity',
+        id: `act-${id}`,
+        actionSteps: [],
+        thoughtSteps: [],
+        toolCount: 0,
+        thoughtCount: 0,
+        durationSec: null,
+        summaryText: '',
+        planSteps: [...turn.latestPlanSteps],
+        firstTimestamp: lastTurnAnchorTs || ts,
+        lastTimestamp: ts,
+      };
+    }
+    return activeCluster;
+  };
+
   const flushCluster = (endTimestamp?: string) => {
-    if (activeCluster && activeCluster.steps.length > 0 && current) {
+    if (
+      activeCluster &&
+      (activeCluster.actionSteps.length > 0 ||
+        activeCluster.thoughtSteps.length > 0 ||
+        activeCluster.planSteps.length > 0) &&
+      current
+    ) {
       const endTs = endTimestamp || activeCluster.lastTimestamp;
       activeCluster.durationSec = computeElapsedSec(
         activeCluster.firstTimestamp || lastTurnAnchorTs,
@@ -386,47 +484,41 @@ export function groupTimelineIntoTurns(items: TimelineItem[]): ConversationTurn[
     if (item.timestamp) turn.lastTimestamp = item.timestamp;
 
     if (payload.kind === 'thinking') {
-      if (!activeCluster) {
-        activeCluster = {
-          kind: 'activity',
-          id: `act-${item.id}`,
-          steps: [],
-          toolCount: 0,
-          thoughtCount: 0,
-          durationSec: null,
-          summaryText: '',
-          planSteps: [],
-          firstTimestamp: lastTurnAnchorTs || item.timestamp,
-          lastTimestamp: item.timestamp,
-        };
-      }
-      activeCluster.lastTimestamp = item.timestamp || activeCluster.lastTimestamp;
-      activeCluster.steps.push({ kind: 'thought', id: item.id, text: payload.text });
-      activeCluster.thoughtCount += 1;
+      const cluster = ensureCluster(item.id, item.timestamp, turn);
+      cluster.lastTimestamp = item.timestamp || cluster.lastTimestamp;
+      cluster.thoughtSteps.push({ kind: 'thought', id: item.id, text: payload.text });
+      cluster.thoughtCount += 1;
       continue;
     }
 
     if (payload.kind === 'tool_call') {
       const args = unwrapToolArgs(payload.tool.input);
 
-      // Extract live focus phrase for Shine indicator
-      if (payload.tool.name === 'update_focus' && typeof args?.focus === 'string') {
-        const focus = args.focus.trim();
-        if (focus) turn.latestFocus = focus;
+      // `update_focus` sets the phase title of the cluster (not a noisy child row!)
+      if (payload.tool.name === 'update_focus') {
+        const focus = typeof args?.focus === 'string' ? args.focus.trim() : '';
+        if (focus) {
+          turn.latestFocus = focus;
+          const cluster = ensureCluster(item.id, item.timestamp, turn);
+          cluster.focusTitle = focus;
+          cluster.lastTimestamp = item.timestamp || cluster.lastTimestamp;
+        }
+        continue;
       }
 
-      // Extract real checklist steps from `update_steps`
+      // `update_steps` updates the interactive checklist pill (not a noisy child row!)
       if (payload.tool.name === 'update_steps') {
         const parsedSteps = parsePlanSteps(args);
         if (parsedSteps) {
           turn.latestPlanSteps = parsedSteps;
-          if (activeCluster) {
-            activeCluster.planSteps = parsedSteps;
-          }
+          const cluster = ensureCluster(item.id, item.timestamp, turn);
+          cluster.planSteps = parsedSteps;
+          cluster.lastTimestamp = item.timestamp || cluster.lastTimestamp;
         }
+        continue;
       }
 
-      // Surface `invoke_subagent` as a first-class inline Antigravity badge right in the flow
+      // Surface `invoke_subagent` as a first-class inline row right in the flow
       if (payload.tool.name === 'invoke_subagent') {
         const role =
           typeof args?.Role === 'string' && args.Role.trim()
@@ -450,33 +542,25 @@ export function groupTimelineIntoTurns(items: TimelineItem[]): ConversationTurn[
         continue;
       }
 
-      if (!activeCluster) {
-        activeCluster = {
-          kind: 'activity',
-          id: `act-${item.id}`,
-          steps: [],
-          toolCount: 0,
-          thoughtCount: 0,
-          durationSec: null,
-          summaryText: '',
-          planSteps: [...turn.latestPlanSteps],
-          firstTimestamp: lastTurnAnchorTs || item.timestamp,
-          lastTimestamp: item.timestamp,
-        };
-      }
-      activeCluster.lastTimestamp = item.timestamp || activeCluster.lastTimestamp;
+      const cluster = ensureCluster(item.id, item.timestamp, turn);
+      cluster.lastTimestamp = item.timestamp || cluster.lastTimestamp;
       const described = describeToolCall(payload.tool);
-      activeCluster.steps.push({
+      cluster.actionSteps.push({
         kind: 'tool',
         id: item.id,
         tool: payload.tool,
+        verb: described.verb,
         label: described.label,
+        fileName: described.fileName,
+        lineRange: described.lineRange,
+        linesAdded: described.linesAdded,
+        linesRemoved: described.linesRemoved,
         detail: described.detail,
         editDiff: described.editDiff,
         commandInfo: described.commandInfo,
         unwrappedInput: described.unwrappedInput,
       });
-      activeCluster.toolCount += 1;
+      cluster.toolCount += 1;
       continue;
     }
 
@@ -484,11 +568,12 @@ export function groupTimelineIntoTurns(items: TimelineItem[]): ConversationTurn[
       const cleaned = cleanToolOutput(payload.text);
       if (!cleaned) continue;
 
-      if (activeCluster) {
-        activeCluster.lastTimestamp = item.timestamp || activeCluster.lastTimestamp;
-        for (let i = activeCluster.steps.length - 1; i >= 0; i -= 1) {
-          const step = activeCluster.steps[i];
-          if (step.kind === 'tool' && !step.outputText) {
+      const cluster = getActiveCluster();
+      if (cluster) {
+        cluster.lastTimestamp = item.timestamp || cluster.lastTimestamp;
+        for (let i = cluster.actionSteps.length - 1; i >= 0; i -= 1) {
+          const step = cluster.actionSteps[i];
+          if (!step.outputText) {
             step.outputText = cleaned;
             step.exitCode = payload.exitCode;
             break;
@@ -546,18 +631,4 @@ export function formatClockTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
   return d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-}
-
-export function projectMonogram(name: string): string {
-  const clean = name.trim();
-  if (!clean) return 'GH';
-  const words = clean.split(/[\s_-]+/).filter(Boolean);
-  if (words.length >= 2) {
-    return (words[0][0] + words[1][0]).toUpperCase();
-  }
-  const caps = clean.match(/[A-Z]/g);
-  if (caps && caps.length >= 2) {
-    return (caps[0] + caps[1]).toUpperCase();
-  }
-  return clean.slice(0, 2).toLowerCase();
 }

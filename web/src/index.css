@@ -47,6 +47,12 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* SOTA CSS layout containment for off-screen historical turns (1,000+ turns at 60fps) */
+.gh-turn-section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 180px;
+}
+
 /* Rune-grade smooth CSS-grid accordion */
 .gh-accordion {
   display: grid;

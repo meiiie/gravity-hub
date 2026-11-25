@@ -110,14 +110,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
             let runtime =
                 HubRuntime::start(&state_db_path, vault_roots, adapter, adapter_rx).await?;
+            let runtime_shutdown = Arc::clone(&runtime);
             let state = AppState {
                 runtime,
                 auth: auth.clone(),
             };
             let app = build_router(state);
 
-            let listener = tokio::net::TcpListener::bind(bind).await?;
-            let actual_addr = listener.local_addr()?;
+            let raw_listener = tokio::net::TcpListener::bind(bind).await?;
+            let actual_addr = raw_listener.local_addr()?;
+            let listener = NoDelayListener(raw_listener);
 
             println!("============================================================");
             println!("GravityHub v{} ready", env!("CARGO_PKG_VERSION"));
@@ -132,10 +134,39 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             axum::serve(listener, app)
                 .with_graceful_shutdown(shutdown_signal())
                 .await?;
+            runtime_shutdown.shutdown().await;
         }
     }
 
     Ok(())
+}
+
+/// Thin `TcpListener` wrapper that enforces `TCP_NODELAY = true` on every accepted
+/// socket so small streamed WebSocket token frames bypass Nagle's 40 ms buffering delay.
+struct NoDelayListener(tokio::net::TcpListener);
+
+impl axum::serve::Listener for NoDelayListener {
+    type Io = tokio::net::TcpStream;
+    type Addr = SocketAddr;
+
+    async fn accept(&mut self) -> (Self::Io, Self::Addr) {
+        loop {
+            match self.0.accept().await {
+                Ok((stream, addr)) => {
+                    let _ = stream.set_nodelay(true);
+                    return (stream, addr);
+                }
+                Err(err) => {
+                    warn!("tcp accept error: {err}");
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                }
+            }
+        }
+    }
+
+    fn local_addr(&self) -> std::io::Result<Self::Addr> {
+        self.0.local_addr()
+    }
 }
 
 async fn shutdown_signal() {

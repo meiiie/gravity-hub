@@ -99,13 +99,28 @@ const renderer = {
 const markedInstance = new Marked({ gfm: true, breaks: true });
 markedInstance.use({ renderer: renderer as never });
 
-export const MarkdownView = memo(function MarkdownView({ text }: { text: string }) {
+function healPartialMarkdown(text: string): string {
+  const fenceCount = (text.match(/(?:^|\n)```/g) ?? []).length;
+  if (fenceCount % 2 === 1) {
+    return `${text}\n\`\`\``;
+  }
+  return text;
+}
+
+export const MarkdownView = memo(function MarkdownView({
+  text,
+  isStreaming = false,
+}: {
+  text: string;
+  isStreaming?: boolean;
+}) {
   const html = useMemo(() => {
-    const rendered = markedInstance.parse(text) as string;
+    const input = isStreaming ? healPartialMarkdown(text) : text;
+    const rendered = markedInstance.parse(input) as string;
     return DOMPurify.sanitize(rendered, {
       ADD_ATTR: ['target', 'rel', 'data-copy-code', 'class'],
     });
-  }, [text]);
+  }, [text, isStreaming]);
 
   const handleClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement | null;

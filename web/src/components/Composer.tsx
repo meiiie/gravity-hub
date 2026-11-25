@@ -3,10 +3,14 @@ import {
   ArrowRight,
   Check,
   ChevronDown,
+  Compass,
+  FileCheck2,
+  Lock,
   Mic,
   MicOff,
   Plus,
   Shield,
+  ShieldAlert,
   Square,
   X,
 } from 'lucide-react';
@@ -37,36 +41,165 @@ function getSpeechCtor(): (new () => SpeechRecLike) | null {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
-function ConfigPopover({
-  option,
-  onSelect,
-  prefixIcon,
-  mutedStyle = false,
-  alignRight = false,
+function ModeIcon({ value, className = 'h-3.5 w-3.5' }: { value: string; className?: string }) {
+  const cls = `${className} shrink-0`;
+  if (value === 'turbo') return <ShieldAlert className={cls} />;
+  if (value === 'auto') return <Shield className={cls} />;
+  if (value === 'accept-edits') return <FileCheck2 className={cls} />;
+  if (value === 'plan') return <Compass className={cls} />;
+  return <Lock className={cls} />;
+}
+
+/** Unified Antigravity `Gemini 4 Neon  Extra High ▾` single-pill selector with inline Effort tabs. */
+function ModelAndEffortPopover({
+  modelOption,
+  effortOption,
+  onSelectModel,
+  onSelectEffort,
 }: {
-  option: ConfigOption;
-  onSelect: (value: string) => void;
-  prefixIcon?: React.ReactNode;
-  mutedStyle?: boolean;
-  alignRight?: boolean;
+  modelOption: ConfigOption;
+  effortOption?: ConfigOption;
+  onSelectModel: (value: string) => void;
+  onSelectEffort?: (value: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
-    const onDocClick = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
+    const onDoc = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
     };
-    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('mousedown', onDoc);
     document.addEventListener('keydown', onKey);
     return () => {
-      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('mousedown', onDoc);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const activeModel =
+    modelOption.options.find((c) => c.value === modelOption.currentValue)?.name ??
+    modelOption.currentValue;
+  const activeEffort = effortOption
+    ? effortOption.options.find((c) => c.value === effortOption.currentValue)?.name ??
+      effortOption.currentValue
+    : null;
+
+  return (
+    <div ref={wrapRef} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="inline-flex max-w-[230px] items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] transition hover:bg-[var(--bg-hover)]"
+      >
+        <span className="truncate font-medium text-[var(--ink-body)]">{activeModel}</span>
+        {activeEffort && (
+          <span className="shrink-0 font-normal text-[var(--ink-muted)]">{activeEffort}</span>
+        )}
+        <ChevronDown className="h-3 w-3 shrink-0 text-[var(--ink-muted)] opacity-70" />
+      </button>
+
+      {open && (
+        <>
+          <div
+            onClick={() => setOpen(false)}
+            className="fixed inset-0 z-40 bg-[var(--bg-backdrop)] sm:hidden"
+          />
+          <div
+            role="listbox"
+            aria-label="Model & Thinking"
+            className="fixed inset-x-3 bottom-3 z-50 max-h-[68dvh] overflow-y-auto rounded-2xl bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:bottom-full sm:left-0 sm:mb-2 sm:w-68 sm:max-h-80 sm:rounded-xl sm:p-1.5"
+          >
+            <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-[var(--border-strong)] sm:hidden" />
+
+            {effortOption && onSelectEffort && (
+              <div className="mb-2 border-b border-[var(--border-subtle)] px-1 pb-2">
+                <div className="mb-1.5 px-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                  Thinking Effort
+                </div>
+                <div className="grid grid-cols-4 gap-1 rounded-lg bg-[var(--bg-canvas)] p-0.5">
+                  {effortOption.options.map((choice) => {
+                    const active = choice.value === effortOption.currentValue;
+                    return (
+                      <button
+                        key={choice.value}
+                        type="button"
+                        onClick={() => onSelectEffort(choice.value)}
+                        className={`rounded-md py-1 text-[11.5px] font-medium transition ${
+                          active
+                            ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                            : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                        }`}
+                      >
+                        {choice.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+              Model
+            </div>
+            {modelOption.options.map((choice) => {
+              const selected = choice.value === modelOption.currentValue;
+              return (
+                <button
+                  key={choice.value}
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  onClick={() => {
+                    setOpen(false);
+                    if (!selected) onSelectModel(choice.value);
+                  }}
+                  className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 sm:py-1.5 text-left text-[13px] sm:text-[12.5px] transition ${
+                    selected
+                      ? 'bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
+                      : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  <span className="min-w-0 flex-1 truncate">{choice.name}</span>
+                  {selected && <Check className="h-3.5 w-3.5 shrink-0 text-[var(--ink-primary)]" />}
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Official Antigravity `Local Permissions` popover with per-mode icons and full unwrapped descriptions. */
+function PermissionsPopover({
+  option,
+  onSelect,
+}: {
+  option: ConfigOption;
+  onSelect: (value: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onDoc);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDoc);
       document.removeEventListener('keydown', onKey);
     };
   }, [open]);
@@ -80,13 +213,9 @@ function ConfigPopover({
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className={`inline-flex max-w-[155px] items-center gap-1 rounded-lg px-2 py-1 text-[12px] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] ${
-          mutedStyle
-            ? 'font-normal text-[var(--ink-muted)]'
-            : 'font-medium text-[var(--ink-body)]'
-        }`}
+        className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
       >
-        {prefixIcon}
+        <ModeIcon value={option.currentValue} className="h-3.5 w-3.5 opacity-80" />
         <span className="truncate">{label}</span>
         <ChevronDown className="h-3 w-3 shrink-0 opacity-55" />
       </button>
@@ -99,45 +228,58 @@ function ConfigPopover({
           />
           <div
             role="listbox"
-            aria-label={option.name}
-            className={`fixed inset-x-3 bottom-3 z-50 max-h-[62dvh] overflow-y-auto rounded-2xl bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:bottom-full sm:mb-2 sm:w-60 sm:max-h-72 sm:rounded-xl sm:p-1.5 ${
-              alignRight ? 'sm:right-0' : 'sm:left-0'
-            }`}
+            aria-label="Local Permissions"
+            className="fixed inset-x-3 bottom-3 z-50 max-h-[66dvh] overflow-y-auto rounded-2xl bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:bottom-full sm:right-0 sm:mb-2 sm:w-80 sm:rounded-xl sm:p-1.5"
           >
             <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-[var(--border-strong)] sm:hidden" />
-            <div className="px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-              {option.name}
+            <div className="px-2.5 py-1.5 text-[11px] font-medium text-[var(--ink-muted)]">
+              Local Permissions
             </div>
-            {option.options.map((choice) => {
-              const selected = choice.value === option.currentValue;
-              return (
-                <button
-                  key={choice.value}
-                  type="button"
-                  role="option"
-                  aria-selected={selected}
-                  onClick={() => {
-                    setOpen(false);
-                    if (!selected) onSelect(choice.value);
-                  }}
-                  className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2.5 sm:py-1.5 text-left text-[13px] sm:text-[12.5px] transition ${
-                    selected
-                      ? 'bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
-                      : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
-                  }`}
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate">{choice.name}</span>
-                    {choice.description && (
-                      <span className="block truncate text-[11px] text-[var(--ink-muted)]">
-                        {choice.description}
+            <div className="space-y-0.5">
+              {option.options.map((choice) => {
+                const selected = choice.value === option.currentValue;
+                return (
+                  <button
+                    key={choice.value}
+                    type="button"
+                    role="option"
+                    aria-selected={selected}
+                    onClick={() => {
+                      setOpen(false);
+                      if (!selected) onSelect(choice.value);
+                    }}
+                    className={`flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition ${
+                      selected
+                        ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                        : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    <ModeIcon
+                      value={choice.value}
+                      className="mt-0.5 h-4 w-4 text-[var(--ink-secondary)]"
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--ink-primary)]">
+                        <span>{choice.name}</span>
+                        {choice.value === 'turbo' && (
+                          <span className="rounded bg-[var(--bg-hover)] px-1.5 py-0.5 text-[10px] font-normal text-[var(--ink-muted)]">
+                            Auto-approve
+                          </span>
+                        )}
                       </span>
+                      {choice.description && (
+                        <span className="mt-0.5 block text-[11.5px] leading-snug text-[var(--ink-muted)]">
+                          {choice.description}
+                        </span>
+                      )}
+                    </span>
+                    {selected && (
+                      <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[var(--ink-primary)]" />
                     )}
-                  </span>
-                  {selected && <Check className="h-3.5 w-3.5 shrink-0 text-[var(--ink-primary)]" />}
-                </button>
-              );
-            })}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </>
       )}
@@ -160,7 +302,7 @@ function ContextRing({ pct }: { pct: number }) {
   return (
     <div
       title={`Ngữ cảnh đã dùng: ${clamped}%`}
-      className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[11px] font-mono tabular-nums text-[var(--ink-muted)]"
+      className="inline-flex items-center gap-1 rounded-lg px-1 py-1 text-[11px] font-mono tabular-nums text-[var(--ink-muted)]"
     >
       <svg width="15" height="15" viewBox="0 0 18 18" className="-rotate-90">
         <circle
@@ -272,7 +414,8 @@ export function Composer({
     return slashCommands.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 6);
   }, [prompt, slashCommands]);
 
-  const leftOptions = configOptions.filter((o) => o.id !== 'mode');
+  const modelOption = configOptions.find((o) => o.id === 'model');
+  const effortOption = configOptions.find((o) => o.id === 'thought_level');
   const modeOption = configOptions.find((o) => o.id === 'mode');
   const canSend = prompt.trim().length > 0 || images.length > 0;
 
@@ -385,7 +528,7 @@ export function Composer({
           />
 
           <div className="flex items-center justify-between gap-1 px-2 pb-2 pt-0.5">
-            <div className="flex min-w-0 flex-wrap items-center gap-0.5">
+            <div className="flex min-w-0 items-center gap-0.5">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -403,28 +546,27 @@ export function Composer({
                 onClick={() => fileInputRef.current?.click()}
                 title="Đính kèm ảnh"
                 aria-label="Đính kèm ảnh"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
               >
                 <Plus className="h-4 w-4" />
               </button>
 
-              {leftOptions.map((opt) => (
-                <ConfigPopover
-                  key={opt.id}
-                  option={opt}
-                  mutedStyle={opt.id === 'thought_level'}
-                  onSelect={(val) => onConfigChange(opt, val)}
+              {modelOption && (
+                <ModelAndEffortPopover
+                  modelOption={modelOption}
+                  effortOption={effortOption}
+                  onSelectModel={(val) => onConfigChange(modelOption, val)}
+                  onSelectEffort={
+                    effortOption ? (val) => onConfigChange(effortOption, val) : undefined
+                  }
                 />
-              ))}
+              )}
             </div>
 
             <div className="flex shrink-0 items-center gap-1">
               {modeOption && (
-                <ConfigPopover
+                <PermissionsPopover
                   option={modeOption}
-                  mutedStyle
-                  alignRight
-                  prefixIcon={<Shield className="h-3 w-3 shrink-0 opacity-75" />}
                   onSelect={(val) => onConfigChange(modeOption, val)}
                 />
               )}
@@ -452,10 +594,10 @@ export function Composer({
                   type="button"
                   onClick={onCancel}
                   title="Dừng lượt hiện tại"
-                  className="inline-flex h-7 items-center gap-1.5 rounded-full border border-[var(--status-error)]/35 bg-[var(--status-error-bg)] px-2.5 text-[11.5px] font-medium text-[var(--status-error)] transition hover:opacity-90"
+                  aria-label="Dừng lượt hiện tại"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#dc2626] text-white transition hover:bg-[#ef4444]"
                 >
                   <Square className="h-2.5 w-2.5 fill-current" />
-                  <span>Dừng</span>
                 </button>
               ) : (
                 <button

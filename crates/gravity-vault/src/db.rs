@@ -68,6 +68,12 @@ pub fn read_summaries_db(
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let conn = Connection::open_with_flags(db_path, flags)?;
     let _ = conn.busy_timeout(std::time::Duration::from_millis(250));
+    let _ = conn.execute_batch(
+        "PRAGMA query_only = ON;
+         PRAGMA temp_store = MEMORY;
+         PRAGMA cache_size = -8000;
+         PRAGMA mmap_size = 268435456;",
+    );
 
     let mut stmt = conn.prepare(
         "SELECT conversation_id, title, preview, step_count, last_modified_time, \

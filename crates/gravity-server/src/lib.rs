@@ -336,19 +336,17 @@ async fn ws_handler(
 async fn handle_ws_socket(socket: WebSocket, state: AppState) {
     let (mut sink, mut stream) = socket.split();
     let mut rx = state.runtime.subscribe_events();
-    let (direct_tx, mut direct_rx) = tokio::sync::mpsc::channel::<HubEvent>(128);
+    let (direct_tx, mut direct_rx) = tokio::sync::mpsc::channel::<Arc<str>>(256);
     let subscribed = Arc::new(tokio::sync::RwLock::new(HashSet::<String>::new()));
 
-    // Writer task merges broadcast events (filtered by subscribed sessions or global events)
-    // and direct replay/pong responses.
+    // Writer task forwards pre-serialized `Arc<str>` frames directly (zero per-subscriber
+    // JSON serialization) for both broadcast events and direct replay/pong responses.
     let sub_reader = Arc::clone(&subscribed);
     let writer = tokio::spawn(async move {
         loop {
             tokio::select! {
-                Some(ev) = direct_rx.recv() => {
-                    if let Ok(txt) = serde_json::to_string(&ev)
-                        && sink.send(Message::Text(txt.into())).await.is_err()
-                    {
+                Some(json_frame) = direct_rx.recv() => {
+                    if sink.send(Message::Text(json_frame.as_ref().into())).await.is_err() {
                         break;
                     }
                 }
@@ -359,12 +357,11 @@ async fn handle_ws_socket(socket: WebSocket, state: AppState) {
                                 None => true,
                                 Some(sid) => {
                                     let guard = sub_reader.read().await;
-                                    guard.is_empty() || guard.contains(sid)
+                                    guard.is_empty() || guard.contains(sid.as_ref())
                                 }
                             };
                             if deliver
-                                && let Ok(txt) = serde_json::to_string(&ev)
-                                && sink.send(Message::Text(txt.into())).await.is_err()
+                                && sink.send(Message::Text(ev.json.as_ref().into())).await.is_err()
                             {
                                 break;
                             }
@@ -399,7 +396,7 @@ async fn handle_ws_socket(socket: WebSocket, state: AppState) {
                 if after_seq > 0 {
                     let missed = state.runtime.replay_events(&session_id, after_seq).await;
                     for ev in missed {
-                        if direct_tx.send(ev).await.is_err() {
+                        if direct_tx.send(ev.json).await.is_err() {
                             break;
                         }
                     }
@@ -413,17 +410,17 @@ async fn handle_ws_socket(socket: WebSocket, state: AppState) {
                 text,
                 images,
             } => {
-                if let Err(err) = state.runtime.send_prompt(&session_id, text, images).await {
-                    let _ = direct_tx
-                        .send(HubEvent {
-                            seq: 0,
-                            session_id: Some(session_id),
-                            timestamp: Utc::now().to_rfc3339(),
-                            payload: HubEventPayload::Error {
-                                message: err.to_string(),
-                            },
-                        })
-                        .await;
+                if let Err(err) = state.runtime.send_prompt(&session_id, text, images).await
+                    && let Ok(frame) = serde_json::to_string(&HubEvent {
+                        seq: 0,
+                        session_id: Some(session_id),
+                        timestamp: Utc::now().to_rfc3339(),
+                        payload: HubEventPayload::Error {
+                            message: err.to_string(),
+                        },
+                    })
+                {
+                    let _ = direct_tx.send(Arc::<str>::from(frame)).await;
                 }
             }
             ClientWsMessage::CancelTurn { session_id } => {
@@ -438,17 +435,16 @@ async fn handle_ws_socket(socket: WebSocket, state: AppState) {
                     .runtime
                     .set_config_option(&session_id, &config_id, &value)
                     .await
+                    && let Ok(frame) = serde_json::to_string(&HubEvent {
+                        seq: 0,
+                        session_id: Some(session_id),
+                        timestamp: Utc::now().to_rfc3339(),
+                        payload: HubEventPayload::Error {
+                            message: err.to_string(),
+                        },
+                    })
                 {
-                    let _ = direct_tx
-                        .send(HubEvent {
-                            seq: 0,
-                            session_id: Some(session_id),
-                            timestamp: Utc::now().to_rfc3339(),
-                            payload: HubEventPayload::Error {
-                                message: err.to_string(),
-                            },
-                        })
-                        .await;
+                    let _ = direct_tx.send(Arc::<str>::from(frame)).await;
                 }
             }
             ClientWsMessage::RespondApproval {
@@ -462,16 +458,16 @@ async fn handle_ws_socket(socket: WebSocket, state: AppState) {
                     .await;
             }
             ClientWsMessage::Ping => {
-                let _ = direct_tx
-                    .send(HubEvent {
-                        seq: 0,
-                        session_id: None,
-                        timestamp: Utc::now().to_rfc3339(),
-                        payload: HubEventPayload::Pong {
-                            server_time: Utc::now().to_rfc3339(),
-                        },
-                    })
-                    .await;
+                if let Ok(frame) = serde_json::to_string(&HubEvent {
+                    seq: 0,
+                    session_id: None,
+                    timestamp: Utc::now().to_rfc3339(),
+                    payload: HubEventPayload::Pong {
+                        server_time: Utc::now().to_rfc3339(),
+                    },
+                }) {
+                    let _ = direct_tx.send(Arc::<str>::from(frame)).await;
+                }
             }
         }
     }

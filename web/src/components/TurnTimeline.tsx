@@ -1,24 +1,22 @@
-import { memo, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Brain,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   Circle,
   Copy,
   Cpu,
-  FilePenLine,
   FileText,
   Globe,
-  ListChecks,
   Terminal,
   Wrench,
   XCircle,
 } from 'lucide-react';
 import type {
   ActivityClusterSegment,
-  ActivityStep,
   ActivityToolStep,
   ConversationTurn,
   EditDiffInfo,
@@ -27,6 +25,7 @@ import type {
 } from '../domain/turn-grouping';
 import {
   describeToolCall,
+  formatDuration,
   formatRelativeTime,
   parseUserMessageParts,
 } from '../domain/turn-grouping';
@@ -34,16 +33,79 @@ import type { ApprovalRequest, ToolCallInfo } from '../types';
 import { MarkdownView } from './MarkdownView';
 import { MatrixSpinner } from './StatusGlyph';
 
-function ToolGlyph({ name }: { name: string }) {
-  const cls = 'h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]';
-  if (name === 'run_command' || name === 'execute') return <Terminal className={cls} />;
-  if (name === 'read_file' || name === 'view_file') return <FileText className={cls} />;
-  if (name === 'edit_file' || name === 'write_file' || name === 'replace_file_content') {
-    return <FilePenLine className={cls} />;
+/** Color-coded Antigravity-style file-type micro-badge (TS, JS, </>, Sass, RS, PY, Angular, JSON). */
+function FileTypeBadge({ fileName }: { fileName?: string }) {
+  if (!fileName) return <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />;
+  const lower = fileName.toLowerCase();
+
+  let text = '•';
+  let color = 'text-[var(--ink-muted)]';
+
+  if (lower.endsWith('.component.ts') || lower.endsWith('.service.ts')) {
+    text = 'A';
+    color = 'text-[#5b9cf6]';
+  } else if (lower.endsWith('.tsx')) {
+    text = 'TSX';
+    color = 'text-[#38bdf8]';
+  } else if (lower.endsWith('.ts')) {
+    text = 'TS';
+    color = 'text-[#3b82f6]';
+  } else if (lower.endsWith('.mjs') || lower.endsWith('.cjs') || lower.endsWith('.js') || lower.endsWith('.jsx')) {
+    text = 'JS';
+    color = 'text-[#eab308]';
+  } else if (lower.endsWith('.html') || lower.endsWith('.htm')) {
+    text = '</>';
+    color = 'text-[#f97316]';
+  } else if (lower.endsWith('.scss') || lower.endsWith('.sass')) {
+    text = 'S';
+    color = 'text-[#ec4899]';
+  } else if (lower.endsWith('.css')) {
+    text = '#';
+    color = 'text-[#38bdf8]';
+  } else if (lower.endsWith('.rs')) {
+    text = 'RS';
+    color = 'text-[#fb923c]';
+  } else if (lower.endsWith('.go')) {
+    text = 'GO';
+    color = 'text-[#22d3ee]';
+  } else if (lower.endsWith('.py')) {
+    text = 'PY';
+    color = 'text-[#60a5fa]';
+  } else if (lower.endsWith('.json') || lower.endsWith('.toml') || lower.endsWith('.yaml') || lower.endsWith('.yml')) {
+    text = '{}';
+    color = 'text-[#f59e0b]';
+  } else if (lower.endsWith('.md')) {
+    text = 'MD';
+    color = 'text-[#94a3b8]';
+  } else if (lower.endsWith('.sh') || lower.endsWith('.ps1')) {
+    text = '$_';
+    color = 'text-[#4ade80]';
+  } else if (lower.endsWith('.sql')) {
+    text = 'SQL';
+    color = 'text-[#a78bfa]';
+  } else if (lower.endsWith('.png') || lower.endsWith('.jpg') || lower.endsWith('.svg')) {
+    text = 'IMG';
+    color = 'text-[#c084fc]';
+  } else {
+    return <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />;
   }
-  if (name === 'search_web') return <Globe className={cls} />;
-  if (name === 'invoke_subagent' || name === 'send_message') return <Cpu className={cls} />;
-  if (name === 'update_steps' || name === 'update_focus') return <ListChecks className={cls} />;
+
+  return (
+    <span
+      className={`inline-flex w-5 shrink-0 items-center justify-center font-mono text-[10px] font-bold tracking-tighter ${color}`}
+    >
+      {text}
+    </span>
+  );
+}
+
+function StepIcon({ step }: { step: ActivityToolStep }) {
+  if (step.verb === 'Analyzed' || step.verb === 'Edited' || step.verb === 'Created') {
+    return <FileTypeBadge fileName={step.fileName} />;
+  }
+  const cls = 'h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]';
+  if (step.verb === 'Ran') return <Terminal className={cls} />;
+  if (step.verb === 'Searched') return <Globe className={cls} />;
   return <Wrench className={cls} />;
 }
 
@@ -93,8 +155,8 @@ function UnifiedDiffView({ diff }: { diff: EditDiffInfo }) {
       <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-2.5 py-1 text-[11px] text-[var(--ink-muted)]">
         <span className="truncate">{diff.filePath}</span>
         <span className="shrink-0 tabular-nums">
-          <span className="text-[var(--diff-del-ink)]">-{removed.length}</span>{' '}
-          <span className="text-[var(--diff-add-ink)]">+{added.length}</span>
+          <span className="text-[var(--diff-add-ink)]">+{diff.added}</span>{' '}
+          <span className="text-[var(--diff-del-ink)]">-{diff.removed}</span>
         </span>
       </div>
       <div className="max-h-60 overflow-auto py-1">
@@ -162,6 +224,7 @@ function ToolStepRow({ step }: { step: ActivityToolStep }) {
     step.outputText ??
     (step.tool.output !== undefined ? JSON.stringify(step.tool.output, null, 2) : null);
   const hasPayload = Boolean(step.editDiff || step.commandInfo || inputStr || outputStr);
+  const showDiffStats = step.linesAdded !== undefined && step.linesRemoved !== undefined;
 
   return (
     <div className="min-w-0">
@@ -169,21 +232,28 @@ function ToolStepRow({ step }: { step: ActivityToolStep }) {
         type="button"
         disabled={!hasPayload}
         onClick={() => hasPayload && setOpen((v) => !v)}
-        className="group flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-[12px] transition hover:bg-[var(--bg-hover)] disabled:cursor-default disabled:hover:bg-transparent"
+        className="group flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[12.5px] transition hover:bg-[var(--bg-hover)] disabled:cursor-default disabled:hover:bg-transparent"
       >
-        <ToolGlyph name={step.tool.name} />
-        <span className="shrink-0 text-[var(--ink-secondary)] group-hover:text-[var(--ink-primary)]">
-          {step.label}
+        <span className="shrink-0 text-[var(--ink-muted)]">{step.label}</span>
+        <StepIcon step={step} />
+        <span className="min-w-0 truncate text-[var(--ink-body)] group-hover:text-[var(--ink-primary)]">
+          {step.fileName || step.detail || step.tool.name}
+          {step.lineRange && (
+            <span className="ml-1 font-mono text-[11.5px] text-[var(--ink-muted)]">
+              {step.lineRange}
+            </span>
+          )}
         </span>
-        {step.detail && (
-          <span className="truncate font-mono text-[11.5px] text-[var(--ink-muted)]">
-            {step.detail}
+        {showDiffStats && (
+          <span className="ml-1 inline-flex shrink-0 items-center gap-1 font-mono text-[11.5px] tabular-nums">
+            <span className="text-[var(--diff-add-ink)]">+{step.linesAdded}</span>
+            <span className="text-[var(--diff-del-ink)]">-{step.linesRemoved}</span>
           </span>
         )}
         {hasPayload && (
           <ChevronRight
-            className={`ml-auto h-3 w-3 shrink-0 text-[var(--ink-muted)] transition-transform duration-150 ${
-              open ? 'rotate-90' : ''
+            className={`ml-auto h-3 w-3 shrink-0 text-[var(--ink-muted)] opacity-0 group-hover:opacity-100 transition-all duration-150 ${
+              open ? 'rotate-90 opacity-100' : ''
             }`}
           />
         )}
@@ -192,7 +262,7 @@ function ToolStepRow({ step }: { step: ActivityToolStep }) {
       {hasPayload && (
         <div className="gh-accordion" data-open={open}>
           <div className="gh-accordion-inner">
-            <div className="mt-1 mb-2 ml-5 space-y-2">
+            <div className="mt-1 mb-2 ml-4 space-y-2">
               {step.editDiff && <UnifiedDiffView diff={step.editDiff} />}
 
               {step.commandInfo && (
@@ -232,61 +302,48 @@ function ToolStepRow({ step }: { step: ActivityToolStep }) {
   );
 }
 
-function ThoughtStepRow({ text }: { text: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="min-w-0">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="group flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-[12px] transition hover:bg-[var(--bg-hover)]"
-      >
-        <Brain className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
-        <span className="text-[var(--ink-secondary)] group-hover:text-[var(--ink-primary)]">
-          Suy luận
-        </span>
-        <span className="font-mono text-[11px] tabular-nums text-[var(--ink-muted)]">
-          {text.length.toLocaleString()} ký tự
-        </span>
-        <ChevronRight
-          className={`ml-auto h-3 w-3 shrink-0 text-[var(--ink-muted)] transition-transform duration-150 ${
-            open ? 'rotate-90' : ''
-          }`}
-        />
-      </button>
-
-      <div className="gh-accordion" data-open={open}>
-        <div className="gh-accordion-inner">
-          <div className="mt-1 mb-2 ml-5 max-h-60 overflow-y-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-code-block)] px-3 py-2 text-[12px] leading-relaxed whitespace-pre-wrap text-[var(--ink-secondary)]">
-            {text}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function ActivityCluster({ cluster }: { cluster: ActivityClusterSegment }) {
-  const [openSteps, setOpenSteps] = useState(false);
+function ActivityCluster({
+  cluster,
+  defaultOpen = false,
+}: {
+  cluster: ActivityClusterSegment;
+  defaultOpen?: boolean;
+}) {
+  const [openSteps, setOpenSteps] = useState(defaultOpen);
   const [openChecklist, setOpenChecklist] = useState(false);
+  const [openThoughts, setOpenThoughts] = useState(false);
+
+  // Auto-open live active cluster while streaming, keep user override intact afterward
+  useEffect(() => {
+    if (defaultOpen) setOpenSteps(true);
+  }, [defaultOpen]);
 
   const totalPlan = cluster.planSteps.length;
   const donePlan = cluster.planSteps.filter((s) => s.status === 'done').length;
+  const dur = formatDuration(cluster.durationSec);
+  const hasDetails = cluster.actionSteps.length > 0 || cluster.thoughtSteps.length > 0;
 
   return (
     <div className="my-1">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
         <button
           type="button"
-          onClick={() => setOpenSteps((v) => !v)}
-          className="inline-flex items-center gap-1 rounded-md py-0.5 text-[12.5px] text-[var(--ink-muted)] transition hover:text-[var(--ink-primary)]"
+          disabled={!hasDetails}
+          onClick={() => hasDetails && setOpenSteps((v) => !v)}
+          className="inline-flex max-w-full items-center gap-1.5 rounded-md py-0.5 text-left text-[12.5px] text-[var(--ink-secondary)] transition hover:text-[var(--ink-primary)] disabled:cursor-default"
         >
-          <span>{cluster.summaryText}</span>
-          <ChevronRight
-            className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${
-              openSteps ? 'rotate-90' : ''
-            }`}
-          />
+          <span className="truncate">{cluster.summaryText}</span>
+          {cluster.focusTitle && dur && (
+            <span className="shrink-0 font-mono text-[11.5px] tabular-nums text-[var(--ink-muted)]">
+              {dur}
+            </span>
+          )}
+          {hasDetails &&
+            (openSteps ? (
+              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
+            ))}
         </button>
 
         {totalPlan > 0 && (
@@ -315,19 +372,51 @@ function ActivityCluster({ cluster }: { cluster: ActivityClusterSegment }) {
         </div>
       )}
 
-      <div className="gh-accordion" data-open={openSteps}>
-        <div className="gh-accordion-inner">
-          <div className="mt-1 mb-2 ml-0.5 border-l border-[var(--border-subtle)] pl-2.5 space-y-0.5">
-            {cluster.steps.map((step: ActivityStep) =>
-              step.kind === 'thought' ? (
-                <ThoughtStepRow key={step.id} text={step.text} />
-              ) : (
+      {hasDetails && (
+        <div className="gh-accordion" data-open={openSteps}>
+          <div className="gh-accordion-inner">
+            <div className="mt-1 mb-2 space-y-0.5 pl-1">
+              {cluster.actionSteps.map((step) => (
                 <ToolStepRow key={step.id} step={step} />
-              )
-            )}
+              ))}
+
+              {cluster.thoughtSteps.length > 0 && (
+                <div className="pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setOpenThoughts((v) => !v)}
+                    className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11.5px] text-[var(--ink-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-secondary)]"
+                  >
+                    <Brain className="h-3 w-3" />
+                    <span>
+                      Thought process ({cluster.thoughtSteps.length})
+                    </span>
+                    <ChevronRight
+                      className={`h-3 w-3 transition-transform duration-150 ${
+                        openThoughts ? 'rotate-90' : ''
+                      }`}
+                    />
+                  </button>
+                  <div className="gh-accordion" data-open={openThoughts}>
+                    <div className="gh-accordion-inner">
+                      <div className="mt-1 ml-2 space-y-2 border-l border-[var(--border-subtle)] pl-3">
+                        {cluster.thoughtSteps.map((th) => (
+                          <div
+                            key={th.id}
+                            className="max-h-52 overflow-y-auto text-[12px] leading-relaxed whitespace-pre-wrap text-[var(--ink-muted)]"
+                          >
+                            {th.text}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
@@ -503,13 +592,21 @@ export const TurnTimeline = memo(function TurnTimeline({
           <section
             key={turn.id}
             id={`turn-${turn.index}`}
-            className="space-y-3 scroll-mt-16"
+            className={`space-y-3 scroll-mt-16 ${isLastTurn ? '' : 'gh-turn-section'}`}
           >
             {turn.userMessage && <UserMessageBubble text={turn.userMessage.text} />}
 
-            {turn.segments.map((seg) => {
+            {turn.segments.map((seg, sIdx) => {
+              const isTrailingLiveCluster =
+                isLastTurn && isRunning && sIdx === turn.segments.length - 1;
               if (seg.kind === 'activity') {
-                return <ActivityCluster key={seg.id} cluster={seg} />;
+                return (
+                  <ActivityCluster
+                    key={seg.id}
+                    cluster={seg}
+                    defaultOpen={isTrailingLiveCluster}
+                  />
+                );
               }
               if (seg.kind === 'subagent') {
                 return <SubagentInlineRow key={seg.id} seg={seg} />;
@@ -542,19 +639,14 @@ export const TurnTimeline = memo(function TurnTimeline({
           {liveTools.length > 0 && (
             <div className="space-y-1">
               {liveTools.map((tool) => {
-                const { label, detail } = describeToolCall(tool);
+                const info = describeToolCall(tool);
                 return (
-                  <div
-                    key={tool.id}
-                    className="flex items-center gap-2 text-[12.5px]"
-                  >
-                    <MatrixSpinner className="h-3 w-3" />
-                    <span className="font-medium gh-shine">{label}</span>
-                    {detail && (
-                      <span className="truncate font-mono text-[11.5px] text-[var(--ink-muted)]">
-                        {detail}
-                      </span>
-                    )}
+                  <div key={tool.id} className="flex items-center gap-2 text-[12.5px]">
+                    <span className="text-[var(--ink-muted)]">{info.label}</span>
+                    {info.fileName && <FileTypeBadge fileName={info.fileName} />}
+                    <span className="truncate font-medium gh-shine">
+                      {info.fileName || info.detail || tool.name}
+                    </span>
                   </div>
                 );
               })}
@@ -563,10 +655,7 @@ export const TurnTimeline = memo(function TurnTimeline({
 
           {streamThought && (
             <div className="border-l border-[var(--border-subtle)] pl-3 space-y-1">
-              <div className="flex items-center gap-2 text-[12.5px] font-medium">
-                <MatrixSpinner className="h-3 w-3" />
-                <span className="gh-shine">Đang suy luận...</span>
-              </div>
+              <div className="text-[12.5px] font-medium gh-shine">Thinking...</div>
               <div className="max-h-40 overflow-y-auto text-[12px] leading-relaxed whitespace-pre-wrap text-[var(--ink-muted)]">
                 {streamThought}
               </div>
@@ -574,16 +663,13 @@ export const TurnTimeline = memo(function TurnTimeline({
           )}
 
           {streamText ? (
-            <MarkdownView text={streamText} />
+            <MarkdownView text={streamText} isStreaming />
           ) : (
             isRunning &&
             !streamThought &&
             liveTools.length === 0 && (
-              <div className="flex items-center gap-2 text-[13px] font-medium">
-                <MatrixSpinner className="h-3 w-3" />
-                <span className="gh-shine">
-                  {liveFocusText || 'Antigravity đang xử lý...'}
-                </span>
+              <div className="text-[13px] font-medium gh-shine">
+                {liveFocusText || 'Antigravity đang xử lý...'}
               </div>
             )
           )}

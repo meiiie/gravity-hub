@@ -18,6 +18,7 @@ tracing.workspace = true
 chrono.workspace = true
 dirs.workspace = true
 tokio.workspace = true
+memchr.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

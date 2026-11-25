@@ -2,7 +2,7 @@
 
 High-performance **Rust** local control plane and installable **Web / Mobile PWA** for remotely driving Google Antigravity (App & CLI via native ACP) with sub-millisecond relay latency, minimal memory footprint, and an extensible `AgentAdapter` architecture ready for Codex and Claude Code.
 
-- **Single native binary**: `7.91 MB` (`gravity-hub.exe` with embedded React 19 + Tailwind v4 PWA, offline `Inter` & `JetBrains Mono` fonts, 14-language syntax highlighter, and client-side QR pairing)
+- **Single native binary**: `8.01 MB` (`gravity-hub.exe` with embedded React 19 + Tailwind v4 PWA, offline `Inter` & `JetBrains Mono` fonts, 14-language syntax highlighter, and client-side QR pairing; `15.80 MB` live idle RSS)
 - **Zero `unsafe` Rust**: `#![forbid(unsafe_code)]` across all workspace crates
 - **All Antigravity sessions, grouped by real project**: merges Antigravity App (`~/.gemini/antigravity`) and CLI (`~/.gemini/antigravity-cli`) sessions with native `agy acp` `session/list` and `session/resume`
 - **Orca × Antigravity open-canvas UX**: dual WCAG-audited themes (`Obsidian` dark & `Paper` light), collapsed inline activity step rails, custom popover / mobile bottom-sheet selectors, `Ctrl+K` Command Palette, session Inspector with turn outline, and mobile-first inbox navigation
@@ -14,24 +14,27 @@ High-performance **Rust** local control plane and installable **Web / Mobile PWA
 flowchart LR
     Phone["Phone / Desktop PWA\n(React 19 + Tailwind v4)"] <-- "HTTPS + WSS\n(LAN / Tailscale / Cloudflare Tunnel)" --> Server["gravity-server\n(Axum + Constant-Time Auth + rust-embed)"]
     Server --> Core["gravity-core\n(HubRuntime + EventBus Ring Buffer + SQLite WAL)"]
-    Core --> Vault["gravity-vault\n(Read-Only SQLite + 218 MB/s JSONL Parser + OS notify)"]
+    Core --> Vault["gravity-vault\n(Read-Only SQLite + SIMD memchr JSONL Parser + OS notify)"]
     Core --> Adapter["gravity-adapter\n(AgentAdapter Trait + Multiplexed agy acp JSON-RPC 2.0)"]
     Vault -. "read-only + live tail" .-> GeminiDir["~/.gemini/antigravity*\n(conversation_summaries.db + brain/*/transcript.jsonl)"]
     Adapter <--> Agy["agy acp\n(Official Antigravity ACP Server)"]
 ```
 
-## Measured Performance (`--release`, Real Local Dataset)
+## Measured Performance (`--release`, Real Local Dataset + Scale Stress)
 
-Measured by `cargo run --release -p gravity-harness -- --all` on Windows x86_64 (8 CPU cores, `agy 1.5.17`, 51 real Antigravity transcript files totaling `13.17 MB` / `7,515` JSONL lines). Full methodology and ranges in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+Measured by `.\target\release\gravity-harness.exe --all` on Windows x86_64 (8 CPU cores, `agy 1.5.17`, 56 real Antigravity transcript files totaling `15.09 MB` / `8,498` JSONL lines). Full methodology, SOTA optimizations, and v4 -> v5 deltas in [docs/BENCHMARKS.md](docs/BENCHMARKS.md) and [docs/PERFORMANCE_SOTA.md](docs/PERFORMANCE_SOTA.md).
 
 | Metric | Measured Result | Runs | Errors |
 | --- | --- | --- | --- |
-| Release single-binary size (PWA + offline Inter/Mono + hljs + QR) | **7.91 MB** | — | 0 |
-| Harness process RSS | **25.42 MB** | — | 0 |
-| Vault SQLite summary scan (P50 / P95) | **7.35 ms** / **48.33 ms** | 11 | 0 |
-| Full JSONL transcript parse (`13.17 MB`, 51 files, P50) | **84.93 ms** (**155.12 MB/s**) | 7 | 0 (100% parsed) |
-| WebSocket live relay RTT (P50 / P95) | **115.1 µs** / **169.8 µs** (**8,035 msg/s**) | 500 | 0 dropped |
-| Warm multiplexed ACP `session/resume` | **37.84 ms** | 1 | 0 |
+| Release single-binary size (PWA + offline Inter/Mono + hljs + QR) | **8.01 MB** | — | 0 |
+| Live running server idle RSS (`gravity-hub.exe`) | **15.80 MB** | — | 0 |
+| Vault SQLite summary scan (P50 / P95) | **3.37 ms** / **4.96 ms** (**9.7× P95 win**) | 11 | 0 |
+| Full JSONL transcript parse (`15.09 MB`, 56 files, SIMD `memchr` + `Cow`) | **85.37 ms** (**176.72 MB/s**) | 7 | 0 (100% parsed) |
+| Real session O(1) incremental cache (`2,135` items, cold -> warm P50) | **15.22 ms -> 2.90 ms** (**5.25× faster**) | 5 | 0 |
+| Scale stress (`10,000` JSONL lines, `3.64 MB`) | **39.91 ms** (**91.10 MB/s**) | 1 | 0 |
+| Zero-copy EventBus fan-out (`25` clients × `1,000` events) | **3.57 ms** (**6.997M deliveries/s**) | 25,000 | 0 dropped |
+| WebSocket live relay RTT (`TCP_NODELAY`, P50 / P95) | **85.1 µs** / **124.0 µs** (**10,985 msg/s**) | 500 | 0 dropped |
+| Warm multiplexed ACP `session/resume` | **44.49 ms** | 1 | 0 |
 | Security & compliance audit (Auth, WS, traversal, `unsafe`) | **6 / 6 PASS** | — | 0 |
 | Design Lab WCAG contrast + 3-viewport Playwright QA | **24 / 24 PASS** | — | 0 |
 

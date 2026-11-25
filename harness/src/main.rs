@@ -104,12 +104,46 @@ struct HardwareInfo {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+struct FanoutBenchReport {
+    subscribers: usize,
+    events_published: usize,
+    total_deliveries: usize,
+    dropped: usize,
+    wall_ms: f64,
+    deliveries_per_sec: f64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CacheBenchReport {
+    session_id: String,
+    items_loaded: usize,
+    cold_ms: f64,
+    warm_p50_ms: f64,
+    speedup_x: f64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ScaleJsonlBenchReport {
+    lines: u64,
+    bytes: u64,
+    parse_ms: f64,
+    throughput_mb_per_sec: f64,
+    parse_errors: u64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct FullHarnessReport {
     timestamp: String,
     mode: String,
     hardware: HardwareInfo,
     compliance: ComplianceReport,
     vault_bench: Option<VaultBenchReport>,
+    cache_bench: Option<CacheBenchReport>,
+    scale_jsonl_bench: ScaleJsonlBenchReport,
+    fanout_bench: FanoutBenchReport,
     ws_relay_bench: WsRelayBenchReport,
     acp_bench: Option<AcpBenchReport>,
 }
@@ -121,8 +155,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let compliance = run_compliance_audit().await?;
     let ws_relay_bench = run_ws_relay_benchmark().await?;
+    let fanout_bench = run_zero_copy_fanout_benchmark().await;
+    let scale_jsonl_bench = run_scale_jsonl_benchmark()?;
     let vault_bench = if run_local {
         run_vault_benchmark()
+    } else {
+        None
+    };
+    let cache_bench = if run_local {
+        run_session_cache_benchmark().await
     } else {
         None
     };
@@ -139,6 +180,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         hardware,
         compliance,
         vault_bench,
+        cache_bench,
+        scale_jsonl_bench,
+        fanout_bench,
         ws_relay_bench,
         acp_bench,
     };
@@ -504,6 +548,152 @@ async fn run_acp_benchmark() -> AcpBenchReport {
         resume_ms,
         error_count,
     }
+}
+
+async fn run_zero_copy_fanout_benchmark() -> FanoutBenchReport {
+    let bus = Arc::new(gravity_core::EventBus::new());
+    let subscribers = 25usize;
+    let events_published = 1000usize;
+    let mut handles = Vec::with_capacity(subscribers);
+
+    for _ in 0..subscribers {
+        let mut rx = bus.subscribe();
+        handles.push(tokio::spawn(async move {
+            let mut count = 0usize;
+            while count < events_published {
+                match rx.recv().await {
+                    Ok(ev) => {
+                        if !ev.json.is_empty() {
+                            count += 1;
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+            count
+        }));
+    }
+
+    let t0 = Instant::now();
+    for i in 0..events_published {
+        bus.emit(
+            Some("fanout-bench".into()),
+            HubEventPayload::AssistantDelta {
+                text: format!("chunk-{i} with streaming markdown payload "),
+                is_thought: false,
+            },
+        )
+        .await;
+    }
+
+    let mut total_deliveries = 0usize;
+    for h in handles {
+        total_deliveries += h.await.unwrap_or(0);
+    }
+    let wall_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let expected = subscribers * events_published;
+    let deliveries_per_sec = if wall_ms > 0.0 {
+        (total_deliveries as f64) / (wall_ms / 1000.0)
+    } else {
+        0.0
+    };
+
+    FanoutBenchReport {
+        subscribers,
+        events_published,
+        total_deliveries,
+        dropped: expected.saturating_sub(total_deliveries),
+        wall_ms: round2(wall_ms),
+        deliveries_per_sec: round2(deliveries_per_sec),
+    }
+}
+
+async fn run_session_cache_benchmark() -> Option<CacheBenchReport> {
+    let roots = VaultRoots::discover_default()?;
+    let tmp = tempfile::tempdir().ok()?;
+    let db_path = tmp.path().join("state.db");
+    let runtime = HubRuntime::start(&db_path, Some(roots.clone()), None, None)
+        .await
+        .ok()?;
+    let projects = runtime.list_projects().await;
+
+    // Pick the real session with the largest transcript file on disk
+    let mut best: Option<(String, u64)> = None;
+    for g in projects {
+        for s in g.sessions {
+            if let Some(p) = roots.transcript_path(&s.id)
+                && let Ok(meta) = std::fs::metadata(p)
+                && best.as_ref().is_none_or(|(_, len)| meta.len() > *len)
+            {
+                best = Some((s.id, meta.len()));
+            }
+        }
+    }
+    let (sid, _) = best?;
+
+    let t_cold = Instant::now();
+    let detail = runtime.get_session_detail(&sid).await.ok()?;
+    let cold_ms = t_cold.elapsed().as_secs_f64() * 1000.0;
+
+    let mut warm_samples = Vec::with_capacity(11);
+    for _ in 0..11 {
+        let t = Instant::now();
+        let _ = runtime.get_session_detail(&sid).await.ok()?;
+        warm_samples.push(t.elapsed().as_secs_f64() * 1000.0);
+    }
+    warm_samples.sort_by(f64::total_cmp);
+    let warm_p50_ms = percentile(&warm_samples, 0.50);
+    let speedup_x = if warm_p50_ms > 0.0 {
+        cold_ms / warm_p50_ms
+    } else {
+        0.0
+    };
+
+    Some(CacheBenchReport {
+        session_id: sid,
+        items_loaded: detail.items.len(),
+        cold_ms: round2(cold_ms),
+        warm_p50_ms: round2(warm_p50_ms),
+        speedup_x: round2(speedup_x),
+    })
+}
+
+fn run_scale_jsonl_benchmark() -> Result<ScaleJsonlBenchReport, Box<dyn std::error::Error>> {
+    use std::io::Write;
+    let mut tmp = tempfile::NamedTempFile::new()?;
+    let total_lines = 10_000u64;
+    for i in 0..total_lines {
+        if i % 5 == 0 {
+            writeln!(
+                tmp,
+                r#"{{"step_index":{i},"source":"USER_EXPLICIT","type":"USER_INPUT","created_at":"2026-11-26T00:00:00Z","content":"<USER_REQUEST>\nScale test prompt #{i} verifying sustained streaming performance.\n</USER_REQUEST>"}}"#
+            )?;
+        } else {
+            writeln!(
+                tmp,
+                r#"{{"step_index":{i},"source":"MODEL","type":"PLANNER_RESPONSE","created_at":"2026-11-26T00:00:01Z","model":"gemini-4-neon-xhigh","thinking":"Evaluating step {i} across files and tests.","input_tokens":4200,"output_tokens":380,"tool_calls":[{{"name":"edit_file","args":{{"Path":"\"src/module_{i}.rs\"","Target":"\"old_{i}\"","Replacement":"\"new_{i}\""}}}}],"content":"Completed batch operation #{i} with zero regressions."}}"#
+            )?;
+        }
+    }
+    tmp.flush()?;
+
+    let t0 = Instant::now();
+    let chunk = read_transcript_file(tmp.path(), 0)?;
+    let parse_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let mb = chunk.stats.bytes_read as f64 / (1024.0 * 1024.0);
+    let throughput = if parse_ms > 0.0 {
+        mb / (parse_ms / 1000.0)
+    } else {
+        0.0
+    };
+
+    Ok(ScaleJsonlBenchReport {
+        lines: chunk.stats.lines_parsed,
+        bytes: chunk.stats.bytes_read,
+        parse_ms: round2(parse_ms),
+        throughput_mb_per_sec: round2(throughput),
+        parse_errors: chunk.stats.parse_errors,
+    })
 }
 
 fn collect_hardware_info() -> HardwareInfo {

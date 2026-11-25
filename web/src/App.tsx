@@ -56,6 +56,45 @@ export default function App() {
   const activeIdRef = useRef<string | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const streamTextBufRef = useRef('');
+  const streamThoughtBufRef = useRef('');
+  const rafFlushRef = useRef<number | null>(null);
+
+  const scheduleStreamFlush = useCallback(() => {
+    if (rafFlushRef.current !== null) return;
+    rafFlushRef.current = window.requestAnimationFrame(() => {
+      rafFlushRef.current = null;
+      if (streamTextBufRef.current) {
+        const chunk = streamTextBufRef.current;
+        streamTextBufRef.current = '';
+        setStreamText((t) => t + chunk);
+      }
+      if (streamThoughtBufRef.current) {
+        const chunk = streamThoughtBufRef.current;
+        streamThoughtBufRef.current = '';
+        setStreamThought((t) => t + chunk);
+      }
+    });
+  }, []);
+
+  const resetStreamBuffers = useCallback(() => {
+    streamTextBufRef.current = '';
+    streamThoughtBufRef.current = '';
+    if (rafFlushRef.current !== null) {
+      window.cancelAnimationFrame(rafFlushRef.current);
+      rafFlushRef.current = null;
+    }
+    setStreamText('');
+    setStreamThought('');
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (rafFlushRef.current !== null) {
+        window.cancelAnimationFrame(rafFlushRef.current);
+      }
+    };
+  }, []);
 
   activeIdRef.current = activeSessionId;
 
@@ -181,10 +220,11 @@ export default function App() {
           switch (payload.type) {
             case 'assistant_delta':
               if (payload.is_thought) {
-                setStreamThought((t) => t + payload.text);
+                streamThoughtBufRef.current += payload.text;
               } else {
-                setStreamText((t) => t + payload.text);
+                streamTextBufRef.current += payload.text;
               }
+              scheduleStreamFlush();
               break;
             case 'timeline_appended':
               setDetail((cur) => {
@@ -192,8 +232,14 @@ export default function App() {
                 if (cur.items.some((i) => i.id === payload.item.id)) return cur;
                 return { ...cur, items: [...cur.items, payload.item] };
               });
-              if (payload.item.payload.kind === 'assistant_message') setStreamText('');
-              if (payload.item.payload.kind === 'thinking') setStreamThought('');
+              if (payload.item.payload.kind === 'assistant_message') {
+                streamTextBufRef.current = '';
+                setStreamText('');
+              }
+              if (payload.item.payload.kind === 'thinking') {
+                streamThoughtBufRef.current = '';
+                setStreamThought('');
+              }
               break;
             case 'tool_call_updated':
               setLiveTools((prev) => ({ ...prev, [payload.tool.id]: payload.tool }));
@@ -251,8 +297,7 @@ export default function App() {
             case 'turn_finished':
               setSending(false);
               setLiveTools({});
-              setStreamText('');
-              setStreamThought('');
+              resetStreamBuffers();
               break;
             case 'error':
               setSending(false);
@@ -278,15 +323,14 @@ export default function App() {
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
       wsRef.current?.close();
     };
-  }, [authenticated, showToast]);
+  }, [authenticated, showToast, scheduleStreamFlush, resetStreamBuffers]);
 
   // 3. Open session + background ACP attach
   const openSession = useCallback(
     async (sessionId: string) => {
       setActiveSessionId(sessionId);
       setLoadingSession(true);
-      setStreamText('');
-      setStreamThought('');
+      resetStreamBuffers();
       setLiveTools({});
       setShowScrollBottom(false);
       try {
@@ -317,7 +361,7 @@ export default function App() {
         setLoadingSession(false);
       }
     },
-    [showToast]
+    [showToast, resetStreamBuffers]
   );
 
   // Scroll to bottom when opening a new session or receiving live stream

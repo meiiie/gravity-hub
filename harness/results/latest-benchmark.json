@@ -1,11 +1,11 @@
 {
-  "timestamp": "2026-11-25T17:13:45.580819600+00:00",
+  "timestamp": "2026-11-25T18:28:30.122637700+00:00",
   "mode": "full-local",
   "hardware": {
     "os": "windows",
     "arch": "x86_64",
     "cpuCores": 8,
-    "processRssMb": 25.42
+    "processRssMb": 34.34
   },
   "compliance": {
     "passed": true,
@@ -19,47 +19,69 @@
   },
   "vaultBench": {
     "datasetSessions": 11,
-    "datasetTranscriptFiles": 51,
-    "datasetTotalBytes": 13814166,
-    "linesTotal": 7515,
-    "linesParsed": 7515,
+    "datasetTranscriptFiles": 56,
+    "datasetTotalBytes": 15819611,
+    "linesTotal": 8498,
+    "linesParsed": 8498,
     "parseErrors": 0,
     "parseSuccessRatePct": 100.0,
     "summaryScan": {
       "runs": 11,
-      "p50Ms": 7.35,
-      "p95Ms": 48.33,
-      "minMs": 3.58,
-      "maxMs": 48.33,
+      "p50Ms": 3.37,
+      "p95Ms": 4.96,
+      "minMs": 2.4,
+      "maxMs": 4.96,
       "errorCount": 0
     },
     "transcriptParse": {
       "runs": 7,
-      "p50Ms": 84.93,
-      "p95Ms": 100.3,
-      "minMs": 80.88,
-      "maxMs": 100.3,
+      "p50Ms": 85.37,
+      "p95Ms": 148.78,
+      "minMs": 76.95,
+      "maxMs": 148.78,
       "errorCount": 0
     },
-    "throughputMbPerSec": 155.12
+    "throughputMbPerSec": 176.72
+  },
+  "cacheBench": {
+    "sessionId": "42207aaa-f596-4a9e-a5ce-4576314e7486",
+    "itemsLoaded": 2135,
+    "coldMs": 15.22,
+    "warmP50Ms": 2.9,
+    "speedupX": 5.25
+  },
+  "scaleJsonlBench": {
+    "lines": 10000,
+    "bytes": 3812228,
+    "parseMs": 39.91,
+    "throughputMbPerSec": 91.1,
+    "parseErrors": 0
+  },
+  "fanoutBench": {
+    "subscribers": 25,
+    "eventsPublished": 1000,
+    "totalDeliveries": 25000,
+    "dropped": 0,
+    "wallMs": 3.57,
+    "deliveriesPerSec": 6996725.53
   },
   "wsRelayBench": {
     "messagesSent": 500,
     "messagesReceived": 500,
     "droppedMessages": 0,
     "replayVerified": true,
-    "e2eWallMs": 62.23,
-    "throughputMsgsPerSec": 8034.72,
-    "perMsgP50Us": 115.1,
-    "perMsgP95Us": 169.8
+    "e2eWallMs": 45.52,
+    "throughputMsgsPerSec": 10985.32,
+    "perMsgP50Us": 85.1,
+    "perMsgP95Us": 124.0
   },
   "acpBench": {
     "agyAvailable": true,
     "agyVersion": "1.5.17",
     "sessionListCount": 11,
-    "initAndListMs": 1868.51,
+    "initAndListMs": 2141.65,
     "resumeSessionId": "f14d28e4-0688-461a-be5c-aa30fb01aed6",
-    "resumeMs": 37.84,
+    "resumeMs": 44.49,
     "errorCount": 0
   }
 }
