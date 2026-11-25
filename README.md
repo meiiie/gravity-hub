@@ -2,11 +2,11 @@
 
 High-performance **Rust** local control plane and installable **Web / Mobile PWA** for remotely driving Google Antigravity (App & CLI via native ACP) with sub-millisecond relay latency, minimal memory footprint, and an extensible `AgentAdapter` architecture ready for Codex and Claude Code.
 
-- **Single native binary**: `8.01 MB` (`gravity-hub.exe` with embedded React 19 + Tailwind v4 PWA, offline `Inter` & `JetBrains Mono` fonts, 14-language syntax highlighter, and client-side QR pairing; `15.80 MB` live idle RSS)
-- **Zero `unsafe` Rust**: `#![forbid(unsafe_code)]` across all workspace crates
-- **All Antigravity sessions, grouped by real project**: merges Antigravity App (`~/.gemini/antigravity`) and CLI (`~/.gemini/antigravity-cli`) sessions with native `agy acp` `session/list` and `session/resume`
-- **Orca × Antigravity open-canvas UX**: dual WCAG-audited themes (`Obsidian` dark & `Paper` light), collapsed inline activity step rails, custom popover / mobile bottom-sheet selectors, `Ctrl+K` Command Palette, session Inspector with turn outline, and mobile-first inbox navigation
-- **Resilient mobile streaming**: monotonic sequenced `EventBus` with per-session ring-buffer replay (`after_seq`) so flaky 4G/Wi-Fi reconnects drop zero streamed tokens
+- **Single native binary**: `8.54 MB` (`gravity-hub.exe` with code-split React 19 + Tailwind v4 PWA, offline `Inter` & `JetBrains Mono` fonts, 14-language syntax highlighter, and client-side QR pairing; **`15.39 MB` live idle RSS**)
+- **Zero `unsafe` Rust**: `#![forbid(unsafe_code)]` across all workspace crates, pre-extractor Axum `auth_middleware` (`401` on all unauthenticated routes)
+- **All Antigravity projects & sessions**: auto-discovers `~/.gemini/config/projects/*.json` (including empty projects like `CLI Project`), Antigravity App & CLI SQLite DBs, and live `agy acp` sessions with exact `transcript_full.jsonl` `+N -M` diff stats
+- **100% Antigravity Remote Control UX parity**: `+ New Conversation` welcome canvas with Double-Deck Composer (`This Computer · Project · Local Checkout`), live `@` file mention & `/` slash/skill autocomplete, `Local Permissions` (`Request Review`..`Turbo` auto-approve), `Customizations` browser, `Settings` modal (SQLite WAL persisted + embedded QR), two-tab `Changes` / `Info` drawer, and Obsidian/Paper dual WCAG themes
+- **Locked 60/120fps streaming & scroll**: zero-hidden-DOM `LazyAccordion` (`0` long frames on 2,491-item chats, `20.3 ms` P95), rAF token coalescing, `useSmartAutoScroll`, and monotonic `EventBus` ring-buffer replay (`after_seq`)
 
 ## Architecture
 
@@ -20,23 +20,23 @@ flowchart LR
     Adapter <--> Agy["agy acp\n(Official Antigravity ACP Server)"]
 ```
 
-## Measured Performance (`--release`, Real Local Dataset + Scale Stress)
+## Measured Performance (`--release`, Real Local Dataset + Scale & Scroll Stress)
 
-Measured by `.\target\release\gravity-harness.exe --all` on Windows x86_64 (8 CPU cores, `agy 1.5.17`, 56 real Antigravity transcript files totaling `15.09 MB` / `8,498` JSONL lines). Full methodology, SOTA optimizations, and v4 -> v5 deltas in [docs/BENCHMARKS.md](docs/BENCHMARKS.md) and [docs/PERFORMANCE_SOTA.md](docs/PERFORMANCE_SOTA.md).
+Measured by `.\target\release\gravity-harness.exe --all` and live Playwright scroll/API benchmarks on Windows x86_64 (8 CPU cores, `agy 1.5.17`, 60 real Antigravity transcript files totaling `16.25 MB` / `9,198` JSONL lines). Full methodology and before/after deltas in [docs/BENCHMARKS.md](docs/BENCHMARKS.md) and [docs/PERFORMANCE_SOTA.md](docs/PERFORMANCE_SOTA.md).
 
 | Metric | Measured Result | Runs | Errors |
 | --- | --- | --- | --- |
-| Release single-binary size (PWA + offline Inter/Mono + hljs + QR) | **8.01 MB** | — | 0 |
-| Live running server idle RSS (`gravity-hub.exe`) | **15.80 MB** | — | 0 |
-| Vault SQLite summary scan (P50 / P95) | **3.37 ms** / **4.96 ms** (**9.7× P95 win**) | 11 | 0 |
-| Full JSONL transcript parse (`15.09 MB`, 56 files, SIMD `memchr` + `Cow`) | **85.37 ms** (**176.72 MB/s**) | 7 | 0 (100% parsed) |
-| Real session O(1) incremental cache (`2,135` items, cold -> warm P50) | **15.22 ms -> 2.90 ms** (**5.25× faster**) | 5 | 0 |
-| Scale stress (`10,000` JSONL lines, `3.64 MB`) | **39.91 ms** (**91.10 MB/s**) | 1 | 0 |
-| Zero-copy EventBus fan-out (`25` clients × `1,000` events) | **3.57 ms** (**6.997M deliveries/s**) | 25,000 | 0 dropped |
-| WebSocket live relay RTT (`TCP_NODELAY`, P50 / P95) | **85.1 µs** / **124.0 µs** (**10,985 msg/s**) | 500 | 0 dropped |
-| Warm multiplexed ACP `session/resume` | **44.49 ms** | 1 | 0 |
-| Security & compliance audit (Auth, WS, traversal, `unsafe`) | **6 / 6 PASS** | — | 0 |
-| Design Lab WCAG contrast + 3-viewport Playwright QA | **24 / 24 PASS** | — | 0 |
+| Release single-binary size (code-split PWA + offline fonts + hljs + QR) | **8.54 MB** (`29.3 kB` gzip main JS) | — | 0 |
+| Live running server idle RSS (`gravity-hub.exe`) | **15.39 MB** | — | 0 |
+| Vault SQLite summary scan (P50 / min) | **2.00 ms** / **1.87 ms** (**3.68× faster**) | 11 | 0 |
+| Full JSONL parse + exact full-diff enrichment (`16.25 MB`, 60 files) | **164.37 MB/s** (**100% parsed**) | 7 | 0 |
+| Real session O(1) incremental cache (`2,491` items, cold -> warm P50) | **18.86 ms -> 2.22 ms** (**8.51× faster**) | 5 | 0 |
+| Scale stress (`10,000` JSONL lines, `3.64 MB`) | **36.19 ms** (**100.47 MB/s**) | 1 | 0 |
+| Zero-copy EventBus fan-out (`25` clients × `1,000` events) | **3.17 ms** (**7.889M deliveries/s**) | 25,000 | 0 dropped |
+| WebSocket live relay RTT (`TCP_NODELAY`, P50 / P95) | **73.2 µs** / **90.2 µs** (**13,033 msg/s**) | 500 | 0 dropped |
+| 2,491-item live scroll smoothness (`LazyAccordion`, P50 / P95 / max) | **16.7 ms** / **20.3 ms** / **22.9 ms** (**0 long frames**) | 45 frames | 0 |
+| Warm multiplexed ACP `session/resume` | **35.43 ms** | 1 | 0 |
+| Security, WCAG contrast, 12-stage E2E & 5-stage Chaos | **6/6 Auth · 24/24 WCAG · 17/17 E2E PASS** | — | 0 |
 
 ## Quickstart
 

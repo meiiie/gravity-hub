@@ -1,9 +1,14 @@
 import type {
   ConfigOption,
+  CreateSessionPayload,
+  CustomizationsResponse,
   HubHealthResponse,
+  HubSettings,
   ProjectGroup,
   SessionDetail,
   SessionSummary,
+  WorkspaceFileEntry,
+  WorkspaceGitInfo,
 } from './types';
 
 async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
@@ -40,11 +45,29 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ path }),
     }),
+  unpinProject: (key: string) =>
+    apiFetch<{ ok: boolean }>(`/api/projects/${encodeURIComponent(key)}`, {
+      method: 'DELETE',
+    }),
+  customizations: () => apiFetch<CustomizationsResponse>('/api/customizations'),
+  getSettings: () => apiFetch<HubSettings>('/api/settings'),
+  updateSettings: (settings: HubSettings) =>
+    apiFetch<HubSettings>('/api/settings', {
+      method: 'PUT',
+      body: JSON.stringify(settings),
+    }),
+  workspaceFiles: (cwd: string, q: string, signal?: AbortSignal) =>
+    apiFetch<{ files: WorkspaceFileEntry[] }>(
+      `/api/workspace/files?cwd=${encodeURIComponent(cwd)}&q=${encodeURIComponent(q)}`,
+      { signal }
+    ),
+  workspaceGit: (cwd: string) =>
+    apiFetch<WorkspaceGitInfo>(`/api/workspace/git?cwd=${encodeURIComponent(cwd)}`),
   sync: () => apiFetch<{ projects: ProjectGroup[] }>('/api/sync', { method: 'POST' }),
-  createSession: (cwd: string, initialPrompt?: string) =>
+  createSession: (payload: CreateSessionPayload) =>
     apiFetch<{ session: SessionSummary }>('/api/sessions', {
       method: 'POST',
-      body: JSON.stringify({ cwd, initialPrompt }),
+      body: JSON.stringify(payload),
     }),
   getSession: (id: string) => apiFetch<SessionDetail>(`/api/sessions/${encodeURIComponent(id)}`),
   attachSession: (id: string) =>

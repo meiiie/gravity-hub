@@ -152,6 +152,11 @@ pub fn read_summaries_db(
             title.trim().to_string()
         } else if !preview.trim().is_empty() {
             truncate_chars(preview.trim(), 80)
+        } else if let Some(first_prompt) = db_path
+            .parent()
+            .and_then(|root| peek_first_user_title(root, &id))
+        {
+            truncate_chars(&first_prompt, 80)
         } else {
             format!("Session {}", &id[..id.len().min(8)])
         };
@@ -243,6 +248,40 @@ fn truncate_chars(s: &str, max_chars: usize) -> String {
         out.push(ch);
     }
     out
+}
+
+/// Fast 4 KiB head-peek of `transcript.jsonl` to recover the first user prompt title
+/// when `conversation_summaries.db` has an empty `title` and `preview` on an active session.
+fn peek_first_user_title(root: &Path, session_id: &str) -> Option<String> {
+    use std::io::Read;
+    if session_id.is_empty() || session_id.contains(['/', '\\']) || session_id.contains("..") {
+        return None;
+    }
+    let path = root
+        .join("brain")
+        .join(session_id)
+        .join(".system_generated")
+        .join("logs")
+        .join("transcript.jsonl");
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut buf = vec![0u8; 4096];
+    let n = file.read(&mut buf).ok()?;
+    buf.truncate(n);
+    let head = String::from_utf8_lossy(&buf);
+    for line in head.lines().take(5) {
+        if !line.contains("USER_INPUT") && !line.contains("USER_EXPLICIT") {
+            continue;
+        }
+        let val: serde_json::Value = serde_json::from_str(line).ok()?;
+        let content = val.get("content")?.as_str()?;
+        if let Some(req) = crate::transcript::extract_user_request(content) {
+            let first_line = req.lines().next().unwrap_or("").trim();
+            if !first_line.is_empty() {
+                return Some(first_line.to_string());
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]

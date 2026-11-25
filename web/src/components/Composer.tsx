@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
+  AudioLines,
   Check,
   ChevronDown,
   Compass,
+  Eye,
   FileCheck2,
   Lock,
   Mic,
@@ -14,7 +16,9 @@ import {
   Square,
   X,
 } from 'lucide-react';
-import type { ConfigOption, SlashCommandInfo } from '../types';
+import { api } from '../api';
+import type { ConfigOption, SlashCommandInfo, WorkspaceFileEntry } from '../types';
+import { FileTypeBadge } from './FileTypeBadge';
 
 export interface PendingImage {
   mimeType: string;
@@ -43,6 +47,7 @@ function getSpeechCtor(): (new () => SpeechRecLike) | null {
 
 function ModeIcon({ value, className = 'h-3.5 w-3.5' }: { value: string; className?: string }) {
   const cls = `${className} shrink-0`;
+  if (value === 'request-review') return <Eye className={cls} />;
   if (value === 'turbo') return <ShieldAlert className={cls} />;
   if (value === 'auto') return <Shield className={cls} />;
   if (value === 'accept-edits') return <FileCheck2 className={cls} />;
@@ -95,7 +100,7 @@ function ModelAndEffortPopover({
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="inline-flex max-w-[230px] items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] transition hover:bg-[var(--bg-hover)]"
+        className="inline-flex max-w-[235px] items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] transition hover:bg-[var(--bg-hover)]"
       >
         <span className="truncate font-medium text-[var(--ink-body)]">{activeModel}</span>
         {activeEffort && (
@@ -113,7 +118,7 @@ function ModelAndEffortPopover({
           <div
             role="listbox"
             aria-label="Model & Thinking"
-            className="fixed inset-x-3 bottom-3 z-50 max-h-[68dvh] overflow-y-auto rounded-2xl bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:bottom-full sm:left-0 sm:mb-2 sm:w-68 sm:max-h-80 sm:rounded-xl sm:p-1.5"
+            className="gh-popover-in fixed inset-x-3 bottom-3 z-50 max-h-[68dvh] overflow-y-auto rounded-2xl bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:bottom-full sm:left-0 sm:mb-2 sm:w-[292px] sm:max-h-80 sm:rounded-xl sm:p-1.5"
           >
             <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-[var(--border-strong)] sm:hidden" />
 
@@ -130,7 +135,7 @@ function ModelAndEffortPopover({
                         key={choice.value}
                         type="button"
                         onClick={() => onSelectEffort(choice.value)}
-                        className={`rounded-md py-1 text-[11.5px] font-medium transition ${
+                        className={`whitespace-nowrap rounded-md px-1 py-1 text-[11px] font-medium transition ${
                           active
                             ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
                             : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
@@ -180,9 +185,11 @@ function ModelAndEffortPopover({
 /** Official Antigravity `Local Permissions` popover with per-mode icons and full unwrapped descriptions. */
 function PermissionsPopover({
   option,
+  defaultMode,
   onSelect,
 }: {
   option: ConfigOption;
+  defaultMode?: string;
   onSelect: (value: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -229,7 +236,7 @@ function PermissionsPopover({
           <div
             role="listbox"
             aria-label="Local Permissions"
-            className="fixed inset-x-3 bottom-3 z-50 max-h-[66dvh] overflow-y-auto rounded-2xl bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:bottom-full sm:right-0 sm:mb-2 sm:w-80 sm:rounded-xl sm:p-1.5"
+            className="gh-popover-in fixed inset-x-3 bottom-3 z-50 max-h-[68dvh] overflow-y-auto rounded-2xl bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:bottom-full sm:right-0 sm:mb-2 sm:w-80 sm:rounded-xl sm:p-1.5"
           >
             <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-[var(--border-strong)] sm:hidden" />
             <div className="px-2.5 py-1.5 text-[11px] font-medium text-[var(--ink-muted)]">
@@ -238,6 +245,9 @@ function PermissionsPopover({
             <div className="space-y-0.5">
               {option.options.map((choice) => {
                 const selected = choice.value === option.currentValue;
+                const isDefaultBadge = defaultMode
+                  ? choice.value === defaultMode
+                  : choice.value === 'turbo';
                 return (
                   <button
                     key={choice.value}
@@ -261,9 +271,9 @@ function PermissionsPopover({
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--ink-primary)]">
                         <span>{choice.name}</span>
-                        {choice.value === 'turbo' && (
+                        {isDefaultBadge && (
                           <span className="rounded bg-[var(--bg-hover)] px-1.5 py-0.5 text-[10px] font-normal text-[var(--ink-muted)]">
-                            Auto-approve
+                            Default
                           </span>
                         )}
                       </span>
@@ -330,6 +340,16 @@ function ContextRing({ pct }: { pct: number }) {
   );
 }
 
+/** Finds an active `@query` mention token directly before the caret. */
+function findActiveAtMention(text: string, caret: number): { start: number; query: string } | null {
+  const before = text.slice(0, caret);
+  const match = /(?:^|\s)@([^\s@\[\]]*)$/.exec(before);
+  if (!match) return null;
+  const atIndex = before.lastIndexOf('@');
+  if (atIndex < 0) return null;
+  return { start: atIndex, query: match[1] };
+}
+
 export function Composer({
   prompt,
   onPromptChange,
@@ -339,7 +359,12 @@ export function Composer({
   configOptions,
   slashCommands,
   contextPct,
+  activeCwd,
+  defaultMode,
+  enterToSend = true,
   isRunning,
+  embedded = false,
+  autoFocus = false,
   onSend,
   onCancel,
   onConfigChange,
@@ -352,7 +377,12 @@ export function Composer({
   configOptions: ConfigOption[];
   slashCommands: SlashCommandInfo[];
   contextPct: number | null;
+  activeCwd?: string | null;
+  defaultMode?: string;
+  enterToSend?: boolean;
   isRunning: boolean;
+  embedded?: boolean;
+  autoFocus?: boolean;
   onSend: () => void;
   onCancel: () => void;
   onConfigChange: (opt: ConfigOption, value: string) => void;
@@ -361,15 +391,27 @@ export function Composer({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const speechRef = useRef<SpeechRecLike | null>(null);
   const [slashIdx, setSlashIdx] = useState(0);
+  const [mentionIdx, setMentionIdx] = useState(0);
+  const [mentionFiles, setMentionFiles] = useState<WorkspaceFileEntry[]>([]);
+  const [caretPos, setCaretPos] = useState(0);
   const [listening, setListening] = useState(false);
+  const [dragging, setDragging] = useState(false);
 
   const hasSpeech = useMemo(() => Boolean(getSpeechCtor()), []);
+
+  useEffect(() => {
+    if (autoFocus) {
+      textareaRef.current?.focus();
+    }
+  }, [autoFocus]);
 
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
+    if (el.scrollHeight > 0) {
+      el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
+    }
   }, [prompt]);
 
   useEffect(() => {
@@ -377,6 +419,48 @@ export function Composer({
       speechRef.current?.stop();
     };
   }, []);
+
+  // Live `@` Workspace File Mention Autocomplete
+  const activeMention = useMemo(() => findActiveAtMention(prompt, caretPos), [prompt, caretPos]);
+
+  useEffect(() => {
+    if (!activeMention || !activeCwd) {
+      setMentionFiles([]);
+      return;
+    }
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => {
+      api
+        .workspaceFiles(activeCwd, activeMention.query, ctrl.signal)
+        .then((res) => {
+          setMentionFiles(res.files.slice(0, 8));
+          setMentionIdx(0);
+        })
+        .catch(() => undefined);
+    }, 75);
+    return () => {
+      window.clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [activeMention, activeCwd]);
+
+  const insertMention = (file: WorkspaceFileEntry) => {
+    if (!activeMention) return;
+    const before = prompt.slice(0, activeMention.start);
+    const after = prompt.slice(caretPos);
+    const inserted = `@[${file.path}] `;
+    const next = `${before}${inserted}${after}`;
+    onPromptChange(next);
+    setMentionFiles([]);
+    const nextCaret = before.length + inserted.length;
+    setCaretPos(nextCaret);
+    window.requestAnimationFrame(() => {
+      if (textareaRef.current) {
+        textareaRef.current.focus();
+        textareaRef.current.setSelectionRange(nextCaret, nextCaret);
+      }
+    });
+  };
 
   const toggleVoice = () => {
     if (listening) {
@@ -411,7 +495,7 @@ export function Composer({
       return [];
     }
     const q = prompt.slice(1).toLowerCase();
-    return slashCommands.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 6);
+    return slashCommands.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 8);
   }, [prompt, slashCommands]);
 
   const modelOption = configOptions.find((o) => o.id === 'model');
@@ -435,184 +519,314 @@ export function Composer({
     }
   };
 
-  return (
-    <div className="shrink-0 bg-[var(--bg-canvas)] px-3 sm:px-6 pt-1.5 pb-[max(0.85rem,env(safe-area-inset-bottom))]">
-      <div className="relative mx-auto w-full max-w-[46rem]">
-        {matchingSlash.length > 0 && (
-          <div className="absolute inset-x-0 bottom-full mb-2 z-30 rounded-xl bg-[var(--bg-elevated)] p-1.5 shadow-[var(--shadow-popover)]">
-            {matchingSlash.map((cmd, idx) => (
-              <button
-                key={cmd.name}
-                type="button"
-                onClick={() => {
-                  onPromptChange(`/${cmd.name} `);
-                  textareaRef.current?.focus();
-                }}
-                className={`flex w-full items-center gap-3 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] ${
-                  idx === slashIdx
-                    ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
-                    : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]'
-                }`}
+  const handleDrop = (e: React.DragEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setDragging(false);
+    const files = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith('image/'));
+    if (files.length > 0) {
+      onAddImages(files);
+    }
+  };
+
+  const formNode = (
+    <div className="relative w-full">
+      {/* `@` File Mention Autocomplete Popover */}
+      {mentionFiles.length > 0 && activeMention && (
+        <div
+          role="listbox"
+          aria-label="Workspace files"
+          className="gh-popover-in absolute inset-x-0 bottom-full mb-2 z-30 rounded-xl bg-[var(--bg-elevated)] p-1.5 shadow-[var(--shadow-popover)]"
+        >
+          <div className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+            Mention file
+          </div>
+          {mentionFiles.map((file, idx) => (
+            <button
+              key={file.path}
+              type="button"
+              role="option"
+              aria-selected={idx === mentionIdx}
+              onMouseEnter={() => setMentionIdx(idx)}
+              onClick={() => insertMention(file)}
+              className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12.5px] transition ${
+                idx === mentionIdx
+                  ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                  : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]'
+              }`}
+            >
+              <FileTypeBadge fileName={file.name} isDir={file.isDir} />
+              <span className="shrink-0 font-medium text-[var(--ink-primary)]">{file.name}</span>
+              <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-[var(--ink-muted)]">
+                {file.relativePath}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* `/` Slash Commands & Skills Popover */}
+      {matchingSlash.length > 0 && mentionFiles.length === 0 && (
+        <div
+          role="listbox"
+          aria-label="Slash commands"
+          className="gh-popover-in absolute inset-x-0 bottom-full mb-2 z-30 rounded-xl bg-[var(--bg-elevated)] p-1.5 shadow-[var(--shadow-popover)]"
+        >
+          <div className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+            Commands & Skills
+          </div>
+          {matchingSlash.map((cmd, idx) => (
+            <button
+              key={cmd.name}
+              type="button"
+              role="option"
+              aria-selected={idx === slashIdx}
+              onMouseEnter={() => setSlashIdx(idx)}
+              onClick={() => {
+                onPromptChange(`/${cmd.name} `);
+                textareaRef.current?.focus();
+              }}
+              className={`flex w-full items-center gap-3 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] transition ${
+                idx === slashIdx
+                  ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                  : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]'
+              }`}
+            >
+              <span className="shrink-0 font-mono font-medium text-[var(--ink-primary)]">
+                /{cmd.name}
+              </span>
+              <span className="min-w-0 truncate text-[11.5px] text-[var(--ink-muted)]">
+                {cmd.description}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (canSend && !isRunning) onSend();
+        }}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={handleDrop}
+        className={`${
+          embedded
+            ? 'rounded-[13px] border border-[var(--border-strong)] bg-[var(--bg-canvas)]/95'
+            : 'rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-composer)] shadow-[var(--composer-halo)]'
+        } transition-colors focus-within:border-[var(--border-focus)] ${
+          dragging ? 'border-[#3b82f6] ring-2 ring-[#3b82f6]/25' : ''
+        }`}
+      >
+        {/* Attached Image Thumbnails */}
+        {images.length > 0 && (
+          <div className="flex flex-wrap gap-2 px-3 pt-2.5">
+            {images.map((img, i) => (
+              <div
+                key={`${img.name}-${i}`}
+                className="group relative inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 pr-2 text-[11.5px] text-[var(--ink-secondary)]"
               >
-                <span className="font-mono font-medium text-[var(--ink-primary)]">/{cmd.name}</span>
-                <span className="truncate text-[11.5px] text-[var(--ink-muted)]">
-                  {cmd.description}
-                </span>
-              </button>
+                <img
+                  src={`data:${img.mimeType};base64,${img.dataBase64}`}
+                  alt={img.name}
+                  className="h-7 w-7 rounded object-cover"
+                />
+                <span className="max-w-28 truncate">{img.name}</span>
+                <button
+                  type="button"
+                  aria-label="Xóa ảnh"
+                  onClick={() => onRemoveImage(i)}
+                  className="text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
             ))}
           </div>
         )}
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (canSend && !isRunning) onSend();
+        <textarea
+          ref={textareaRef}
+          value={prompt}
+          onChange={(e) => {
+            onPromptChange(e.target.value);
+            setCaretPos(e.target.selectionStart ?? e.target.value.length);
+            setSlashIdx(0);
           }}
-          className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-composer)] shadow-[var(--composer-halo)] transition-colors focus-within:border-[var(--border-focus)]"
-        >
-          {images.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 px-3 pt-2.5">
-              {images.map((img, i) => (
-                <div
-                  key={`${img.name}-${i}`}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11.5px] text-[var(--ink-secondary)]"
-                >
-                  <span className="max-w-32 truncate">{img.name}</span>
-                  <button
-                    type="button"
-                    aria-label="Xóa ảnh"
-                    onClick={() => onRemoveImage(i)}
-                    className="text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <textarea
-            ref={textareaRef}
-            value={prompt}
-            onChange={(e) => {
-              onPromptChange(e.target.value);
-              setSlashIdx(0);
-            }}
-            onPaste={handlePaste}
-            onKeyDown={(e) => {
-              if (matchingSlash.length > 0) {
-                if (e.key === 'ArrowDown') {
-                  e.preventDefault();
-                  setSlashIdx((i) => (i + 1) % matchingSlash.length);
-                  return;
-                }
-                if (e.key === 'ArrowUp') {
-                  e.preventDefault();
-                  setSlashIdx((i) => (i - 1 + matchingSlash.length) % matchingSlash.length);
-                  return;
-                }
-                if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
-                  e.preventDefault();
-                  onPromptChange(`/${matchingSlash[slashIdx].name} `);
-                  return;
-                }
-              }
-              if (e.key === 'Enter' && !e.shiftKey) {
+          onSelect={(e) => {
+            setCaretPos((e.target as HTMLTextAreaElement).selectionStart ?? prompt.length);
+          }}
+          onPaste={handlePaste}
+          onKeyDown={(e) => {
+            if (mentionFiles.length > 0) {
+              if (e.key === 'ArrowDown') {
                 e.preventDefault();
-                if (canSend && !isRunning) onSend();
+                setMentionIdx((i) => (i + 1) % mentionFiles.length);
+                return;
               }
-            }}
-            rows={1}
-            placeholder="Ask anything, @ to mention, / for actions"
-            className="block w-full resize-none bg-transparent px-3.5 pt-3 pb-1.5 text-[13.5px] leading-relaxed text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none"
-          />
+              if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                setMentionIdx((i) => (i - 1 + mentionFiles.length) % mentionFiles.length);
+                return;
+              }
+              if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+                e.preventDefault();
+                insertMention(mentionFiles[mentionIdx]);
+                return;
+              }
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                setMentionFiles([]);
+                return;
+              }
+            }
 
-          <div className="flex items-center justify-between gap-1 px-2 pb-2 pt-0.5">
-            <div className="flex min-w-0 items-center gap-0.5">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                multiple
-                onChange={(e) => {
-                  const files = e.target.files;
-                  if (files && files.length > 0) onAddImages(Array.from(files));
-                  e.target.value = '';
-                }}
-                className="hidden"
+            if (matchingSlash.length > 0) {
+              if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                setSlashIdx((i) => (i + 1) % matchingSlash.length);
+                return;
+              }
+              if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                setSlashIdx((i) => (i - 1 + matchingSlash.length) % matchingSlash.length);
+                return;
+              }
+              if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+                e.preventDefault();
+                onPromptChange(`/${matchingSlash[slashIdx].name} `);
+                return;
+              }
+            }
+
+            const shouldSubmit = enterToSend
+              ? e.key === 'Enter' && !e.shiftKey
+              : e.key === 'Enter' && (e.ctrlKey || e.metaKey);
+            if (shouldSubmit) {
+              e.preventDefault();
+              if (canSend && !isRunning) onSend();
+            }
+          }}
+          rows={1}
+          placeholder="Ask anything, @ to mention, / for actions"
+          className="block min-h-[44px] w-full resize-none bg-transparent px-3.5 pt-3 pb-1.5 text-[13.5px] leading-relaxed text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none"
+        />
+
+        <div className="flex items-center justify-between gap-1 px-2 pb-2 pt-0.5">
+          <div className="flex min-w-0 items-center gap-0.5">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              onChange={(e) => {
+                const files = e.target.files;
+                if (files && files.length > 0) onAddImages(Array.from(files));
+                e.target.value = '';
+              }}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              title="Đính kèm ảnh (hoặc kéo thả / dán Ctrl+V)"
+              aria-label="Đính kèm ảnh"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+            >
+              <Plus className="h-4 w-4" />
+            </button>
+
+            {modelOption && (
+              <ModelAndEffortPopover
+                modelOption={modelOption}
+                effortOption={effortOption}
+                onSelectModel={(val) => onConfigChange(modelOption, val)}
+                onSelectEffort={
+                  effortOption ? (val) => onConfigChange(effortOption, val) : undefined
+                }
               />
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1">
+            {modeOption && (
+              <PermissionsPopover
+                option={modeOption}
+                defaultMode={defaultMode}
+                onSelect={(val) => onConfigChange(modeOption, val)}
+              />
+            )}
+
+            {contextPct !== null && <ContextRing pct={contextPct} />}
+
+            {hasSpeech && (
               <button
                 type="button"
-                onClick={() => fileInputRef.current?.click()}
-                title="Đính kèm ảnh"
-                aria-label="Đính kèm ảnh"
-                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                onClick={toggleVoice}
+                title={listening ? 'Dừng ghi âm' : 'Nhập bằng giọng nói'}
+                aria-label="Nhập bằng giọng nói"
+                className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition ${
+                  listening
+                    ? 'bg-[var(--status-error-bg)] text-[var(--status-error)] animate-pulse'
+                    : 'text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+                }`}
               >
-                <Plus className="h-4 w-4" />
+                {listening ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
               </button>
+            )}
 
-              {modelOption && (
-                <ModelAndEffortPopover
-                  modelOption={modelOption}
-                  effortOption={effortOption}
-                  onSelectModel={(val) => onConfigChange(modelOption, val)}
-                  onSelectEffort={
-                    effortOption ? (val) => onConfigChange(effortOption, val) : undefined
-                  }
-                />
-              )}
-            </div>
-
-            <div className="flex shrink-0 items-center gap-1">
-              {modeOption && (
-                <PermissionsPopover
-                  option={modeOption}
-                  onSelect={(val) => onConfigChange(modeOption, val)}
-                />
-              )}
-
-              {contextPct !== null && <ContextRing pct={contextPct} />}
-
-              {hasSpeech && (
-                <button
-                  type="button"
-                  onClick={toggleVoice}
-                  title={listening ? 'Dừng ghi âm' : 'Nhập bằng giọng nói'}
-                  aria-label="Nhập bằng giọng nói"
-                  className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition ${
-                    listening
-                      ? 'bg-[var(--status-error-bg)] text-[var(--status-error)] animate-pulse'
-                      : 'text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
-                  }`}
-                >
-                  {listening ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
-                </button>
-              )}
-
-              {isRunning ? (
-                <button
-                  type="button"
-                  onClick={onCancel}
-                  title="Dừng lượt hiện tại"
-                  aria-label="Dừng lượt hiện tại"
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#dc2626] text-white transition hover:bg-[#ef4444]"
-                >
-                  <Square className="h-2.5 w-2.5 fill-current" />
-                </button>
-              ) : (
-                <button
-                  type="submit"
-                  disabled={!canSend}
-                  aria-label="Gửi tin nhắn"
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--cta-fill)] text-[var(--cta-ink)] transition hover:bg-[var(--cta-fill-hover)] disabled:bg-[var(--bg-hover)] disabled:text-[var(--ink-muted)] disabled:opacity-100"
-                >
-                  <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.2} />
-                </button>
-              )}
-            </div>
+            {isRunning ? (
+              <button
+                type="button"
+                onClick={onCancel}
+                title="Dừng lượt hiện tại"
+                aria-label="Dừng lượt hiện tại"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#dc2626] text-white transition hover:bg-[#ef4444]"
+              >
+                <Square className="h-2.5 w-2.5 fill-current" />
+              </button>
+            ) : canSend ? (
+              <button
+                type="submit"
+                aria-label="Gửi tin nhắn"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#3b82f6] text-white transition hover:bg-[#60a5fa]"
+              >
+                <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.2} />
+              </button>
+            ) : hasSpeech ? (
+              <button
+                type="button"
+                onClick={toggleVoice}
+                title="Chế độ giọng nói"
+                aria-label="Chế độ giọng nói"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--cta-fill)] text-[var(--cta-ink)] transition hover:bg-[var(--cta-fill-hover)]"
+              >
+                <AudioLines className="h-3.5 w-3.5" strokeWidth={2.1} />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled
+                aria-label="Gửi tin nhắn"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--bg-hover)] text-[var(--ink-muted)]"
+              >
+                <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.2} />
+              </button>
+            )}
           </div>
-        </form>
-      </div>
+        </div>
+      </form>
+    </div>
+  );
+
+  if (embedded) return formNode;
+
+  return (
+    <div className="shrink-0 bg-[var(--bg-canvas)] px-3 sm:px-6 pt-1.5 pb-[max(0.85rem,env(safe-area-inset-bottom))]">
+      <div className="mx-auto w-full max-w-[46rem]">{formNode}</div>
     </div>
   );
 }

@@ -1,5 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Moon, QrCode, RefreshCw, Search, Sun } from 'lucide-react';
+import {
+  Moon,
+  Plus,
+  QrCode,
+  RefreshCw,
+  Search,
+  Settings,
+  SlidersHorizontal,
+  Sun,
+} from 'lucide-react';
 import { formatRelativeTime } from '../domain/turn-grouping';
 import type { ThemeMode } from '../hooks/useTheme';
 import type { ProjectGroup, SessionSummary } from '../types';
@@ -20,6 +29,9 @@ export function CommandPalette({
   theme,
   onClose,
   onSelectSession,
+  onOpenNewConversation,
+  onOpenCustomizations,
+  onOpenSettings,
   onToggleTheme,
   onOpenPairModal,
   onSync,
@@ -29,6 +41,9 @@ export function CommandPalette({
   theme: ThemeMode;
   onClose: () => void;
   onSelectSession: (id: string) => void;
+  onOpenNewConversation: (projectKey?: string) => void;
+  onOpenCustomizations: () => void;
+  onOpenSettings: () => void;
   onToggleTheme: () => void;
   onOpenPairModal: () => void;
   onSync: () => void;
@@ -72,9 +87,39 @@ export function CommandPalette({
 
     const actions: PaletteItem[] = [
       {
+        id: 'act-new',
+        label: 'New Conversation',
+        sublabel: 'Tạo hội thoại mới (Ctrl+N)',
+        kind: 'action',
+        onSelect: () => {
+          onClose();
+          onOpenNewConversation();
+        },
+      },
+      {
+        id: 'act-cust',
+        label: 'Customizations (Skills, Plugins, MCP, Hooks)',
+        sublabel: 'Mở trình duyệt tùy biến cục bộ',
+        kind: 'action',
+        onSelect: () => {
+          onClose();
+          onOpenCustomizations();
+        },
+      },
+      {
+        id: 'act-settings',
+        label: 'Settings',
+        sublabel: 'Cài đặt giao diện, quyền & Remote Control (Ctrl+,)',
+        kind: 'action',
+        onSelect: () => {
+          onClose();
+          onOpenSettings();
+        },
+      },
+      {
         id: 'act-pair',
         label: 'Kết nối điện thoại bằng mã QR',
-        sublabel: 'Mở hộp thoại quét QR và Cloudflare Tunnel',
+        sublabel: 'Quét QR & Cloudflare Tunnel',
         kind: 'action',
         onSelect: () => {
           onClose();
@@ -83,7 +128,10 @@ export function CommandPalette({
       },
       {
         id: 'act-theme',
-        label: theme === 'dark' ? 'Chuyển sang giao diện sáng (Paper)' : 'Chuyển sang giao diện tối (Obsidian)',
+        label:
+          theme === 'dark'
+            ? 'Chuyển sang giao diện sáng (Paper)'
+            : 'Chuyển sang giao diện tối (Obsidian)',
         sublabel: 'Đổi bảng màu',
         kind: 'action',
         onSelect: () => {
@@ -109,8 +157,20 @@ export function CommandPalette({
       }
     }
 
-    return list.slice(0, 14);
-  }, [projects, query, theme, onSelectSession, onToggleTheme, onOpenPairModal, onSync, onClose]);
+    return list.slice(0, 16);
+  }, [
+    projects,
+    query,
+    theme,
+    onSelectSession,
+    onOpenNewConversation,
+    onOpenCustomizations,
+    onOpenSettings,
+    onToggleTheme,
+    onOpenPairModal,
+    onSync,
+    onClose,
+  ]);
 
   useEffect(() => {
     if (!open) return;
@@ -142,7 +202,7 @@ export function CommandPalette({
         role="dialog"
         aria-modal="true"
         aria-label="Tìm nhanh phiên và thao tác"
-        className="relative z-10 w-full max-w-lg overflow-hidden rounded-2xl bg-[var(--bg-elevated)] shadow-[var(--shadow-modal)]"
+        className="gh-popover-in relative z-10 w-full max-w-lg overflow-hidden rounded-2xl bg-[var(--bg-elevated)] shadow-[var(--shadow-modal)]"
       >
         <div className="flex items-center gap-2.5 border-b border-[var(--border-subtle)] px-3.5 py-3">
           <Search className="h-4 w-4 shrink-0 text-[var(--ink-muted)]" />
@@ -182,6 +242,12 @@ export function CommandPalette({
               >
                 {item.session ? (
                   <StatusGlyph status={item.session.status} showIdle />
+                ) : item.id === 'act-new' ? (
+                  <Plus className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
+                ) : item.id === 'act-cust' ? (
+                  <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
+                ) : item.id === 'act-settings' ? (
+                  <Settings className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
                 ) : item.id === 'act-pair' ? (
                   <QrCode className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
                 ) : item.id === 'act-theme' ? (

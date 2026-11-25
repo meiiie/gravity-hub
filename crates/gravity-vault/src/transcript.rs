@@ -1,9 +1,12 @@
 use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
-use gravity_protocol::{NoticeLevel, TimelineItem, TimelineItemKind, TokenUsage, ToolCallInfo};
+use gravity_protocol::{
+    DiffStats, NoticeLevel, TimelineItem, TimelineItemKind, TokenUsage, ToolCallInfo,
+};
 use memchr::memchr_iter;
 use serde::Deserialize;
 use serde_json::Value;
@@ -55,6 +58,8 @@ struct RawTranscriptLine<'a> {
     cache_read_tokens: Option<u64>,
     #[serde(default)]
     tool_calls: Vec<RawToolCall<'a>>,
+    #[serde(default)]
+    truncated_fields: Vec<Cow<'a, str>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -67,9 +72,18 @@ struct RawToolCall<'a> {
     args: Option<Value>,
 }
 
+#[derive(Debug, Deserialize)]
+struct FullToolCallsLine<'a> {
+    #[serde(default)]
+    step_index: u64,
+    #[serde(default, borrow)]
+    tool_calls: Vec<RawToolCall<'a>>,
+}
+
 /// Parses an Antigravity `transcript.jsonl` starting at `start_offset` using
 /// single-read buffering, SIMD `memchr` newline scanning, and borrowed zero-copy JSON slices.
-/// Only complete newline-terminated lines are consumed when tailing (`start_offset > 0`).
+/// When compact `transcript.jsonl` truncates large `write_file`/`edit_file` args,
+/// computes exact `+N -M` line stats from sibling `transcript_full.jsonl` via byte-prefix filtering.
 pub fn parse_transcript_from_offset(
     path: &Path,
     start_offset: u64,
@@ -99,22 +113,43 @@ pub fn parse_transcript_from_offset(
     let mut data = Vec::with_capacity(remaining);
     file.read_to_end(&mut data)?;
 
-    // Estimate item capacity up front to minimize Vec reallocations on large files.
     let mut items = Vec::with_capacity((data.len() / 2048).max(16));
+    let mut truncated_diff_steps = HashSet::new();
 
     let mut pos = 0usize;
     for nl in memchr_iter(b'\n', &data) {
         let line_slice = &data[pos..nl];
         let consumed = (nl + 1 - pos) as u64;
         pos = nl + 1;
-        process_line_slice(line_slice, consumed, &mut stats, &mut items);
+        process_line_slice(
+            line_slice,
+            consumed,
+            &mut stats,
+            &mut items,
+            &mut truncated_diff_steps,
+        );
     }
 
     // Handle final line without trailing newline only during full cold reads (offset == 0).
     if pos < data.len() && effective_offset == 0 {
         let line_slice = &data[pos..];
         let consumed = line_slice.len() as u64;
-        process_line_slice(line_slice, consumed, &mut stats, &mut items);
+        process_line_slice(
+            line_slice,
+            consumed,
+            &mut stats,
+            &mut items,
+            &mut truncated_diff_steps,
+        );
+    }
+
+    if !truncated_diff_steps.is_empty()
+        && let Some(parent) = path.parent()
+    {
+        let full_path = parent.join("transcript_full.jsonl");
+        if full_path.is_file() {
+            enrich_truncated_diffs_from_full(&full_path, &truncated_diff_steps, &mut items);
+        }
     }
 
     Ok(TranscriptChunk { items, stats })
@@ -125,6 +160,7 @@ fn process_line_slice(
     consumed: u64,
     stats: &mut TranscriptParseStats,
     items: &mut Vec<TimelineItem>,
+    truncated_diff_steps: &mut HashSet<u64>,
 ) {
     stats.next_offset += consumed;
     stats.bytes_read += consumed;
@@ -149,7 +185,7 @@ fn process_line_slice(
                     stats.latest_model = Some(mt.to_string());
                 }
             }
-            convert_record(raw, items);
+            convert_record(raw, items, truncated_diff_steps);
         }
         Err(_) => {
             stats.parse_errors += 1;
@@ -175,7 +211,204 @@ fn trim_ascii_whitespace(mut bytes: &[u8]) -> &[u8] {
     bytes
 }
 
-fn convert_record(raw: RawTranscriptLine<'_>, out: &mut Vec<TimelineItem>) {
+fn is_file_mutation_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "write_file"
+            | "write_to_file"
+            | "edit_file"
+            | "replace_file_content"
+            | "multi_replace_file_content"
+    )
+}
+
+fn unwrap_json_string(val: &Value) -> Option<String> {
+    let s = val.as_str()?;
+    let trimmed = s.trim();
+    if trimmed.starts_with('"')
+        && trimmed.ends_with('"')
+        && let Ok(decoded) = serde_json::from_str::<String>(trimmed)
+    {
+        return Some(decoded);
+    }
+    Some(s.to_string())
+}
+
+fn unwrap_json_bool(val: &Value) -> bool {
+    if let Some(b) = val.as_bool() {
+        return b;
+    }
+    val.as_str().is_some_and(|s| s.trim() == "true")
+}
+
+fn compute_diff_stats(name: &str, args: Option<&Value>) -> Option<DiffStats> {
+    let map = args?.as_object()?;
+    match name {
+        "edit_file" | "replace_file_content" => {
+            let target = map
+                .get("Target")
+                .or_else(|| map.get("TargetContent"))
+                .and_then(unwrap_json_string)
+                .unwrap_or_default();
+            let replacement = map
+                .get("Replacement")
+                .or_else(|| map.get("ReplacementContent"))
+                .and_then(unwrap_json_string)
+                .unwrap_or_default();
+            let (added, removed) = count_changed_lines(&target, &replacement);
+            Some(DiffStats {
+                added,
+                removed,
+                is_new_file: false,
+            })
+        }
+        "write_file" | "write_to_file" => {
+            let content = map
+                .get("Content")
+                .or_else(|| map.get("CodeContent"))
+                .and_then(unwrap_json_string)
+                .unwrap_or_default();
+            let overwrite = map.get("Overwrite").is_some_and(unwrap_json_bool);
+            let lines = if content.is_empty() {
+                0
+            } else {
+                u32::try_from(content.split('\n').count()).unwrap_or(u32::MAX)
+            };
+            Some(DiffStats {
+                added: lines,
+                removed: 0,
+                is_new_file: !overwrite,
+            })
+        }
+        _ => None,
+    }
+}
+
+fn count_changed_lines(old_str: &str, new_str: &str) -> (u32, u32) {
+    let old_lines: Vec<&str> = if old_str.is_empty() {
+        Vec::new()
+    } else {
+        old_str.split('\n').collect()
+    };
+    let new_lines: Vec<&str> = if new_str.is_empty() {
+        Vec::new()
+    } else {
+        new_str.split('\n').collect()
+    };
+
+    let mut prefix = 0usize;
+    while prefix < old_lines.len()
+        && prefix < new_lines.len()
+        && old_lines[prefix] == new_lines[prefix]
+    {
+        prefix += 1;
+    }
+
+    let mut old_end = old_lines.len();
+    let mut new_end = new_lines.len();
+    while old_end > prefix && new_end > prefix && old_lines[old_end - 1] == new_lines[new_end - 1] {
+        old_end -= 1;
+        new_end -= 1;
+    }
+
+    let removed = u32::try_from(old_end.saturating_sub(prefix)).unwrap_or(u32::MAX);
+    let added = u32::try_from(new_end.saturating_sub(prefix)).unwrap_or(u32::MAX);
+    (added, removed)
+}
+
+/// Fast zero-deserialization extractor for `"step_index":<u64>` near the start of a JSONL line.
+fn extract_step_index_fast(line: &[u8]) -> Option<u64> {
+    const NEEDLE: &[u8] = b"\"step_index\":";
+    let search_window = &line[..line.len().min(128)];
+    let idx = search_window
+        .windows(NEEDLE.len())
+        .position(|w| w == NEEDLE)?;
+    let mut rest = &search_window[idx + NEEDLE.len()..];
+    while let Some((b, tail)) = rest.split_first() {
+        if b.is_ascii_whitespace() {
+            rest = tail;
+        } else {
+            break;
+        }
+    }
+    let mut num = 0u64;
+    let mut digits = 0usize;
+    for &b in rest {
+        if b.is_ascii_digit() {
+            num = num.checked_mul(10)?.checked_add(u64::from(b - b'0'))?;
+            digits += 1;
+        } else {
+            break;
+        }
+    }
+    (digits > 0).then_some(num)
+}
+
+fn enrich_truncated_diffs_from_full(
+    full_path: &Path,
+    wanted_steps: &HashSet<u64>,
+    items: &mut [TimelineItem],
+) {
+    let Ok(mut file) = File::open(full_path) else {
+        return;
+    };
+    let Ok(meta) = file.metadata() else {
+        return;
+    };
+    // Guard against multi-hundred-MB pathological full logs on constrained machines.
+    if meta.len() > 64 * 1024 * 1024 {
+        return;
+    }
+    let mut data = Vec::with_capacity(usize::try_from(meta.len()).unwrap_or(0));
+    if file.read_to_end(&mut data).is_err() {
+        return;
+    }
+
+    // Map (step_index, tool_idx) -> exact DiffStats
+    let mut exact_stats: HashMap<(u64, usize), DiffStats> = HashMap::new();
+    let mut pos = 0usize;
+    for nl in memchr_iter(b'\n', &data) {
+        let line = &data[pos..nl];
+        pos = nl + 1;
+        let Some(step) = extract_step_index_fast(line) else {
+            continue;
+        };
+        if !wanted_steps.contains(&step) {
+            continue;
+        }
+        if let Ok(parsed) =
+            serde_json::from_slice::<FullToolCallsLine<'_>>(trim_ascii_whitespace(line))
+        {
+            for (idx, tc) in parsed.tool_calls.iter().enumerate() {
+                if let Some(ds) = compute_diff_stats(tc.name.as_ref(), tc.args.as_ref()) {
+                    exact_stats.insert((parsed.step_index, idx), ds);
+                }
+            }
+        }
+    }
+
+    if exact_stats.is_empty() {
+        return;
+    }
+
+    let mut per_step_counter: HashMap<u64, usize> = HashMap::new();
+    for item in items.iter_mut() {
+        if let TimelineItemKind::ToolCall { tool } = &mut item.payload {
+            let entry = per_step_counter.entry(item.step_index).or_insert(0);
+            let idx = *entry;
+            *entry += 1;
+            if let Some(ds) = exact_stats.get(&(item.step_index, idx)) {
+                tool.diff_stats = Some(*ds);
+            }
+        }
+    }
+}
+
+fn convert_record(
+    raw: RawTranscriptLine<'_>,
+    out: &mut Vec<TimelineItem>,
+    truncated_diff_steps: &mut HashSet<u64>,
+) {
     let step = raw.step_index;
     let source = raw.source.as_ref();
     let record_type = raw.record_type.as_ref();
@@ -196,6 +429,11 @@ fn convert_record(raw: RawTranscriptLine<'_>, out: &mut Vec<TimelineItem>) {
 
     if source == "MODEL" && record_type == "PLANNER_RESPONSE" {
         let ts = raw.created_at.as_ref();
+        let has_truncated_tools = raw
+            .truncated_fields
+            .iter()
+            .any(|f| f.as_ref() == "tool_calls");
+
         if let Some(thought) = raw.thinking.as_deref() {
             let trimmed = thought.trim();
             if !trimmed.is_empty() {
@@ -214,6 +452,10 @@ fn convert_record(raw: RawTranscriptLine<'_>, out: &mut Vec<TimelineItem>) {
             if tc.name.is_empty() {
                 continue;
             }
+            if has_truncated_tools && is_file_mutation_tool(tc.name.as_ref()) {
+                truncated_diff_steps.insert(step);
+            }
+            let diff_stats = compute_diff_stats(tc.name.as_ref(), tc.args.as_ref());
             let call_id = tc
                 .id
                 .map_or_else(|| format!("step-{step}-tool-{idx}"), Cow::into_owned);
@@ -230,6 +472,7 @@ fn convert_record(raw: RawTranscriptLine<'_>, out: &mut Vec<TimelineItem>) {
                         status: Some("completed".to_string()),
                         input: tc.args,
                         output: None,
+                        diff_stats,
                     },
                 },
             });
@@ -375,6 +618,36 @@ mod tests {
         assert_eq!(delta.items.len(), 1);
         match &delta.items[0].payload {
             TimelineItemKind::UserMessage { text } => assert_eq!(text, "next turn"),
+            other => panic!("unexpected payload: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn enriches_truncated_write_file_diff_stats_from_sibling_full_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let compact = dir.path().join("transcript.jsonl");
+        let full = dir.path().join("transcript_full.jsonl");
+
+        std::fs::write(
+            &compact,
+            "{\"step_index\":7,\"source\":\"MODEL\",\"type\":\"PLANNER_RESPONSE\",\"created_at\":\"2026-11-25T13:00:00Z\",\"truncated_fields\":[\"tool_calls\"],\"tool_calls\":[{\"name\":\"write_file\",\"args\":{\"Path\":\"a.ts\",\"Content\":\"line1\\nline2\"}}]}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            &full,
+            "{\"step_index\":7,\"source\":\"MODEL\",\"type\":\"PLANNER_RESPONSE\",\"created_at\":\"2026-11-25T13:00:00Z\",\"tool_calls\":[{\"name\":\"write_file\",\"args\":{\"Path\":\"a.ts\",\"Content\":\"l1\\nl2\\nl3\\nl4\\nl5\"}}]}\n",
+        )
+        .unwrap();
+
+        let chunk = parse_transcript_from_offset(&compact, 0).unwrap();
+        assert_eq!(chunk.items.len(), 1);
+        match &chunk.items[0].payload {
+            TimelineItemKind::ToolCall { tool } => {
+                let ds = tool.diff_stats.expect("expected exact diff_stats");
+                assert_eq!(ds.added, 5);
+                assert_eq!(ds.removed, 0);
+                assert!(ds.is_new_file);
+            }
             other => panic!("unexpected payload: {other:?}"),
         }
     }

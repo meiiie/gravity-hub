@@ -297,7 +297,9 @@ export function describeToolCall(tool: ToolCallInfo): {
     const fileName = p ? basename(p) : undefined;
     const target = typeof args?.Target === 'string' ? args.Target : '';
     const replacement = typeof args?.Replacement === 'string' ? args.Replacement : '';
-    const counts = computeLineDiffCounts(target, replacement);
+    const fallbackCounts = computeLineDiffCounts(target, replacement);
+    const added = tool.diffStats ? tool.diffStats.added : fallbackCounts.added;
+    const removed = tool.diffStats ? tool.diffStats.removed : fallbackCounts.removed;
     const editDiff: EditDiffInfo | undefined =
       p && (target || replacement)
         ? {
@@ -305,16 +307,17 @@ export function describeToolCall(tool: ToolCallInfo): {
             fileName: fileName || p,
             target,
             replacement,
-            added: counts.added,
-            removed: counts.removed,
+            added,
+            removed,
           }
         : undefined;
+    const hasStats = Boolean(tool.diffStats || editDiff);
     return {
       verb: 'Edited',
       label: 'Edited',
       fileName,
-      linesAdded: editDiff ? counts.added : undefined,
-      linesRemoved: editDiff ? counts.removed : undefined,
+      linesAdded: hasStats ? added : undefined,
+      linesRemoved: hasStats ? removed : undefined,
       detail: fileName,
       editDiff,
       unwrappedInput: args ?? undefined,
@@ -326,14 +329,17 @@ export function describeToolCall(tool: ToolCallInfo): {
     const fileName = p ? basename(p) : undefined;
     const overwrite = args?.Overwrite === true;
     const content = typeof args?.Content === 'string' ? args.Content : '';
-    const lineCount = content ? content.split('\n').length : 0;
-    const verb: ToolActionVerb = overwrite ? 'Edited' : 'Created';
+    const fallbackLines = content ? content.split('\n').length : 0;
+    const added = tool.diffStats ? tool.diffStats.added : fallbackLines;
+    const removed = tool.diffStats ? tool.diffStats.removed : 0;
+    const isNew = tool.diffStats ? tool.diffStats.isNewFile : !overwrite;
+    const verb: ToolActionVerb = isNew ? 'Created' : 'Edited';
     return {
       verb,
       label: verb,
       fileName,
-      linesAdded: lineCount > 0 ? lineCount : undefined,
-      linesRemoved: lineCount > 0 ? 0 : undefined,
+      linesAdded: added > 0 ? added : undefined,
+      linesRemoved: added > 0 ? removed : undefined,
       detail: fileName,
       unwrappedInput: args ?? undefined,
     };
@@ -631,4 +637,83 @@ export function formatClockTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
   return d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+}
+
+
+export interface SessionFileChange {
+  filePath: string;
+  fileName: string;
+  verb: 'Created' | 'Edited';
+  added: number;
+  removed: number;
+  touches: number;
+  latestDiff?: EditDiffInfo;
+}
+
+/** Aggregates every file created or edited across all turns for the Header Changes panel. */
+export function extractSessionFileChanges(turns: ConversationTurn[]): SessionFileChange[] {
+  const byPath = new Map<string, SessionFileChange>();
+
+  for (const turn of turns) {
+    for (const seg of turn.segments) {
+      if (seg.kind !== 'activity') continue;
+      for (const step of seg.actionSteps) {
+        if (step.verb !== 'Created' && step.verb !== 'Edited') continue;
+        const rawPath =
+          step.editDiff?.filePath ||
+          (typeof step.unwrappedInput?.Path === 'string'
+            ? step.unwrappedInput.Path
+            : typeof step.unwrappedInput?.path === 'string'
+              ? step.unwrappedInput.path
+              : step.fileName || '');
+        if (!rawPath) continue;
+        const key = rawPath.replace(/\\/g, '/').toLowerCase();
+        const existing = byPath.get(key);
+        const add = step.linesAdded ?? 0;
+        const rem = step.linesRemoved ?? 0;
+
+        if (!existing) {
+          byPath.set(key, {
+            filePath: rawPath,
+            fileName: step.fileName || basename(rawPath),
+            verb: step.verb,
+            added: add,
+            removed: rem,
+            touches: 1,
+            latestDiff: step.editDiff,
+          });
+        } else {
+          existing.added += add;
+          existing.removed += rem;
+          existing.touches += 1;
+          if (step.editDiff) {
+            existing.latestDiff = step.editDiff;
+          }
+        }
+      }
+    }
+  }
+
+  return Array.from(byPath.values());
+}
+
+/** Exports a clean Markdown transcript of the current conversation. */
+export function exportConversationMarkdown(
+  title: string,
+  projectName: string,
+  turns: ConversationTurn[]
+): string {
+  const lines: string[] = [`# ${projectName} / ${title}`, ''];
+  for (const turn of turns) {
+    if (turn.userMessage) {
+      lines.push(`## User`, '', turn.userMessage.text, '');
+    }
+    const assistantParts = turn.segments
+      .filter((s) => s.kind === 'assistant')
+      .map((s) => s.text);
+    if (assistantParts.length > 0) {
+      lines.push(`## Assistant`, '', assistantParts.join('\n\n'), '');
+    }
+  }
+  return lines.join('\n');
 }

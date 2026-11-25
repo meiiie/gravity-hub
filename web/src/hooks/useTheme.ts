@@ -2,29 +2,23 @@ import { useCallback, useEffect, useState } from 'react';
 
 export type ThemeMode = 'dark' | 'light';
 
-const STORAGE_KEY = 'gravityhub:theme';
+const STORAGE_KEY = 'gravityhub-theme';
 
 function readInitialTheme(): ThemeMode {
   try {
     const saved = window.localStorage.getItem(STORAGE_KEY);
-    if (saved === 'light' || saved === 'dark') {
-      return saved;
-    }
+    if (saved === 'light' || saved === 'dark') return saved;
   } catch {
-    // ignore storage errors
+    // ignore storage access errors
   }
   return 'dark';
 }
 
 export function useTheme() {
-  const [theme, setTheme] = useState<ThemeMode>(readInitialTheme);
+  const [theme, setThemeState] = useState<ThemeMode>(readInitialTheme);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) {
-      meta.setAttribute('content', theme === 'dark' ? '#101010' : '#ffffff');
-    }
+    document.documentElement.setAttribute('data-theme', theme);
     try {
       window.localStorage.setItem(STORAGE_KEY, theme);
     } catch {
@@ -32,8 +26,12 @@ export function useTheme() {
     }
   }, [theme]);
 
+  const setTheme = useCallback((next: ThemeMode) => {
+    setThemeState(next);
+  }, []);
+
   const toggleTheme = useCallback(() => {
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+    setThemeState((prev) => (prev === 'dark' ? 'light' : 'dark'));
   }, []);
 
   return { theme, setTheme, toggleTheme };

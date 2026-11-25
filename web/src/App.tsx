@@ -1,27 +1,90 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, Loader2, Lock } from 'lucide-react';
 import { api } from './api';
 import { CommandPalette } from './components/CommandPalette';
 import { Composer, type PendingImage } from './components/Composer';
 import { InspectorDrawer } from './components/InspectorDrawer';
-import { MobilePairModal } from './components/MobilePairModal';
-import { Sidebar } from './components/Sidebar';
+import { NewConversationView } from './components/NewConversationView';
+import { type MainViewKind, Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { TurnTimeline } from './components/TurnTimeline';
-import { groupTimelineIntoTurns } from './domain/turn-grouping';
+
+const CustomizationsView = lazy(() =>
+  import('./components/CustomizationsView').then((m) => ({ default: m.CustomizationsView }))
+);
+const MobilePairModal = lazy(() =>
+  import('./components/MobilePairModal').then((m) => ({ default: m.MobilePairModal }))
+);
+const SettingsModal = lazy(() =>
+  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+);
+import {
+  exportConversationMarkdown,
+  extractSessionFileChanges,
+  groupTimelineIntoTurns,
+} from './domain/turn-grouping';
+import { useSmartAutoScroll } from './hooks/useSmartAutoScroll';
 import { useTheme } from './hooks/useTheme';
 import type {
   ApprovalRequest,
   ConfigOption,
+  CustomizationsResponse,
   HubEvent,
   HubHealthResponse,
+  HubSettings,
   ProjectGroup,
   SessionDetail,
+  SlashCommandInfo,
   ToolCallInfo,
 } from './types';
 
+interface NavEntry {
+  view: MainViewKind;
+  sessionId: string | null;
+  projectKey?: string | null;
+}
+
+const DEFAULT_SETTINGS: HubSettings = {
+  defaultMode: 'turbo',
+  theme: 'dark',
+  fontScale: 'default',
+  enterToSend: true,
+  autoExpandActive: true,
+  showThoughtsByDefault: false,
+  soundNotifications: false,
+};
+
+const BUILTIN_SLASH_COMMANDS: SlashCommandInfo[] = [
+  { name: 'plan', description: 'Lập kế hoạch từng bước trước khi thực thi' },
+  { name: 'goal', description: 'Chạy nhiệm vụ dài hạn liên tục cho tới khi hoàn thành' },
+  { name: 'compact', description: 'Tóm gọn ngữ cảnh hội thoại để giải phóng bộ nhớ' },
+  { name: 'grill-me', description: 'Phỏng vấn tương tác để chốt thiết kế và yêu cầu' },
+  { name: 'boost', description: 'Tư duy sâu nhiều góc nhìn và kiểm chứng chặt chẽ' },
+];
+
+function playSoftChime() {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(587.33, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.14);
+    gain.gain.setValueAtTime(0.06, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.26);
+  } catch {
+    // ignore Web Audio block
+  }
+}
+
 export default function App() {
-  const { theme, toggleTheme } = useTheme();
+  const { theme, setTheme, toggleTheme } = useTheme();
 
   const [authReady, setAuthReady] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
@@ -29,10 +92,21 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
 
   const [health, setHealth] = useState<HubHealthResponse | null>(null);
+  const [settings, setSettings] = useState<HubSettings>(DEFAULT_SETTINGS);
   const [projects, setProjects] = useState<ProjectGroup[]>([]);
+  const [customizations, setCustomizations] = useState<CustomizationsResponse | null>(null);
+  const [loadingCust, setLoadingCust] = useState(false);
+
+  const [activeView, setActiveView] = useState<MainViewKind>('new');
+  const [mobileShowContent, setMobileShowContent] = useState(false);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [selectedNewProjectKey, setSelectedNewProjectKey] = useState<string | null>(null);
   const [detail, setDetail] = useState<SessionDetail | null>(null);
   const [loadingSession, setLoadingSession] = useState(false);
+
+  // Back / Forward navigation stack
+  const [navHistory, setNavHistory] = useState<NavEntry[]>([{ view: 'new', sessionId: null }]);
+  const [navIdx, setNavIdx] = useState(0);
 
   const [streamText, setStreamText] = useState('');
   const [streamThought, setStreamThought] = useState('');
@@ -42,40 +116,72 @@ export default function App() {
   const [prompt, setPrompt] = useState('');
   const [images, setImages] = useState<PendingImage[]>([]);
   const [sending, setSending] = useState(false);
+  const [draftConfig, setDraftConfig] = useState({
+    model: 'gemini-4-neon',
+    thoughtLevel: 'high',
+    mode: 'turbo',
+  });
+
   const [wsConnected, setWsConnected] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
   const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [inspectorTab, setInspectorTab] = useState<'info' | 'changes'>('info');
   const [commandOpen, setCommandOpen] = useState(false);
   const [pairModalOpen, setPairModalOpen] = useState(false);
-  const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
   const lastSeqRef = useRef<number>(0);
   const activeIdRef = useRef<string | null>(null);
-  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
-  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const soundEnabledRef = useRef(false);
   const streamTextBufRef = useRef('');
   const streamThoughtBufRef = useRef('');
   const rafFlushRef = useRef<number | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const {
+    containerRef: scrollContainerRef,
+    showJumpPill,
+    hasUnseenUpdates,
+    onWheel: handleTimelineWheel,
+    onScroll: handleTimelineScroll,
+    followIfPinned,
+    jumpToBottomInstant,
+    jumpToBottomSmooth,
+  } = useSmartAutoScroll();
+
+  activeIdRef.current = activeSessionId;
+  soundEnabledRef.current = settings.soundNotifications;
+
+  // Apply font scale preference to <html>
+  useEffect(() => {
+    document.documentElement.setAttribute('data-font-scale', settings.fontScale);
+  }, [settings.fontScale]);
 
   const scheduleStreamFlush = useCallback(() => {
     if (rafFlushRef.current !== null) return;
     rafFlushRef.current = window.requestAnimationFrame(() => {
       rafFlushRef.current = null;
+      let flushed = false;
       if (streamTextBufRef.current) {
         const chunk = streamTextBufRef.current;
         streamTextBufRef.current = '';
         setStreamText((t) => t + chunk);
+        flushed = true;
       }
       if (streamThoughtBufRef.current) {
         const chunk = streamThoughtBufRef.current;
         streamThoughtBufRef.current = '';
         setStreamThought((t) => t + chunk);
+        flushed = true;
+      }
+      if (flushed) {
+        window.requestAnimationFrame(() => followIfPinned(true));
       }
     });
-  }, []);
+  }, [followIfPinned]);
 
   const resetStreamBuffers = useCallback(() => {
     streamTextBufRef.current = '';
@@ -96,24 +202,23 @@ export default function App() {
     };
   }, []);
 
-  activeIdRef.current = activeSessionId;
-
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3800);
   }, []);
 
-  // Global Ctrl+K / Cmd+K Command Palette shortcut
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setCommandOpen((v) => !v);
+  const pushNav = useCallback((entry: NavEntry) => {
+    setNavHistory((prev) => {
+      const sliced = prev.slice(0, navIdx + 1);
+      const last = sliced[sliced.length - 1];
+      if (last && last.view === entry.view && last.sessionId === entry.sessionId) {
+        return sliced;
       }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+      const next = [...sliced, entry].slice(-30);
+      setNavIdx(next.length - 1);
+      return next;
+    });
+  }, [navIdx]);
 
   // 1. Auto-pair from `#token=...` and scrub secret from URL immediately
   useEffect(() => {
@@ -159,10 +264,33 @@ export default function App() {
     }
   }, []);
 
+  const refreshCustomizations = useCallback(async () => {
+    setLoadingCust(true);
+    try {
+      const res = await api.customizations();
+      setCustomizations(res);
+    } catch {
+      // ignore read-only errors
+    } finally {
+      setLoadingCust(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!authenticated) return;
     void refreshProjects();
-  }, [authenticated, refreshProjects]);
+    void refreshCustomizations();
+    api
+      .getSettings()
+      .then((s) => {
+        setSettings(s);
+        setDraftConfig((prev) => ({ ...prev, mode: s.defaultMode || 'turbo' }));
+        if (s.theme === 'dark' || s.theme === 'light') {
+          setTheme(s.theme);
+        }
+      })
+      .catch(() => undefined);
+  }, [authenticated, refreshProjects, refreshCustomizations, setTheme]);
 
   // 2. Persistent auto-reconnecting WebSocket with monotonic `after_seq` replay
   useEffect(() => {
@@ -240,9 +368,11 @@ export default function App() {
                 streamThoughtBufRef.current = '';
                 setStreamThought('');
               }
+              window.requestAnimationFrame(() => followIfPinned(true));
               break;
             case 'tool_call_updated':
               setLiveTools((prev) => ({ ...prev, [payload.tool.id]: payload.tool }));
+              window.requestAnimationFrame(() => followIfPinned(true));
               break;
             case 'usage_updated':
               setDetail((cur) =>
@@ -290,6 +420,8 @@ export default function App() {
               break;
             case 'approval_requested':
               setApprovals((prev) => [...prev, payload.approval]);
+              if (soundEnabledRef.current) playSoftChime();
+              window.requestAnimationFrame(() => followIfPinned(true));
               break;
             case 'approval_resolved':
               setApprovals((prev) => prev.filter((a) => a.requestId !== payload.request_id));
@@ -298,6 +430,7 @@ export default function App() {
               setSending(false);
               setLiveTools({});
               resetStreamBuffers();
+              if (soundEnabledRef.current) playSoftChime();
               break;
             case 'error':
               setSending(false);
@@ -323,16 +456,20 @@ export default function App() {
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
       wsRef.current?.close();
     };
-  }, [authenticated, showToast, scheduleStreamFlush, resetStreamBuffers]);
+  }, [authenticated, showToast, scheduleStreamFlush, resetStreamBuffers, followIfPinned]);
 
   // 3. Open session + background ACP attach
   const openSession = useCallback(
-    async (sessionId: string) => {
+    async (sessionId: string, recordHistory = true) => {
+      setActiveView('session');
+      setMobileShowContent(true);
       setActiveSessionId(sessionId);
       setLoadingSession(true);
       resetStreamBuffers();
       setLiveTools({});
-      setShowScrollBottom(false);
+      if (recordHistory) {
+        pushNav({ view: 'session', sessionId });
+      }
       try {
         const d = await api.getSession(sessionId);
         setDetail(d);
@@ -361,41 +498,121 @@ export default function App() {
         setLoadingSession(false);
       }
     },
-    [showToast, resetStreamBuffers]
+    [showToast, resetStreamBuffers, pushNav]
   );
 
-  // Scroll to bottom when opening a new session or receiving live stream
-  useEffect(() => {
-    if (!loadingSession && activeSessionId) {
-      bottomRef.current?.scrollIntoView({ behavior: 'auto' });
-    }
-  }, [activeSessionId, loadingSession]);
+  // Guaranteed post-commit snap-to-bottom whenever a session finishes loading
+  // (including a second-frame settle for `content-visibility: auto` height estimation).
+  useLayoutEffect(() => {
+    if (activeView !== 'session' || loadingSession || !detail) return;
+    jumpToBottomInstant();
+    const id1 = window.requestAnimationFrame(() => {
+      jumpToBottomInstant();
+      window.requestAnimationFrame(() => jumpToBottomInstant());
+    });
+    return () => window.cancelAnimationFrame(id1);
+  }, [activeView, loadingSession, detail?.summary.id, jumpToBottomInstant]);
 
-  useEffect(() => {
-    if (!showScrollBottom) {
-      bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }
-  }, [detail?.items.length, streamText, streamThought, approvals.length, showScrollBottom]);
+  const openNewConversation = useCallback(
+    (projectKey?: string, recordHistory = true) => {
+      if (projectKey) setSelectedNewProjectKey(projectKey);
+      setActiveView('new');
+      setMobileShowContent(true);
+      setActiveSessionId(null);
+      setInspectorOpen(false);
+      if (recordHistory) {
+        pushNav({ view: 'new', sessionId: null, projectKey: projectKey ?? null });
+      }
+    },
+    [pushNav]
+  );
 
-  const handleScroll = useCallback(() => {
-    const el = scrollContainerRef.current;
-    if (!el) return;
-    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    setShowScrollBottom(distanceFromBottom > 180);
-  }, []);
+  const openCustomizations = useCallback(
+    (recordHistory = true) => {
+      setActiveView('customizations');
+      setMobileShowContent(true);
+      setInspectorOpen(false);
+      void refreshCustomizations();
+      if (recordHistory) {
+        pushNav({ view: 'customizations', sessionId: activeIdRef.current });
+      }
+    },
+    [pushNav, refreshCustomizations]
+  );
+
+  const navigateHistory = useCallback(
+    (delta: -1 | 1) => {
+      const targetIdx = navIdx + delta;
+      if (targetIdx < 0 || targetIdx >= navHistory.length) return;
+      const entry = navHistory[targetIdx];
+      setNavIdx(targetIdx);
+      if (entry.view === 'session' && entry.sessionId) {
+        void openSession(entry.sessionId, false);
+      } else if (entry.view === 'customizations') {
+        openCustomizations(false);
+      } else {
+        openNewConversation(entry.projectKey ?? undefined, false);
+      }
+    },
+    [navIdx, navHistory, openSession, openCustomizations, openNewConversation]
+  );
+
+  // Global keyboard shortcuts (Ctrl+K, Ctrl+N, Ctrl+B, Ctrl+., Ctrl+,)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const key = e.key.toLowerCase();
+      if (key === 'k') {
+        e.preventDefault();
+        setCommandOpen((v) => !v);
+      } else if (key === 'n') {
+        e.preventDefault();
+        openNewConversation();
+      } else if (key === 'b') {
+        e.preventDefault();
+        setDesktopSidebarOpen((v) => !v);
+      } else if (key === ',') {
+        e.preventDefault();
+        setSettingsOpen((v) => !v);
+      } else if (key === '.' && activeView === 'session' && detail) {
+        e.preventDefault();
+        setInspectorOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [openNewConversation, activeView, detail]);
 
   const turns = useMemo(
     () => (detail ? groupTimelineIntoTurns(detail.items) : []),
     [detail]
   );
 
-  const defaultNewCwd = useMemo(() => {
-    if (detail?.summary.projectPath) return detail.summary.projectPath;
-    for (const g of projects) {
-      if (g.path) return g.path;
+  const fileChanges = useMemo(() => extractSessionFileChanges(turns), [turns]);
+
+  const mergedSlashCommands = useMemo<SlashCommandInfo[]>(() => {
+    const seen = new Set<string>();
+    const merged: SlashCommandInfo[] = [];
+    for (const cmd of detail?.slashCommands ?? []) {
+      if (!seen.has(cmd.name)) {
+        seen.add(cmd.name);
+        merged.push(cmd);
+      }
     }
-    return null;
-  }, [detail, projects]);
+    for (const cmd of BUILTIN_SLASH_COMMANDS) {
+      if (!seen.has(cmd.name)) {
+        seen.add(cmd.name);
+        merged.push(cmd);
+      }
+    }
+    for (const sk of customizations?.skills ?? []) {
+      if (!seen.has(sk.name)) {
+        seen.add(sk.name);
+        merged.push({ name: sk.name, description: sk.description || `Skill (${sk.source})` });
+      }
+    }
+    return merged;
+  }, [detail?.slashCommands, customizations?.skills]);
 
   const handlePairSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -409,12 +626,33 @@ export default function App() {
     }
   };
 
-  const handleCreateSession = async (cwd: string) => {
+  const handleSubmitNewConversation = async () => {
+    if ((!prompt.trim() && images.length === 0) || sending) return;
+    const selectable = projects.filter((p) => Boolean(p.path));
+    const chosen =
+      selectable.find((p) => p.key === selectedNewProjectKey) ??
+      selectable.find((p) => p.name === 'CLI Project') ??
+      selectable[0];
+    const cwd = chosen?.path || health?.cliProjectPath || 'default-cli-project';
+    const text = prompt.trim();
+    const attached = images.map(({ mimeType, dataBase64 }) => ({ mimeType, dataBase64 }));
+
+    setPrompt('');
+    setImages([]);
+    setSending(true);
     try {
-      const { session } = await api.createSession(cwd);
+      const { session } = await api.createSession({
+        cwd,
+        initialPrompt: text,
+        model: draftConfig.model,
+        thoughtLevel: draftConfig.thoughtLevel,
+        mode: draftConfig.mode,
+        images: attached,
+      });
       await refreshProjects();
       await openSession(session.id);
     } catch (err) {
+      setSending(false);
       showToast(err instanceof Error ? err.message : 'Không thể tạo phiên mới');
     }
   };
@@ -428,12 +666,33 @@ export default function App() {
     }
   };
 
+  const handleUnpinProject = async (key: string) => {
+    try {
+      await api.unpinProject(key);
+      await refreshProjects();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Không thể bỏ ghim dự án');
+    }
+  };
+
   const handleSync = async () => {
     try {
       const res = await api.sync();
       setProjects(res.projects);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Đồng bộ thất bại');
+    }
+  };
+
+  const handleSaveSettings = async (next: HubSettings) => {
+    setSettings(next);
+    setDraftConfig((prev) => ({ ...prev, mode: next.defaultMode || prev.mode }));
+    try {
+      const saved = await api.updateSettings(next);
+      setSettings(saved);
+      void refreshProjects();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Lưu cài đặt thất bại');
     }
   };
 
@@ -459,7 +718,7 @@ export default function App() {
     setPrompt('');
     setImages([]);
     setSending(true);
-    setShowScrollBottom(false);
+    jumpToBottomInstant();
     try {
       await api.sendPrompt(activeSessionId, text, attached);
     } catch (err) {
@@ -498,6 +757,18 @@ export default function App() {
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Phản hồi thất bại');
     }
+  };
+
+  const handleExportMarkdown = () => {
+    if (!detail) return;
+    const md = exportConversationMarkdown(detail.summary.title, detail.summary.projectName, turns);
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${detail.summary.title.replace(/[^a-zA-Z0-9_-]+/g, '-').slice(0, 48) || 'conversation'}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleJumpToTurn = (turnIndex: number) => {
@@ -565,17 +836,22 @@ export default function App() {
     <Sidebar
       projects={projects}
       health={health}
+      activeView={activeView}
       activeSessionId={activeSessionId}
       wsConnected={wsConnected}
-      theme={theme}
-      defaultNewCwd={defaultNewCwd}
-      onToggleTheme={toggleTheme}
+      canGoBack={navIdx > 0}
+      canGoForward={navIdx < navHistory.length - 1}
+      onGoBack={() => navigateHistory(-1)}
+      onGoForward={() => navigateHistory(1)}
       onToggleDesktopSidebar={() => setDesktopSidebarOpen((v) => !v)}
-      onSelectSession={openSession}
-      onCreateSession={handleCreateSession}
+      onOpenNewConversation={(pk) => openNewConversation(pk)}
+      onOpenCustomizations={() => openCustomizations()}
+      onSelectSession={(id) => void openSession(id)}
       onPinProject={handlePinProject}
+      onUnpinProject={handleUnpinProject}
       onSync={handleSync}
       onOpenCommandPalette={() => setCommandOpen(true)}
+      onOpenSettings={() => setSettingsOpen(true)}
       onOpenPairModal={() => setPairModalOpen(true)}
     />
   );
@@ -589,47 +865,110 @@ export default function App() {
         </aside>
       )}
 
-      {/* Mobile-first inbox: when no session selected on mobile, show full-screen Projects list */}
-      {!activeSessionId && (
+      {/* Mobile-first inbox: when no content screen is active on mobile, show full-screen Projects list */}
+      {!mobileShowContent && (
         <div className="h-full w-full md:hidden">{sidebarNode}</div>
       )}
 
-      {/* Main conversation canvas (hidden on mobile until a session is tapped) */}
+      {/* Main canvas with mobile right-edge swipe-back gesture */}
       <main
+        onTouchStart={(e) => {
+          const t = e.touches[0];
+          if (t && t.clientX <= 28) {
+            touchStartRef.current = { x: t.clientX, y: t.clientY };
+          }
+        }}
+        onTouchEnd={(e) => {
+          const start = touchStartRef.current;
+          touchStartRef.current = null;
+          if (!start) return;
+          const t = e.changedTouches[0];
+          if (t && t.clientX - start.x > 68 && Math.abs(t.clientY - start.y) < 48) {
+            setMobileShowContent(false);
+          }
+        }}
         className={`${
-          activeSessionId ? 'flex' : 'hidden md:flex'
+          mobileShowContent ? 'flex' : 'hidden md:flex'
         } relative min-w-0 flex-1 flex-col h-full`}
       >
         <TopBar
+          activeView={activeView}
           summary={detail?.summary ?? null}
+          changedFilesCount={fileChanges.length}
           sidebarVisible={desktopSidebarOpen}
           inspectorOpen={inspectorOpen}
+          inspectorTab={inspectorTab}
+          theme={theme}
+          onToggleTheme={() => {
+            const next = theme === 'dark' ? 'light' : 'dark';
+            setTheme(next);
+            void handleSaveSettings({ ...settings, theme: next });
+          }}
           onToggleDesktopSidebar={() => setDesktopSidebarOpen((v) => !v)}
-          onBackToMobileInbox={() => setActiveSessionId(null)}
-          onToggleInspector={() => setInspectorOpen((v) => !v)}
+          onBackToMobileInbox={() => setMobileShowContent(false)}
+          onOpenChangesPanel={() => {
+            if (inspectorOpen && inspectorTab === 'changes') {
+              setInspectorOpen(false);
+            } else {
+              setInspectorTab('changes');
+              setInspectorOpen(true);
+            }
+          }}
+          onToggleInspector={() => {
+            if (inspectorOpen && inspectorTab === 'info') {
+              setInspectorOpen(false);
+            } else {
+              setInspectorTab('info');
+              setInspectorOpen(true);
+            }
+          }}
+          onExportMarkdown={handleExportMarkdown}
+          onSync={() => void handleSync()}
           onOpenPairModal={() => setPairModalOpen(true)}
+          onOpenSettings={() => setSettingsOpen(true)}
         />
 
-        {/* Scrollable open-canvas timeline */}
+        {/* Scrollable open canvas */}
         <div
           ref={scrollContainerRef}
-          onScroll={handleScroll}
-          className="relative flex-1 overflow-y-auto px-4 sm:px-6 pt-6 pb-4"
+          onWheel={handleTimelineWheel}
+          onScroll={handleTimelineScroll}
+          className="gh-scroll-canvas relative flex-1 overflow-y-auto px-4 sm:px-6 pt-6 pb-4"
         >
-          {!activeSessionId ? (
-            <div className="flex h-full flex-col items-center justify-center text-center max-w-sm mx-auto space-y-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--cta-fill)] text-[18px] font-bold text-[var(--cta-ink)]">
-                G
-              </div>
-              <div className="space-y-1">
-                <h2 className="text-[15px] font-semibold tracking-tight text-[var(--ink-primary)]">
-                  Chọn một phiên làm việc
-                </h2>
-                <p className="text-[13px] text-[var(--ink-muted)]">
-                  Nhấn <kbd className="rounded border border-[var(--border-subtle)] px-1.5 py-0.5 font-mono text-[11px]">Ctrl K</kbd> để chuyển nhanh giữa các dự án Antigravity.
-                </p>
-              </div>
-            </div>
+          {activeView === 'new' ? (
+            <NewConversationView
+              projects={projects}
+              health={health}
+              selectedProjectKey={selectedNewProjectKey}
+              onSelectProjectKey={setSelectedNewProjectKey}
+              prompt={prompt}
+              onPromptChange={setPrompt}
+              images={images}
+              onAddImages={handleAddImages}
+              onRemoveImage={(idx) => setImages((prev) => prev.filter((_, i) => i !== idx))}
+              slashCommands={mergedSlashCommands}
+              defaultMode={settings.defaultMode}
+              enterToSend={settings.enterToSend}
+              draftConfig={draftConfig}
+              onDraftConfigChange={(patch) => setDraftConfig((prev) => ({ ...prev, ...patch }))}
+              creating={sending}
+              onSubmitNew={() => void handleSubmitNewConversation()}
+            />
+          ) : activeView === 'customizations' ? (
+            <Suspense
+              fallback={
+                <div className="flex h-full items-center justify-center text-[13px] text-[var(--ink-muted)]">
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Đang tải Customizations...
+                </div>
+              }
+            >
+              <CustomizationsView
+                data={customizations}
+                loading={loadingCust}
+                onRefresh={() => void refreshCustomizations()}
+              />
+            </Suspense>
           ) : loadingSession ? (
             <div className="flex h-full items-center justify-center text-[13px] text-[var(--ink-muted)]">
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -643,33 +982,35 @@ export default function App() {
                 streamThought={streamThought}
                 streamText={streamText}
                 isRunning={isRunning}
+                autoExpandActive={settings.autoExpandActive}
+                showThoughtsByDefault={settings.showThoughtsByDefault}
                 approvals={approvals}
                 onRespondApproval={handleApproval}
               />
-              <div ref={bottomRef} />
+              <div className="gh-scroll-anchor-none h-px" />
             </>
           )}
         </div>
 
         {/* Floating jump-to-latest pill when scrolled up */}
-        {activeSessionId && showScrollBottom && (
+        {activeView === 'session' && activeSessionId && showJumpPill && (
           <div className="pointer-events-none absolute inset-x-0 bottom-36 z-20 flex justify-center">
             <button
               type="button"
-              onClick={() => {
-                setShowScrollBottom(false);
-                bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-              }}
-              className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[12px] font-medium text-[var(--ink-primary)] shadow-[var(--shadow-popover)] transition hover:bg-[var(--bg-hover)]"
+              onClick={jumpToBottomSmooth}
+              className="gh-popover-in pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[12px] font-medium text-[var(--ink-primary)] shadow-[var(--shadow-popover)] transition hover:bg-[var(--bg-hover)]"
             >
+              {hasUnseenUpdates && (
+                <span className="h-1.5 w-1.5 rounded-full bg-[#3b82f6]" />
+              )}
               <ArrowDown className="h-3.5 w-3.5" />
-              <span>Mới nhất</span>
+              <span>{hasUnseenUpdates ? 'Cập nhật mới' : 'Mới nhất'}</span>
             </button>
           </div>
         )}
 
-        {/* Composer */}
-        {activeSessionId && (
+        {/* Active Conversation Composer */}
+        {activeView === 'session' && activeSessionId && (
           <Composer
             prompt={prompt}
             onPromptChange={setPrompt}
@@ -677,35 +1018,44 @@ export default function App() {
             onAddImages={handleAddImages}
             onRemoveImage={(idx) => setImages((prev) => prev.filter((_, i) => i !== idx))}
             configOptions={detail?.configOptions ?? []}
-            slashCommands={detail?.slashCommands ?? []}
+            slashCommands={mergedSlashCommands}
             contextPct={contextPct}
+            activeCwd={detail?.summary.projectPath}
+            defaultMode={settings.defaultMode}
+            enterToSend={settings.enterToSend}
             isRunning={isRunning}
-            onSend={handleSend}
-            onCancel={handleCancel}
-            onConfigChange={handleConfigChange}
+            onSend={() => void handleSend()}
+            onCancel={() => void handleCancel()}
+            onConfigChange={(opt, val) => void handleConfigChange(opt, val)}
           />
         )}
       </main>
 
-      {/* Desktop toggleable Right Inspector Drawer + Mobile Bottom Sheet */}
-      {inspectorOpen && detail && (
+      {/* Desktop toggleable Right Changes/Inspector Drawer + Mobile Bottom Sheet */}
+      {activeView === 'session' && inspectorOpen && detail && (
         <>
           <div className="hidden lg:block h-full">
             <InspectorDrawer
               detail={detail}
               turns={turns}
+              fileChanges={fileChanges}
+              activeTab={inspectorTab}
+              onChangeTab={setInspectorTab}
               onJumpToTurn={handleJumpToTurn}
               onClose={() => setInspectorOpen(false)}
             />
           </div>
           <div className="fixed inset-0 z-40 flex items-end bg-[var(--bg-backdrop)] lg:hidden">
             <div onClick={() => setInspectorOpen(false)} className="fixed inset-0" />
-            <div className="relative z-10 max-h-[72dvh] w-full overflow-hidden rounded-t-2xl bg-[var(--bg-sidebar)] shadow-[var(--shadow-modal)]">
+            <div className="gh-popover-in relative z-10 max-h-[76dvh] w-full overflow-hidden rounded-t-2xl bg-[var(--bg-sidebar)] shadow-[var(--shadow-modal)]">
               <div className="mx-auto mt-2 h-1 w-9 rounded-full bg-[var(--border-strong)]" />
-              <div className="h-[68dvh] [&>aside]:w-full [&>aside]:border-l-0">
+              <div className="h-[72dvh] [&>aside]:w-full [&>aside]:border-l-0">
                 <InspectorDrawer
                   detail={detail}
                   turns={turns}
+                  fileChanges={fileChanges}
+                  activeTab={inspectorTab}
+                  onChangeTab={setInspectorTab}
                   onJumpToTurn={(idx) => {
                     setInspectorOpen(false);
                     handleJumpToTurn(idx);
@@ -723,16 +1073,36 @@ export default function App() {
         projects={projects}
         theme={theme}
         onClose={() => setCommandOpen(false)}
-        onSelectSession={openSession}
+        onSelectSession={(id) => void openSession(id)}
+        onOpenNewConversation={(pk) => openNewConversation(pk)}
+        onOpenCustomizations={() => openCustomizations()}
+        onOpenSettings={() => setSettingsOpen(true)}
         onToggleTheme={toggleTheme}
         onOpenPairModal={() => setPairModalOpen(true)}
-        onSync={handleSync}
+        onSync={() => void handleSync()}
       />
 
-      <MobilePairModal open={pairModalOpen} onClose={() => setPairModalOpen(false)} />
+      <Suspense fallback={null}>
+        {settingsOpen && (
+          <SettingsModal
+            open={settingsOpen}
+            settings={settings}
+            health={health}
+            theme={theme}
+            wsConnected={wsConnected}
+            onClose={() => setSettingsOpen(false)}
+            onSaveSettings={handleSaveSettings}
+            onChangeTheme={setTheme}
+          />
+        )}
+
+        {pairModalOpen && (
+          <MobilePairModal open={pairModalOpen} onClose={() => setPairModalOpen(false)} />
+        )}
+      </Suspense>
 
       {toast && (
-        <div className="fixed bottom-4 right-4 z-50 rounded-xl border border-[var(--status-error)]/35 bg-[var(--status-error-bg)] px-3.5 py-2.5 text-[12.5px] text-[var(--status-error)] shadow-[var(--shadow-popover)]">
+        <div className="gh-popover-in fixed bottom-4 right-4 z-50 rounded-xl border border-[var(--status-error)]/35 bg-[var(--status-error-bg)] px-3.5 py-2.5 text-[12.5px] text-[var(--status-error)] shadow-[var(--shadow-popover)]">
           {toast}
         </div>
       )}

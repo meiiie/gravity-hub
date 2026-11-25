@@ -12,6 +12,8 @@ import {
   FileText,
   Globe,
   Terminal,
+  ThumbsDown,
+  ThumbsUp,
   Wrench,
   XCircle,
 } from 'lucide-react';
@@ -30,74 +32,9 @@ import {
   parseUserMessageParts,
 } from '../domain/turn-grouping';
 import type { ApprovalRequest, ToolCallInfo } from '../types';
+import { FileTypeBadge } from './FileTypeBadge';
 import { MarkdownView } from './MarkdownView';
 import { MatrixSpinner } from './StatusGlyph';
-
-/** Color-coded Antigravity-style file-type micro-badge (TS, JS, </>, Sass, RS, PY, Angular, JSON). */
-function FileTypeBadge({ fileName }: { fileName?: string }) {
-  if (!fileName) return <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />;
-  const lower = fileName.toLowerCase();
-
-  let text = '•';
-  let color = 'text-[var(--ink-muted)]';
-
-  if (lower.endsWith('.component.ts') || lower.endsWith('.service.ts')) {
-    text = 'A';
-    color = 'text-[#5b9cf6]';
-  } else if (lower.endsWith('.tsx')) {
-    text = 'TSX';
-    color = 'text-[#38bdf8]';
-  } else if (lower.endsWith('.ts')) {
-    text = 'TS';
-    color = 'text-[#3b82f6]';
-  } else if (lower.endsWith('.mjs') || lower.endsWith('.cjs') || lower.endsWith('.js') || lower.endsWith('.jsx')) {
-    text = 'JS';
-    color = 'text-[#eab308]';
-  } else if (lower.endsWith('.html') || lower.endsWith('.htm')) {
-    text = '</>';
-    color = 'text-[#f97316]';
-  } else if (lower.endsWith('.scss') || lower.endsWith('.sass')) {
-    text = 'S';
-    color = 'text-[#ec4899]';
-  } else if (lower.endsWith('.css')) {
-    text = '#';
-    color = 'text-[#38bdf8]';
-  } else if (lower.endsWith('.rs')) {
-    text = 'RS';
-    color = 'text-[#fb923c]';
-  } else if (lower.endsWith('.go')) {
-    text = 'GO';
-    color = 'text-[#22d3ee]';
-  } else if (lower.endsWith('.py')) {
-    text = 'PY';
-    color = 'text-[#60a5fa]';
-  } else if (lower.endsWith('.json') || lower.endsWith('.toml') || lower.endsWith('.yaml') || lower.endsWith('.yml')) {
-    text = '{}';
-    color = 'text-[#f59e0b]';
-  } else if (lower.endsWith('.md')) {
-    text = 'MD';
-    color = 'text-[#94a3b8]';
-  } else if (lower.endsWith('.sh') || lower.endsWith('.ps1')) {
-    text = '$_';
-    color = 'text-[#4ade80]';
-  } else if (lower.endsWith('.sql')) {
-    text = 'SQL';
-    color = 'text-[#a78bfa]';
-  } else if (lower.endsWith('.png') || lower.endsWith('.jpg') || lower.endsWith('.svg')) {
-    text = 'IMG';
-    color = 'text-[#c084fc]';
-  } else {
-    return <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />;
-  }
-
-  return (
-    <span
-      className={`inline-flex w-5 shrink-0 items-center justify-center font-mono text-[10px] font-bold tracking-tighter ${color}`}
-    >
-      {text}
-    </span>
-  );
-}
 
 function StepIcon({ step }: { step: ActivityToolStep }) {
   if (step.verb === 'Analyzed' || step.verb === 'Edited' || step.verb === 'Created') {
@@ -214,16 +151,49 @@ function StepsChecklist({ steps }: { steps: PlanStep[] }) {
   );
 }
 
+/**
+ * Zero-hidden-DOM accordion: never mounts or computes collapsed children (no eager
+ * `JSON.stringify`, diff grids, or hidden `<pre>` trees), yet preserves smooth CSS-grid
+ * open/close animation and unmounts cleanly 240 ms after closing.
+ */
+function LazyAccordion({
+  open,
+  children,
+}: {
+  open: boolean;
+  children: () => React.ReactNode;
+}) {
+  const [mounted, setMounted] = useState(open);
+  const [visible, setVisible] = useState(open);
+
+  useEffect(() => {
+    if (open) {
+      setMounted(true);
+      const id = window.requestAnimationFrame(() => setVisible(true));
+      return () => window.cancelAnimationFrame(id);
+    }
+    setVisible(false);
+    const timer = window.setTimeout(() => setMounted(false), 240);
+    return () => window.clearTimeout(timer);
+  }, [open]);
+
+  if (!mounted) return null;
+  return (
+    <div className="gh-accordion" data-open={visible}>
+      <div className="gh-accordion-inner">{children()}</div>
+    </div>
+  );
+}
+
 function ToolStepRow({ step }: { step: ActivityToolStep }) {
   const [open, setOpen] = useState(false);
-  const inputStr =
-    !step.editDiff && !step.commandInfo && step.unwrappedInput
-      ? JSON.stringify(step.unwrappedInput, null, 2)
-      : null;
-  const outputStr =
-    step.outputText ??
-    (step.tool.output !== undefined ? JSON.stringify(step.tool.output, null, 2) : null);
-  const hasPayload = Boolean(step.editDiff || step.commandInfo || inputStr || outputStr);
+  const hasPayload = Boolean(
+    step.editDiff ||
+      step.commandInfo ||
+      step.unwrappedInput ||
+      step.outputText ||
+      step.tool.output !== undefined
+  );
   const showDiffStats = step.linesAdded !== undefined && step.linesRemoved !== undefined;
 
   return (
@@ -260,43 +230,52 @@ function ToolStepRow({ step }: { step: ActivityToolStep }) {
       </button>
 
       {hasPayload && (
-        <div className="gh-accordion" data-open={open}>
-          <div className="gh-accordion-inner">
-            <div className="mt-1 mb-2 ml-4 space-y-2">
-              {step.editDiff && <UnifiedDiffView diff={step.editDiff} />}
+        <LazyAccordion open={open}>
+          {() => {
+            const inputStr =
+              !step.editDiff && !step.commandInfo && step.unwrappedInput
+                ? JSON.stringify(step.unwrappedInput, null, 2)
+                : null;
+            const outputStr =
+              step.outputText ??
+              (step.tool.output !== undefined ? JSON.stringify(step.tool.output, null, 2) : null);
+            return (
+              <div className="mt-1 mb-2 ml-4 space-y-2">
+                {step.editDiff && <UnifiedDiffView diff={step.editDiff} />}
 
-              {step.commandInfo && (
-                <div className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-code-block)] font-mono text-[11.5px]">
-                  <div className="border-b border-[var(--border-subtle)] px-2.5 py-1 text-[10.5px] text-[var(--ink-muted)]">
-                    $ {step.commandInfo.summary || 'shell'}
-                  </div>
-                  <pre className="m-0 max-h-40 overflow-auto whitespace-pre-wrap break-all px-2.5 py-2 text-[var(--ink-primary)]">
-                    {step.commandInfo.command}
-                  </pre>
-                </div>
-              )}
-
-              {inputStr && (
-                <pre className="m-0 max-h-44 overflow-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-code-block)] p-2.5 font-mono text-[11px] whitespace-pre-wrap break-all text-[var(--ink-secondary)]">
-                  {inputStr}
-                </pre>
-              )}
-
-              {outputStr && (
-                <div className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-code-block)] font-mono text-[11px]">
-                  {step.exitCode !== undefined && (
-                    <div className="flex justify-end border-b border-[var(--border-subtle)] px-2.5 py-1 text-[10px] tabular-nums text-[var(--ink-muted)]">
-                      exit {step.exitCode}
+                {step.commandInfo && (
+                  <div className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-code-block)] font-mono text-[11.5px]">
+                    <div className="border-b border-[var(--border-subtle)] px-2.5 py-1 text-[10.5px] text-[var(--ink-muted)]">
+                      $ {step.commandInfo.summary || 'shell'}
                     </div>
-                  )}
-                  <pre className="m-0 max-h-56 overflow-auto whitespace-pre-wrap break-all p-2.5 text-[var(--ink-body)]">
-                    {outputStr}
+                    <pre className="m-0 max-h-40 overflow-auto whitespace-pre-wrap break-all px-2.5 py-2 text-[var(--ink-primary)]">
+                      {step.commandInfo.command}
+                    </pre>
+                  </div>
+                )}
+
+                {inputStr && (
+                  <pre className="m-0 max-h-44 overflow-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-code-block)] p-2.5 font-mono text-[11px] whitespace-pre-wrap break-all text-[var(--ink-secondary)]">
+                    {inputStr}
                   </pre>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+                )}
+
+                {outputStr && (
+                  <div className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-code-block)] font-mono text-[11px]">
+                    {step.exitCode !== undefined && (
+                      <div className="flex justify-end border-b border-[var(--border-subtle)] px-2.5 py-1 text-[10px] tabular-nums text-[var(--ink-muted)]">
+                        exit {step.exitCode}
+                      </div>
+                    )}
+                    <pre className="m-0 max-h-56 overflow-auto whitespace-pre-wrap break-all p-2.5 text-[var(--ink-body)]">
+                      {outputStr}
+                    </pre>
+                  </div>
+                )}
+              </div>
+            );
+          }}
+        </LazyAccordion>
       )}
     </div>
   );
@@ -305,13 +284,15 @@ function ToolStepRow({ step }: { step: ActivityToolStep }) {
 function ActivityCluster({
   cluster,
   defaultOpen = false,
+  defaultThoughtsOpen = false,
 }: {
   cluster: ActivityClusterSegment;
   defaultOpen?: boolean;
+  defaultThoughtsOpen?: boolean;
 }) {
   const [openSteps, setOpenSteps] = useState(defaultOpen);
   const [openChecklist, setOpenChecklist] = useState(false);
-  const [openThoughts, setOpenThoughts] = useState(false);
+  const [openThoughts, setOpenThoughts] = useState(defaultThoughtsOpen);
 
   // Auto-open live active cluster while streaming, keep user override intact afterward
   useEffect(() => {
@@ -365,16 +346,14 @@ function ActivityCluster({
       </div>
 
       {totalPlan > 0 && (
-        <div className="gh-accordion" data-open={openChecklist}>
-          <div className="gh-accordion-inner">
-            <StepsChecklist steps={cluster.planSteps} />
-          </div>
-        </div>
+        <LazyAccordion open={openChecklist}>
+          {() => <StepsChecklist steps={cluster.planSteps} />}
+        </LazyAccordion>
       )}
 
       {hasDetails && (
-        <div className="gh-accordion" data-open={openSteps}>
-          <div className="gh-accordion-inner">
+        <LazyAccordion open={openSteps}>
+          {() => (
             <div className="mt-1 mb-2 space-y-0.5 pl-1">
               {cluster.actionSteps.map((step) => (
                 <ToolStepRow key={step.id} step={step} />
@@ -388,17 +367,15 @@ function ActivityCluster({
                     className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11.5px] text-[var(--ink-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-secondary)]"
                   >
                     <Brain className="h-3 w-3" />
-                    <span>
-                      Thought process ({cluster.thoughtSteps.length})
-                    </span>
+                    <span>Thought process ({cluster.thoughtSteps.length})</span>
                     <ChevronRight
                       className={`h-3 w-3 transition-transform duration-150 ${
                         openThoughts ? 'rotate-90' : ''
                       }`}
                     />
                   </button>
-                  <div className="gh-accordion" data-open={openThoughts}>
-                    <div className="gh-accordion-inner">
+                  <LazyAccordion open={openThoughts}>
+                    {() => (
                       <div className="mt-1 ml-2 space-y-2 border-l border-[var(--border-subtle)] pl-3">
                         {cluster.thoughtSteps.map((th) => (
                           <div
@@ -409,13 +386,13 @@ function ActivityCluster({
                           </div>
                         ))}
                       </div>
-                    </div>
-                  </div>
+                    )}
+                  </LazyAccordion>
                 </div>
               )}
             </div>
-          </div>
-        </div>
+          )}
+        </LazyAccordion>
       )}
     </div>
   );
@@ -449,13 +426,13 @@ function SubagentInlineRow({ seg }: { seg: SubagentSegment }) {
       </button>
 
       {seg.prompt && (
-        <div className="gh-accordion" data-open={open}>
-          <div className="gh-accordion-inner">
+        <LazyAccordion open={open}>
+          {() => (
             <div className="mt-1 mb-2 ml-1 max-h-44 overflow-y-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-code-block)] px-3 py-2 text-[12px] leading-relaxed whitespace-pre-wrap text-[var(--ink-secondary)]">
               {seg.prompt}
             </div>
-          </div>
-        </div>
+          )}
+        </LazyAccordion>
       )}
     </div>
   );
@@ -463,6 +440,7 @@ function SubagentInlineRow({ seg }: { seg: SubagentSegment }) {
 
 function TurnFooter({ turn }: { turn: ConversationTurn }) {
   const [copied, setCopied] = useState(false);
+  const [rating, setRating] = useState<'up' | 'down' | null>(null);
   const [showMeta, setShowMeta] = useState(false);
 
   const combinedText = turn.segments
@@ -475,7 +453,7 @@ function TurnFooter({ turn }: { turn: ConversationTurn }) {
   const rel = formatRelativeTime(turn.lastTimestamp);
 
   return (
-    <div className="flex flex-wrap items-center gap-2.5 pt-0.5 text-[11.5px] text-[var(--ink-muted)]">
+    <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11.5px] text-[var(--ink-muted)]">
       <button
         type="button"
         onClick={() => {
@@ -485,25 +463,53 @@ function TurnFooter({ turn }: { turn: ConversationTurn }) {
           });
         }}
         title="Sao chép phản hồi"
-        className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+        aria-label="Sao chép phản hồi"
+        className="inline-flex items-center gap-1 rounded-md p-1 transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
       >
         {copied ? (
-          <>
-            <Check className="h-3 w-3 text-[var(--status-success)]" />
-            <span>Đã chép</span>
-          </>
+          <Check className="h-3.5 w-3.5 text-[var(--status-success)]" />
         ) : (
-          <Copy className="h-3 w-3" />
+          <Copy className="h-3.5 w-3.5" />
         )}
       </button>
 
-      {rel && <span className="tabular-nums">{rel}</span>}
+      <button
+        type="button"
+        onClick={() => setRating((r) => (r === 'up' ? null : 'up'))}
+        title="Hữu ích"
+        aria-label="Đánh giá hữu ích"
+        aria-pressed={rating === 'up'}
+        className={`inline-flex items-center rounded-md p-1 transition ${
+          rating === 'up'
+            ? 'text-[var(--ink-primary)] bg-[var(--bg-hover)]'
+            : 'hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+        }`}
+      >
+        <ThumbsUp className="h-3.5 w-3.5" />
+      </button>
+
+      <button
+        type="button"
+        onClick={() => setRating((r) => (r === 'down' ? null : 'down'))}
+        title="Chưa tốt"
+        aria-label="Đánh giá chưa tốt"
+        aria-pressed={rating === 'down'}
+        className={`inline-flex items-center rounded-md p-1 transition ${
+          rating === 'down'
+            ? 'text-[var(--status-error)] bg-[var(--status-error-bg)]'
+            : 'hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+        }`}
+      >
+        <ThumbsDown className="h-3.5 w-3.5" />
+      </button>
+
+      {rel && <span className="ml-1 tabular-nums">{rel}</span>}
 
       {(turn.model || turn.usage) && (
         <button
           type="button"
           onClick={() => setShowMeta((v) => !v)}
-          className="rounded px-1 py-0.5 font-mono text-[10.5px] opacity-65 transition hover:bg-[var(--bg-hover)] hover:opacity-100"
+          className="ml-1 rounded px-1.5 py-0.5 font-mono text-[10.5px] opacity-65 transition hover:bg-[var(--bg-hover)] hover:opacity-100"
         >
           {showMeta
             ? `${turn.model ?? ''}${
@@ -570,6 +576,8 @@ export const TurnTimeline = memo(function TurnTimeline({
   streamThought,
   streamText,
   isRunning,
+  autoExpandActive = true,
+  showThoughtsByDefault = false,
   approvals,
   onRespondApproval,
 }: {
@@ -578,6 +586,8 @@ export const TurnTimeline = memo(function TurnTimeline({
   streamThought: string;
   streamText: string;
   isRunning: boolean;
+  autoExpandActive?: boolean;
+  showThoughtsByDefault?: boolean;
   approvals: ApprovalRequest[];
   onRespondApproval: (requestId: string, optionId: string | null, cancelled: boolean) => void;
 }) {
@@ -598,13 +608,17 @@ export const TurnTimeline = memo(function TurnTimeline({
 
             {turn.segments.map((seg, sIdx) => {
               const isTrailingLiveCluster =
-                isLastTurn && isRunning && sIdx === turn.segments.length - 1;
+                autoExpandActive &&
+                isLastTurn &&
+                isRunning &&
+                sIdx === turn.segments.length - 1;
               if (seg.kind === 'activity') {
                 return (
                   <ActivityCluster
                     key={seg.id}
                     cluster={seg}
                     defaultOpen={isTrailingLiveCluster}
+                    defaultThoughtsOpen={showThoughtsByDefault}
                   />
                 );
               }

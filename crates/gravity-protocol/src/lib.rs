@@ -77,6 +77,14 @@ pub struct TokenUsage {
     pub thought_tokens: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffStats {
+    pub added: u32,
+    pub removed: u32,
+    pub is_new_file: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolCallInfo {
@@ -92,6 +100,8 @@ pub struct ToolCallInfo {
     pub input: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diff_stats: Option<DiffStats>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -318,6 +328,14 @@ pub struct CreateSessionRequest {
     pub provider: Option<ProviderKind>,
     #[serde(default)]
     pub initial_prompt: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub thought_level: Option<String>,
+    #[serde(default)]
+    pub mode: Option<String>,
+    #[serde(default)]
+    pub images: Vec<PromptImageAttachment>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -331,4 +349,114 @@ pub struct HubHealthResponse {
     pub active_sessions: usize,
     pub total_sessions: usize,
     pub uptime_secs: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_display_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cli_project_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceFileEntry {
+    pub path: String,
+    pub relative_path: String,
+    pub name: String,
+    pub is_dir: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceGitInfo {
+    pub is_git: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    pub checkout_label: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomizationSkill {
+    pub name: String,
+    pub description: String,
+    pub source: String,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomizationPlugin {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomizationHook {
+    pub group: String,
+    pub event: String,
+    pub command: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub matcher: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomizationMcpServer {
+    pub name: String,
+    pub tool_count: usize,
+    pub tools: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomizationsResponse {
+    pub skills: Vec<CustomizationSkill>,
+    pub plugins: Vec<CustomizationPlugin>,
+    pub hooks: Vec<CustomizationHook>,
+    pub mcp_servers: Vec<CustomizationMcpServer>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub global_rules_preview: Option<String>,
+    pub global_rules_lines: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HubSettings {
+    pub default_mode: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_thought_level: Option<String>,
+    pub theme: String,
+    pub font_scale: String,
+    pub enter_to_send: bool,
+    pub auto_expand_active: bool,
+    pub show_thoughts_by_default: bool,
+    pub sound_notifications: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_alias: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub greeting_name: Option<String>,
+}
+
+impl Default for HubSettings {
+    fn default() -> Self {
+        Self {
+            default_mode: "turbo".to_string(),
+            default_model: None,
+            default_thought_level: None,
+            theme: "dark".to_string(),
+            font_scale: "default".to_string(),
+            enter_to_send: true,
+            auto_expand_active: true,
+            show_thoughts_by_default: false,
+            sound_notifications: false,
+            device_alias: None,
+            greeting_name: None,
+        }
+    }
 }

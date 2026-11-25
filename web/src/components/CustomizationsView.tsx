@@ -1,0 +1,299 @@
+import { useMemo, useState } from 'react';
+import {
+  Blocks,
+  BookOpen,
+  Plug,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Webhook,
+} from 'lucide-react';
+import type { CustomizationsResponse } from '../types';
+
+type CustTab = 'skills' | 'plugins' | 'mcp' | 'hooks' | 'rules';
+
+export function CustomizationsView({
+  data,
+  loading,
+  onRefresh,
+}: {
+  data: CustomizationsResponse | null;
+  loading: boolean;
+  onRefresh: () => void;
+}) {
+  const [tab, setTab] = useState<CustTab>('skills');
+  const [query, setQuery] = useState('');
+
+  const q = query.trim().toLowerCase();
+
+  const filteredSkills = useMemo(
+    () =>
+      (data?.skills ?? []).filter(
+        (s) =>
+          !q ||
+          s.name.toLowerCase().includes(q) ||
+          s.description.toLowerCase().includes(q) ||
+          s.source.toLowerCase().includes(q)
+      ),
+    [data, q]
+  );
+
+  const filteredPlugins = useMemo(
+    () =>
+      (data?.plugins ?? []).filter(
+        (p) => !q || p.name.toLowerCase().includes(q) || (p.id ?? '').toLowerCase().includes(q)
+      ),
+    [data, q]
+  );
+
+  const filteredMcp = useMemo(
+    () =>
+      (data?.mcpServers ?? []).filter(
+        (m) =>
+          !q ||
+          m.name.toLowerCase().includes(q) ||
+          m.tools.some((t) => t.toLowerCase().includes(q))
+      ),
+    [data, q]
+  );
+
+  const filteredHooks = useMemo(
+    () =>
+      (data?.hooks ?? []).filter(
+        (h) =>
+          !q ||
+          h.group.toLowerCase().includes(q) ||
+          h.event.toLowerCase().includes(q) ||
+          h.command.toLowerCase().includes(q)
+      ),
+    [data, q]
+  );
+
+  const tabs: { id: CustTab; label: string; count: number; icon: React.ReactNode }[] = [
+    { id: 'skills', label: 'Skills', count: data?.skills.length ?? 0, icon: <Sparkles className="h-3.5 w-3.5" /> },
+    { id: 'plugins', label: 'Plugins', count: data?.plugins.length ?? 0, icon: <Blocks className="h-3.5 w-3.5" /> },
+    { id: 'mcp', label: 'MCP Servers', count: data?.mcpServers.length ?? 0, icon: <Plug className="h-3.5 w-3.5" /> },
+    { id: 'hooks', label: 'Hooks', count: data?.hooks.length ?? 0, icon: <Webhook className="h-3.5 w-3.5" /> },
+    { id: 'rules', label: 'Global Rules', count: data?.globalRulesLines ?? 0, icon: <BookOpen className="h-3.5 w-3.5" /> },
+  ];
+
+  return (
+    <div className="mx-auto w-full max-w-[52rem] space-y-5 pb-12">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-[19px] font-semibold tracking-tight text-[var(--ink-primary)]">
+            Customizations
+          </h1>
+          <p className="mt-0.5 text-[12.5px] text-[var(--ink-muted)]">
+            Đồng bộ trực tiếp read-only từ <code className="font-mono text-[11.5px] text-[var(--ink-code-inline)]">~/.gemini/config</code> và Antigravity local.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={onRefresh}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-composer)] px-3 py-1.5 text-[12px] font-medium text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+          <span>Tải lại</span>
+        </button>
+      </div>
+
+      {/* Tabs & Search */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--border-subtle)] pb-3">
+        <div className="flex flex-wrap items-center gap-1">
+          {tabs.map((t) => {
+            const active = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12.5px] font-medium transition ${
+                  active
+                    ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                    : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                {t.icon}
+                <span>{t.label}</span>
+                <span className="rounded bg-[var(--bg-canvas)] px-1.5 py-0.2 font-mono text-[10.5px] tabular-nums text-[var(--ink-muted)]">
+                  {t.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {tab !== 'rules' && (
+          <div className="relative min-w-[200px] flex-1 sm:max-w-[240px]">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ink-muted)]" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Lọc nhanh..."
+              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-composer)] py-1.5 pl-8 pr-2.5 text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Tab Content */}
+      {tab === 'skills' && (
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          {filteredSkills.length === 0 ? (
+            <div className="col-span-full py-10 text-center text-[13px] text-[var(--ink-muted)]">
+              Không tìm thấy skill phù hợp.
+            </div>
+          ) : (
+            filteredSkills.map((sk) => (
+              <div
+                key={`${sk.source}-${sk.name}`}
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-composer)] p-3.5 space-y-1.5 transition hover:border-[var(--border-strong)]"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate font-mono text-[12.5px] font-semibold text-[var(--ink-primary)]">
+                    /{sk.name}
+                  </span>
+                  <span className="shrink-0 rounded bg-[var(--bg-hover)] px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-[var(--ink-muted)]">
+                    {sk.source}
+                  </span>
+                </div>
+                {sk.description && (
+                  <p className="line-clamp-3 text-[12px] leading-relaxed text-[var(--ink-secondary)]">
+                    {sk.description}
+                  </p>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {tab === 'plugins' && (
+        <div className="space-y-2.5">
+          {filteredPlugins.length === 0 ? (
+            <div className="py-10 text-center text-[13px] text-[var(--ink-muted)]">
+              Chưa có plugin nào được cài đặt.
+            </div>
+          ) : (
+            filteredPlugins.map((pl) => (
+              <div
+                key={pl.name}
+                className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-composer)] px-4 py-3"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-[13.5px] text-[var(--ink-primary)]">
+                      {pl.name}
+                    </span>
+                    {pl.version && (
+                      <span className="font-mono text-[11px] text-[var(--ink-muted)]">
+                        v{pl.version}
+                      </span>
+                    )}
+                  </div>
+                  {pl.id && (
+                    <div className="truncate font-mono text-[11.5px] text-[var(--ink-muted)]">
+                      {pl.id}
+                    </div>
+                  )}
+                </div>
+                <span
+                  className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                    pl.enabled
+                      ? 'bg-[var(--diff-add-bg)] text-[var(--diff-add-ink)]'
+                      : 'bg-[var(--bg-hover)] text-[var(--ink-muted)]'
+                  }`}
+                >
+                  {pl.enabled ? 'Enabled' : 'Disabled'}
+                </span>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {tab === 'mcp' && (
+        <div className="space-y-2.5">
+          {filteredMcp.length === 0 ? (
+            <div className="py-10 text-center text-[13px] text-[var(--ink-muted)]">
+              Không phát hiện MCP server nào.
+            </div>
+          ) : (
+            filteredMcp.map((srv) => (
+              <div
+                key={srv.name}
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-composer)] p-4 space-y-2.5"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-[13px] font-semibold text-[var(--ink-primary)]">
+                    {srv.name}
+                  </span>
+                  <span className="font-mono text-[11.5px] text-[var(--ink-muted)]">
+                    {srv.toolCount} tools
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {srv.tools.map((t) => (
+                    <span
+                      key={t}
+                      className="rounded-md bg-[var(--bg-inline-code)] px-2 py-0.5 font-mono text-[11px] text-[var(--ink-code-inline)]"
+                    >
+                      {t}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {tab === 'hooks' && (
+        <div className="space-y-2">
+          {filteredHooks.length === 0 ? (
+            <div className="py-10 text-center text-[13px] text-[var(--ink-muted)]">
+              Chưa có hook nào trong hooks.json.
+            </div>
+          ) : (
+            filteredHooks.map((hk, i) => (
+              <div
+                key={`${hk.group}-${hk.event}-${i}`}
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-composer)] px-3.5 py-2.5 space-y-1"
+              >
+                <div className="flex flex-wrap items-center gap-2 text-[12px]">
+                  <span className="font-semibold text-[var(--ink-primary)]">{hk.group}</span>
+                  <span className="rounded bg-[var(--bg-active)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--ink-code-inline)]">
+                    {hk.event}
+                  </span>
+                  {hk.matcher && (
+                    <span className="font-mono text-[11px] text-[var(--ink-muted)]">
+                      matcher: {hk.matcher}
+                    </span>
+                  )}
+                </div>
+                <div className="truncate font-mono text-[11.5px] text-[var(--ink-secondary)]">
+                  {hk.command}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {tab === 'rules' && (
+        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-code-block)] overflow-hidden">
+          <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3.5 py-2 text-[11.5px] text-[var(--ink-muted)]">
+            <span className="font-mono">~/.gemini/config/GEMINI.md</span>
+            <span className="font-mono tabular-nums">{data?.globalRulesLines ?? 0} dòng</span>
+          </div>
+          <pre className="m-0 max-h-[60dvh] overflow-auto whitespace-pre-wrap p-4 font-mono text-[12px] leading-relaxed text-[var(--ink-body)]">
+            {data?.globalRulesPreview || 'Không tìm thấy tệp GEMINI.md toàn cục.'}
+          </pre>
+        </div>
+      )}
+    </div>
+  );
+}

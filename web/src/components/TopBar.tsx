@@ -1,35 +1,80 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Check,
   ChevronLeft,
   Copy,
+  Download,
+  FileDiff,
+  Moon,
+  MoreVertical,
   PanelLeft,
   PanelRight,
   QrCode,
+  RefreshCw,
+  Settings,
+  Sun,
 } from 'lucide-react';
+import type { ThemeMode } from '../hooks/useTheme';
 import type { SessionSummary } from '../types';
+import type { MainViewKind } from './Sidebar';
 import { StatusGlyph } from './StatusGlyph';
 
 export function TopBar({
+  activeView,
   summary,
+  changedFilesCount,
   sidebarVisible,
   inspectorOpen,
+  inspectorTab,
+  theme,
+  onToggleTheme,
   onToggleDesktopSidebar,
   onBackToMobileInbox,
+  onOpenChangesPanel,
   onToggleInspector,
+  onExportMarkdown,
+  onSync,
   onOpenPairModal,
+  onOpenSettings,
 }: {
+  activeView: MainViewKind;
   summary: SessionSummary | null;
+  changedFilesCount: number;
   sidebarVisible: boolean;
   inspectorOpen: boolean;
+  inspectorTab: 'info' | 'changes';
+  theme: ThemeMode;
+  onToggleTheme: () => void;
   onToggleDesktopSidebar: () => void;
   onBackToMobileInbox: () => void;
+  onOpenChangesPanel: () => void;
   onToggleInspector: () => void;
+  onExportMarkdown: () => void;
+  onSync: () => void;
   onOpenPairModal: () => void;
+  onOpenSettings: () => void;
 }) {
+  const [menuOpen, setMenuOpen] = useState(false);
   const [copiedPath, setCopiedPath] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
 
-  const handleCopyPath = () => {
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDoc = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDoc);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDoc);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [menuOpen]);
+
+  const copyPath = () => {
     if (!summary?.projectPath) return;
     void navigator.clipboard?.writeText(summary.projectPath).then(() => {
       setCopiedPath(true);
@@ -38,7 +83,7 @@ export function TopBar({
   };
 
   return (
-    <header className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/90 px-3 sm:px-4 backdrop-blur-md">
+    <header className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/92 px-3 sm:px-4 backdrop-blur-md">
       {/* Mobile back button */}
       <button
         type="button"
@@ -49,12 +94,12 @@ export function TopBar({
         <ChevronLeft className="h-5 w-5" />
       </button>
 
-      {/* Desktop sidebar toggle (shown only when sidebar is collapsed) */}
+      {/* Desktop sidebar toggle when collapsed */}
       {!sidebarVisible && (
         <button
           type="button"
           onClick={onToggleDesktopSidebar}
-          title="Hiện thanh bên"
+          title="Hiện thanh bên (Ctrl+B)"
           aria-label="Hiện thanh bên"
           className="hidden md:inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
         >
@@ -62,9 +107,9 @@ export function TopBar({
         </button>
       )}
 
-      {/* Session Breadcrumb */}
+      {/* Breadcrumb */}
       <div className="flex min-w-0 flex-1 items-center gap-2">
-        {summary ? (
+        {activeView === 'session' && summary ? (
           <>
             <StatusGlyph status={summary.status} />
             <span className="hidden sm:inline shrink-0 text-[12.5px] text-[var(--ink-muted)]">
@@ -75,54 +120,145 @@ export function TopBar({
               {summary.title}
             </h1>
           </>
+        ) : activeView === 'customizations' ? (
+          <span className="text-[13.5px] font-semibold tracking-tight text-[var(--ink-primary)]">
+            Customizations
+          </span>
         ) : (
-          <span className="text-[13px] font-medium text-[var(--ink-secondary)]">GravityHub</span>
+          <span className="text-[13px] font-medium text-[var(--ink-muted)]">New Conversation</span>
         )}
       </div>
 
-      {/* Right actions */}
+      {/* Right Action Row (matches Official Antigravity Remote Control header) */}
       <div className="flex shrink-0 items-center gap-1">
-        {summary?.projectPath && (
-          <button
-            type="button"
-            onClick={handleCopyPath}
-            title={`Sao chép đường dẫn: ${summary.projectPath}`}
-            className="hidden lg:inline-flex max-w-[210px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-sidebar)] px-2 py-1 font-mono text-[11px] text-[var(--ink-muted)] transition hover:text-[var(--ink-primary)]"
-          >
-            <span className="truncate">{summary.projectPath}</span>
-            {copiedPath ? (
-              <Check className="h-3 w-3 shrink-0 text-[var(--status-success)]" />
-            ) : (
-              <Copy className="h-3 w-3 shrink-0" />
-            )}
-          </button>
+        {activeView === 'session' && summary && (
+          <>
+            <button
+              type="button"
+              onClick={onOpenChangesPanel}
+              title="Xem thay đổi tệp trong phiên"
+              aria-label="Xem thay đổi tệp trong phiên"
+              className={`inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11.5px] font-mono tabular-nums transition ${
+                inspectorOpen && inspectorTab === 'changes'
+                  ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                  : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              <FileDiff className="h-3.5 w-3.5" />
+              {changedFilesCount > 0 && <span>{changedFilesCount}</span>}
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleInspector}
+              title={inspectorOpen ? 'Đóng bảng chi tiết' : 'Mở bảng chi tiết phiên (Ctrl+.)'}
+              aria-label="Bật tắt bảng chi tiết phiên"
+              className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition ${
+                inspectorOpen && inspectorTab === 'info'
+                  ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                  : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              <PanelRight className="h-4 w-4" />
+            </button>
+          </>
         )}
 
         <button
           type="button"
-          onClick={onOpenPairModal}
-          title="Kết nối điện thoại (QR)"
-          aria-label="Kết nối điện thoại"
-          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] md:hidden"
+          onClick={onToggleTheme}
+          title={theme === 'dark' ? 'Giao diện sáng (Paper)' : 'Giao diện tối (Obsidian)'}
+          aria-label="Đổi giao diện sáng tối"
+          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
         >
-          <QrCode className="h-4 w-4" />
+          {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
         </button>
 
-        {summary && (
+        {/* Overflow Menu (⋮) */}
+        <div ref={menuRef} className="relative">
           <button
             type="button"
-            onClick={onToggleInspector}
-            title={inspectorOpen ? 'Đóng bảng chi tiết' : 'Mở bảng chi tiết phiên'}
-            aria-label="Bật tắt bảng chi tiết phiên"
-            className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition ${
-              inspectorOpen
-                ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
-                : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
-            }`}
+            onClick={() => setMenuOpen((v) => !v)}
+            aria-label="Tùy chọn phiên"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
           >
-            <PanelRight className="h-4 w-4" />
+            <MoreVertical className="h-4 w-4" />
           </button>
-        )}
+
+          {menuOpen && (
+            <div className="gh-popover-in absolute right-0 top-full mt-1.5 z-40 w-52 rounded-xl bg-[var(--bg-elevated)] p-1.5 shadow-[var(--shadow-popover)] text-[12.5px]">
+              {summary?.projectPath && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    copyPath();
+                    setMenuOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                >
+                  {copiedPath ? (
+                    <Check className="h-3.5 w-3.5 text-[var(--status-success)]" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
+                  )}
+                  <span>Copy workspace path</span>
+                </button>
+              )}
+
+              {summary && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onExportMarkdown();
+                    setMenuOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                >
+                  <Download className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
+                  <span>Export Markdown (.md)</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  onSync();
+                  setMenuOpen(false);
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+              >
+                <RefreshCw className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
+                <span>Sync Antigravity now</span>
+              </button>
+
+              <div className="my-1 border-t border-[var(--border-subtle)]" />
+
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenPairModal();
+                  setMenuOpen(false);
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+              >
+                <QrCode className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
+                <span>Kết nối điện thoại (QR)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenSettings();
+                  setMenuOpen(false);
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+              >
+                <Settings className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
+                <span>Settings</span>
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </header>
   );

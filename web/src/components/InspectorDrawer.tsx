@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Check, Copy, X } from 'lucide-react';
-import type { ConversationTurn } from '../domain/turn-grouping';
+import { Check, ChevronRight, Copy, FileDiff, Info, X } from 'lucide-react';
+import type { ConversationTurn, SessionFileChange } from '../domain/turn-grouping';
 import type { SessionDetail } from '../types';
+import { FileTypeBadge } from './FileTypeBadge';
 
 function originLabel(origin: SessionDetail['summary']['origin']): string {
   if (origin === 'antigravity_app') return 'Antigravity App';
@@ -12,15 +13,22 @@ function originLabel(origin: SessionDetail['summary']['origin']): string {
 export function InspectorDrawer({
   detail,
   turns,
+  fileChanges,
+  activeTab,
+  onChangeTab,
   onJumpToTurn,
   onClose,
 }: {
   detail: SessionDetail;
   turns: ConversationTurn[];
+  fileChanges: SessionFileChange[];
+  activeTab: 'info' | 'changes';
+  onChangeTab: (tab: 'info' | 'changes') => void;
   onJumpToTurn: (turnIndex: number) => void;
   onClose: () => void;
 }) {
   const [copiedId, setCopiedId] = useState(false);
+  const [expandedFile, setExpandedFile] = useState<string | null>(null);
   const { summary } = detail;
 
   const userTurns = turns.filter((t) => Boolean(t.userMessage));
@@ -28,6 +36,9 @@ export function InspectorDrawer({
     summary.contextUsed && summary.contextLimit
       ? Math.min(100, Math.round((summary.contextUsed / summary.contextLimit) * 100))
       : null;
+
+  const totalAdded = fileChanges.reduce((acc, f) => acc + f.added, 0);
+  const totalRemoved = fileChanges.reduce((acc, f) => acc + f.removed, 0);
 
   const copyId = () => {
     void navigator.clipboard?.writeText(summary.id).then(() => {
@@ -37,11 +48,41 @@ export function InspectorDrawer({
   };
 
   return (
-    <aside className="flex h-full w-[272px] shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-sidebar)]">
-      <div className="flex h-12 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-3.5">
-        <span className="text-[12.5px] font-semibold text-[var(--ink-primary)]">
-          Thông tin phiên
-        </span>
+    <aside className="flex h-full w-[300px] shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-sidebar)]">
+      {/* Header with Info / Changes Tabs */}
+      <div className="flex h-12 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-2.5">
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => onChangeTab('changes')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] font-medium transition ${
+              activeTab === 'changes'
+                ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                : 'text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+            }`}
+          >
+            <FileDiff className="h-3.5 w-3.5" />
+            <span>Changes</span>
+            {fileChanges.length > 0 && (
+              <span className="font-mono text-[10.5px] tabular-nums opacity-80">
+                {fileChanges.length}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeTab('info')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] font-medium transition ${
+              activeTab === 'info'
+                ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                : 'text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+            }`}
+          >
+            <Info className="h-3.5 w-3.5" />
+            <span>Info</span>
+          </button>
+        </div>
+
         <button
           type="button"
           onClick={onClose}
@@ -52,102 +93,193 @@ export function InspectorDrawer({
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-3.5 space-y-5">
-        {/* Session metadata grid */}
-        <dl className="space-y-2.5 text-[12px]">
-          <div className="flex items-center justify-between gap-2">
-            <dt className="text-[var(--ink-muted)]">Nguồn</dt>
-            <dd className="font-medium text-[var(--ink-primary)]">{originLabel(summary.origin)}</dd>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <dt className="text-[var(--ink-muted)]">Dự án</dt>
-            <dd className="truncate font-medium text-[var(--ink-primary)]">{summary.projectName}</dd>
-          </div>
-          {summary.model && (
-            <div className="flex items-center justify-between gap-2">
-              <dt className="text-[var(--ink-muted)]">Model</dt>
-              <dd className="truncate font-mono text-[11.5px] text-[var(--ink-primary)]">
-                {summary.model}
-              </dd>
-            </div>
-          )}
-          <div className="flex items-center justify-between gap-2">
-            <dt className="text-[var(--ink-muted)]">Tổng lượt</dt>
-            <dd className="font-mono tabular-nums text-[var(--ink-primary)]">
-              {userTurns.length}
-            </dd>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <dt className="text-[var(--ink-muted)]">Mã phiên</dt>
-            <dd>
-              <button
-                type="button"
-                onClick={copyId}
-                className="inline-flex items-center gap-1 font-mono text-[11px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-              >
-                <span>{summary.id.slice(0, 8)}</span>
-                {copiedId ? (
-                  <Check className="h-3 w-3 text-[var(--status-success)]" />
-                ) : (
-                  <Copy className="h-3 w-3" />
-                )}
-              </button>
-            </dd>
-          </div>
-        </dl>
+      <div className="flex-1 overflow-y-auto p-3.5">
+        {activeTab === 'changes' ? (
+          <div className="space-y-3">
+            {fileChanges.length === 0 ? (
+              <div className="py-10 text-center text-[12px] text-[var(--ink-muted)]">
+                Chưa có tệp nào được tạo hoặc chỉnh sửa trong phiên này.
+              </div>
+            ) : (
+              <>
+                <div className="flex items-center justify-between rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-2.5 py-1.5 text-[11.5px]">
+                  <span className="text-[var(--ink-secondary)]">
+                    {fileChanges.length} tệp thay đổi
+                  </span>
+                  <span className="font-mono tabular-nums">
+                    <span className="text-[var(--diff-add-ink)]">+{totalAdded}</span>{' '}
+                    <span className="text-[var(--diff-del-ink)]">-{totalRemoved}</span>
+                  </span>
+                </div>
 
-        {summary.projectPath && (
-          <div className="space-y-1">
-            <div className="text-[11px] font-medium text-[var(--ink-muted)]">Thư mục làm việc</div>
-            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono text-[11px] break-all text-[var(--ink-secondary)]">
-              {summary.projectPath}
+                <div className="space-y-1">
+                  {fileChanges.map((fc) => {
+                    const open = expandedFile === fc.filePath;
+                    const hasDiff = Boolean(fc.latestDiff);
+                    return (
+                      <div
+                        key={fc.filePath}
+                        className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/50 overflow-hidden"
+                      >
+                        <button
+                          type="button"
+                          disabled={!hasDiff}
+                          onClick={() => hasDiff && setExpandedFile(open ? null : fc.filePath)}
+                          className="flex w-full items-center gap-2 px-2.5 py-2 text-left text-[12px] transition hover:bg-[var(--bg-hover)] disabled:cursor-default"
+                        >
+                          <FileTypeBadge fileName={fc.fileName} />
+                          <span className="min-w-0 flex-1 truncate font-medium text-[var(--ink-primary)]">
+                            {fc.fileName}
+                          </span>
+                          <span className="shrink-0 font-mono text-[11px] tabular-nums">
+                            <span className="text-[var(--diff-add-ink)]">+{fc.added}</span>{' '}
+                            <span className="text-[var(--diff-del-ink)]">-{fc.removed}</span>
+                          </span>
+                          {hasDiff && (
+                            <ChevronRight
+                              className={`h-3 w-3 shrink-0 text-[var(--ink-muted)] transition-transform ${
+                                open ? 'rotate-90' : ''
+                              }`}
+                            />
+                          )}
+                        </button>
+
+                        {open && fc.latestDiff && (
+                          <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-code-block)] max-h-48 overflow-auto py-1 font-mono text-[10.5px]">
+                            {fc.latestDiff.target
+                              .split('\n')
+                              .slice(0, 24)
+                              .map((line, i) => (
+                                <div
+                                  key={`r-${i}`}
+                                  className="px-2 bg-[var(--diff-del-bg)] text-[var(--diff-del-ink)] whitespace-pre-wrap break-all"
+                                >
+                                  - {line}
+                                </div>
+                              ))}
+                            {fc.latestDiff.replacement
+                              .split('\n')
+                              .slice(0, 24)
+                              .map((line, i) => (
+                                <div
+                                  key={`a-${i}`}
+                                  className="px-2 bg-[var(--diff-add-bg)] text-[var(--diff-add-ink)] whitespace-pre-wrap break-all"
+                                >
+                                  + {line}
+                                </div>
+                              ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-5">
+            <dl className="space-y-2.5 text-[12px]">
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-[var(--ink-muted)]">Nguồn</dt>
+                <dd className="font-medium text-[var(--ink-primary)]">
+                  {originLabel(summary.origin)}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-[var(--ink-muted)]">Dự án</dt>
+                <dd className="truncate font-medium text-[var(--ink-primary)]">
+                  {summary.projectName}
+                </dd>
+              </div>
+              {summary.model && (
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-[var(--ink-muted)]">Model</dt>
+                  <dd className="truncate font-mono text-[11.5px] text-[var(--ink-primary)]">
+                    {summary.model}
+                  </dd>
+                </div>
+              )}
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-[var(--ink-muted)]">Tổng lượt</dt>
+                <dd className="font-mono tabular-nums text-[var(--ink-primary)]">
+                  {userTurns.length}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-[var(--ink-muted)]">Mã phiên</dt>
+                <dd>
+                  <button
+                    type="button"
+                    onClick={copyId}
+                    className="inline-flex items-center gap-1 font-mono text-[11px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                  >
+                    <span>{summary.id.slice(0, 8)}</span>
+                    {copiedId ? (
+                      <Check className="h-3 w-3 text-[var(--status-success)]" />
+                    ) : (
+                      <Copy className="h-3 w-3" />
+                    )}
+                  </button>
+                </dd>
+              </div>
+            </dl>
+
+            {summary.projectPath && (
+              <div className="space-y-1">
+                <div className="text-[11px] font-medium text-[var(--ink-muted)]">
+                  Thư mục làm việc
+                </div>
+                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono text-[11px] break-all text-[var(--ink-secondary)]">
+                  {summary.projectPath}
+                </div>
+              </div>
+            )}
+
+            {ctxPct !== null && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11.5px]">
+                  <span className="text-[var(--ink-muted)]">Cửa sổ ngữ cảnh</span>
+                  <span className="font-mono tabular-nums text-[var(--ink-primary)]">{ctxPct}%</span>
+                </div>
+                <div className="h-1.5 overflow-hidden rounded-full bg-[var(--bg-active)]">
+                  <div
+                    className="h-full rounded-full bg-[var(--ink-primary)] transition-all duration-300"
+                    style={{ width: `${ctxPct}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-2 border-t border-[var(--border-subtle)] pt-4">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                <span>Mục lục lượt hỏi</span>
+                <span className="font-mono tabular-nums">{userTurns.length}</span>
+              </div>
+              {userTurns.length === 0 ? (
+                <p className="text-[12px] text-[var(--ink-muted)]">Chưa có tin nhắn nào.</p>
+              ) : (
+                <div className="space-y-0.5">
+                  {userTurns.map((t, idx) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => onJumpToTurn(t.index)}
+                      className="flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                    >
+                      <span className="mt-0.5 font-mono text-[10.5px] tabular-nums text-[var(--ink-muted)]">
+                        {idx + 1}.
+                      </span>
+                      <span className="line-clamp-2 min-w-0 flex-1 leading-snug">
+                        {t.userMessage?.text}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}
-
-        {ctxPct !== null && (
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-[11.5px]">
-              <span className="text-[var(--ink-muted)]">Cửa sổ ngữ cảnh</span>
-              <span className="font-mono tabular-nums text-[var(--ink-primary)]">{ctxPct}%</span>
-            </div>
-            <div className="h-1.5 overflow-hidden rounded-full bg-[var(--bg-active)]">
-              <div
-                className="h-full rounded-full bg-[var(--ink-primary)] transition-all duration-300"
-                style={{ width: `${ctxPct}%` }}
-              />
-            </div>
-          </div>
-        )}
-
-        {/* Turn Outline Jump List */}
-        <div className="space-y-2 border-t border-[var(--border-subtle)] pt-4">
-          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-            <span>Mục lục lượt hỏi</span>
-            <span className="font-mono tabular-nums">{userTurns.length}</span>
-          </div>
-          {userTurns.length === 0 ? (
-            <p className="text-[12px] text-[var(--ink-muted)]">Chưa có tin nhắn nào.</p>
-          ) : (
-            <div className="space-y-0.5">
-              {userTurns.map((t, idx) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => onJumpToTurn(t.index)}
-                  className="flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
-                >
-                  <span className="mt-0.5 font-mono text-[10.5px] tabular-nums text-[var(--ink-muted)]">
-                    {idx + 1}.
-                  </span>
-                  <span className="line-clamp-2 min-w-0 flex-1 leading-snug">
-                    {t.userMessage?.text}
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
       </div>
     </aside>
   );

@@ -32,3 +32,23 @@ This document captures the systems-performance principles applied across Gravity
 | SQLite WAL summary scan | `< 5 ms` P50 | `mmap_size` + `temp_store=MEMORY` + 75 ms watcher coalescing |
 | Warm ACP session switch (`session/resume`) | `< 75 ms` | Single multiplexed persistent `agy acp` process |
 | Idle + active RSS memory footprint | `< 40 MB` | Bounded ring buffers, zero GC, single native Rust binary |
+
+
+---
+
+## v6 Additions (Scroll Frame-Time Elimination, Zero-Hidden-DOM & Pre-Extractor Auth)
+
+### 1. Eliminating 96 ms Scroll Spikes with `LazyAccordion` (Zero Hidden DOM)
+- **Measured Bottleneck**: Profiling real Chromium `requestAnimationFrame` deltas while scrolling through a 2,491-item real conversation (`42207aaa`) revealed `P95 = 96.5 ms`, `max = 121.8 ms`, and `10` long frames (`> 50 ms`) caused by eagerly mounting collapsed `<UnifiedDiffView>`, `<pre>` tool outputs, and eager `JSON.stringify` inside CSS-grid `0fr` accordions.
+- **SOTA Fix**: Replaced eager accordions in `web/src/components/TurnTimeline.tsx` with `LazyAccordion` (never computes or mounts collapsed children; mounts on frame 0, animates smoothly on frame 1, unmounts 240 ms after closing).
+- **Measured Result**: On the exact same 2,491-item conversation, `domNodes = 3,817`, **`P50 = 16.7 ms`**, **`P95 = 20.3 ms` (4.75× faster)**, **`max = 22.9 ms` (5.32× lower peak)**, and **`0` long frames (`> 50 ms`)**.
+
+### 2. Zero-Bloat Exact Diff Enrichment (`transcript_full.jsonl` Byte-Prefix Scan)
+- Compact `transcript.jsonl` truncates large `write_file` payloads (`truncated_fields: ["tool_calls"]`). Instead of shipping multi-megabyte full transcripts to mobile clients, `crates/gravity-vault/src/transcript.rs` scans sibling `transcript_full.jsonl` via `memchr` + zero-deserialization raw byte `"step_index":<N>` prefix filtering, deserializing ONLY truncated step lines to attach compact 12-byte `DiffStats { added, removed, is_new_file }` while maintaining **`164.37 MB/s`** aggregate vault throughput.
+
+### 3. SOTA Smart 120fps Auto-Scroll (`useSmartAutoScroll`) & Code Splitting
+- `web/src/hooks/useSmartAutoScroll.ts` replaces smooth-scroll animation queues during rapid LLM streaming with rAF-synced synchronous `scrollTop = scrollHeight` snapping while pinned, plus immediate wheel/scroll upward intent detection so streaming never fights the user.
+- Vite `manualChunks` + `React.lazy` split `markdown-vendor`, `react-vendor`, `icons-vendor`, `SettingsModal`, `CustomizationsView`, and `MobilePairModal`, reducing the main entry JS chunk from `546.65 kB` down to **`111.52 kB` (`29.31 kB` gzip)**.
+
+### 4. Pre-Extractor Axum Auth Middleware
+- All protected `/api/*` endpoints are wrapped in `axum::middleware::from_fn_with_state(auth_middleware)` so unauthenticated requests fail closed with `401 Unauthorized` before any JSON/query extractor can emit `422 Unprocessable Entity`.

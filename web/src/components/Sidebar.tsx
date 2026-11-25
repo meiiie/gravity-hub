@@ -1,52 +1,69 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
+  ArrowRight,
   ChevronDown,
   ChevronRight,
+  Copy,
   Folder,
   FolderPlus,
   ListFilter,
-  Moon,
+  MoreVertical,
   PanelLeft,
   Plus,
   QrCode,
   RefreshCw,
   Search,
-  Sun,
+  Settings,
+  SlidersHorizontal,
+  Trash2,
 } from 'lucide-react';
 import { formatRelativeTime } from '../domain/turn-grouping';
-import type { ThemeMode } from '../hooks/useTheme';
 import type { HubHealthResponse, ProjectGroup } from '../types';
+import { BrandMark } from './BrandMark';
 import { StatusGlyph } from './StatusGlyph';
+
+export type MainViewKind = 'new' | 'session' | 'customizations';
 
 export function Sidebar({
   projects,
   health,
+  activeView,
   activeSessionId,
   wsConnected,
-  theme,
-  defaultNewCwd,
-  onToggleTheme,
+  canGoBack,
+  canGoForward,
+  onGoBack,
+  onGoForward,
   onToggleDesktopSidebar,
+  onOpenNewConversation,
+  onOpenCustomizations,
   onSelectSession,
-  onCreateSession,
   onPinProject,
+  onUnpinProject,
   onSync,
   onOpenCommandPalette,
+  onOpenSettings,
   onOpenPairModal,
 }: {
   projects: ProjectGroup[];
   health: HubHealthResponse | null;
+  activeView: MainViewKind;
   activeSessionId: string | null;
   wsConnected: boolean;
-  theme: ThemeMode;
-  defaultNewCwd: string | null;
-  onToggleTheme: () => void;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  onGoBack: () => void;
+  onGoForward: () => void;
   onToggleDesktopSidebar: () => void;
+  onOpenNewConversation: (projectKey?: string) => void;
+  onOpenCustomizations: () => void;
   onSelectSession: (sessionId: string) => void;
-  onCreateSession: (cwd: string) => void;
   onPinProject: (path: string) => Promise<void>;
+  onUnpinProject: (key: string) => Promise<void>;
   onSync: () => Promise<void>;
   onOpenCommandPalette: () => void;
+  onOpenSettings: () => void;
   onOpenPairModal: () => void;
 }) {
   const [activeOnly, setActiveOnly] = useState(false);
@@ -55,17 +72,27 @@ export function Sidebar({
   const [pinPath, setPinPath] = useState('');
   const [syncing, setSyncing] = useState(false);
   const [hostMenuOpen, setHostMenuOpen] = useState(false);
+  const [openProjectMenu, setOpenProjectMenu] = useState<string | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!hostMenuOpen) return;
+    if (!hostMenuOpen && !openProjectMenu) return;
     const onDoc = (e: MouseEvent) => {
       if (hostRef.current && !hostRef.current.contains(e.target as Node)) {
         setHostMenuOpen(false);
       }
+      if (openProjectMenu) {
+        const target = e.target as HTMLElement | null;
+        if (!target?.closest('[data-project-menu]')) {
+          setOpenProjectMenu(null);
+        }
+      }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setHostMenuOpen(false);
+      if (e.key === 'Escape') {
+        setHostMenuOpen(false);
+        setOpenProjectMenu(null);
+      }
     };
     document.addEventListener('mousedown', onDoc);
     document.addEventListener('keydown', onKey);
@@ -73,7 +100,7 @@ export function Sidebar({
       document.removeEventListener('mousedown', onDoc);
       document.removeEventListener('keydown', onKey);
     };
-  }, [hostMenuOpen]);
+  }, [hostMenuOpen, openProjectMenu]);
 
   const counts = useMemo(() => {
     let total = 0;
@@ -123,20 +150,45 @@ export function Sidebar({
 
   return (
     <div className="flex h-full flex-col bg-[var(--bg-sidebar)] text-[var(--ink-primary)] select-none">
-      {/* Official Antigravity Remote Control top bar */}
+      {/* Official Antigravity Top Bar: Brand · Toggle · Back/Forward · Search */}
       <div className="flex h-11 shrink-0 items-center justify-between px-3">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className="text-[14px] font-semibold tracking-tight text-[var(--ink-primary)]">
-            GravityHub
-          </span>
+        <div className="flex items-center gap-1 min-w-0">
+          <button
+            type="button"
+            onClick={() => onOpenNewConversation()}
+            title="GravityHub Home"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-primary)] transition hover:bg-[var(--bg-hover)]"
+          >
+            <BrandMark size={18} />
+          </button>
           <button
             type="button"
             onClick={onToggleDesktopSidebar}
-            title="Ẩn thanh bên"
+            title="Ẩn thanh bên (Ctrl+B)"
             aria-label="Ẩn thanh bên"
             className="hidden md:inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
           >
             <PanelLeft className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            disabled={!canGoBack}
+            onClick={onGoBack}
+            title="Quay lại"
+            aria-label="Quay lại"
+            className="hidden md:inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-30 disabled:hover:bg-transparent"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            disabled={!canGoForward}
+            onClick={onGoForward}
+            title="Đi tiếp"
+            aria-label="Đi tiếp"
+            className="hidden md:inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-30 disabled:hover:bg-transparent"
+          >
+            <ArrowRight className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
@@ -149,27 +201,37 @@ export function Sidebar({
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={onToggleTheme}
-          title={theme === 'dark' ? 'Giao diện sáng (Paper)' : 'Giao diện tối (Obsidian)'}
-          aria-label="Đổi giao diện sáng tối"
-          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
-        >
-          {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-        </button>
+        <span className="text-[11px] font-medium tracking-tight text-[var(--ink-muted)]">
+          GravityHub
+        </span>
       </div>
 
-      {/* Primary action: + New Conversation */}
-      <div className="px-2.5 pb-2">
+      {/* Primary Navigation: + New Conversation & Customizations */}
+      <div className="px-2.5 pb-1.5 space-y-1">
         <button
           type="button"
-          disabled={!defaultNewCwd}
-          onClick={() => defaultNewCwd && onCreateSession(defaultNewCwd)}
-          className="flex h-8 w-full items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-hover)]/45 px-2.5 text-[12.5px] font-medium text-[var(--ink-primary)] transition hover:bg-[var(--bg-hover)] disabled:opacity-40"
+          onClick={() => onOpenNewConversation()}
+          className={`flex h-8 w-full items-center gap-2 rounded-lg border px-2.5 text-[12.5px] font-medium transition ${
+            activeView === 'new'
+              ? 'border-[var(--border-strong)] bg-[var(--bg-active)] text-[var(--ink-primary)]'
+              : 'border-[var(--border-subtle)] bg-[var(--bg-hover)]/45 text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
+          }`}
         >
           <Plus className="h-3.5 w-3.5 text-[var(--ink-secondary)]" />
           <span>New Conversation</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenCustomizations}
+          className={`flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-[12.5px] transition ${
+            activeView === 'customizations'
+              ? 'bg-[var(--bg-active)] font-medium text-[var(--ink-primary)]'
+              : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+          }`}
+        >
+          <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
+          <span>Customizations</span>
         </button>
       </div>
 
@@ -205,8 +267,8 @@ export function Sidebar({
         </form>
       )}
 
-      {/* Projects section header (matches official Antigravity: Projects  ≡  📁+) */}
-      <div className="flex items-center justify-between px-3 pt-2 pb-1.5 text-[11.5px] font-medium text-[var(--ink-muted)]">
+      {/* Projects Section Header */}
+      <div className="flex items-center justify-between px-3 pt-2 pb-1 text-[11.5px] font-medium text-[var(--ink-muted)]">
         <span>Projects</span>
         <div className="flex items-center gap-0.5">
           <button
@@ -253,9 +315,13 @@ export function Sidebar({
         ) : (
           visibleProjects.map((group) => {
             const isCollapsed = !!collapsed[group.key];
+            const menuOpen = openProjectMenu === group.key;
             return (
               <div key={group.key} className="space-y-0.5">
-                <div className="group flex items-center gap-1 rounded-md px-1.5 py-1 text-[12.5px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]">
+                <div
+                  data-project-menu
+                  className="group relative flex items-center gap-0.5 rounded-md px-1.5 py-1 text-[12.5px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]"
+                >
                   <button
                     type="button"
                     onClick={() =>
@@ -271,50 +337,111 @@ export function Sidebar({
                       <ChevronRight className="ml-auto h-3 w-3 shrink-0 text-[var(--ink-muted)]" />
                     )}
                   </button>
+
                   {group.path && (
-                    <button
-                      type="button"
-                      onClick={() => onCreateSession(group.path!)}
-                      title={`Tạo phiên mới trong ${group.name}`}
-                      aria-label={`Tạo phiên mới trong ${group.name}`}
-                      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--ink-muted)] transition sm:opacity-0 sm:group-hover:opacity-100 hover:bg-[var(--bg-active)] hover:text-[var(--ink-primary)]"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                    </button>
+                    <div className="flex shrink-0 items-center gap-0.5 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100">
+                      <button
+                        type="button"
+                        onClick={() => setOpenProjectMenu(menuOpen ? null : group.key)}
+                        aria-label={`Tùy chọn ${group.name}`}
+                        className="inline-flex h-5 w-5 items-center justify-center rounded text-[var(--ink-muted)] transition hover:bg-[var(--bg-active)] hover:text-[var(--ink-primary)]"
+                      >
+                        <MoreVertical className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenNewConversation(group.key)}
+                        title={`Tạo phiên mới trong ${group.name}`}
+                        aria-label={`Tạo phiên mới trong ${group.name}`}
+                        className="inline-flex h-5 w-5 items-center justify-center rounded text-[var(--ink-muted)] transition hover:bg-[var(--bg-active)] hover:text-[var(--ink-primary)]"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+
+                  {menuOpen && group.path && (
+                    <div className="gh-popover-in absolute right-1 top-full mt-1 z-30 w-44 rounded-xl bg-[var(--bg-elevated)] p-1 shadow-[var(--shadow-popover)] text-[12px]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenProjectMenu(null);
+                          onOpenNewConversation(group.key);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+                      >
+                        <Plus className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
+                        <span>New Conversation</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(group.path!);
+                          setOpenProjectMenu(null);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                      >
+                        <Copy className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
+                        <span>Copy folder path</span>
+                      </button>
+                      {group.sessions.length === 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenProjectMenu(null);
+                            void onUnpinProject(group.key);
+                          }}
+                          className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[var(--status-error)] hover:bg-[var(--status-error-bg)]"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Bỏ ghim dự án</span>
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
 
                 {!isCollapsed && (
                   <div className="space-y-0.5 pl-1">
-                    {group.sessions.map((s) => {
-                      const selected = s.id === activeSessionId;
-                      const isActive =
-                        s.status === 'running' ||
-                        s.status === 'cancelling' ||
-                        s.status === 'needs_approval' ||
-                        s.status === 'error';
-                      return (
-                        <button
-                          key={s.id}
-                          type="button"
-                          onClick={() => onSelectSession(s.id)}
-                          className={`flex min-h-[36px] sm:min-h-[30px] w-full items-center gap-2 rounded-lg px-2.5 py-1 text-left text-[12.5px] transition ${
-                            selected
-                              ? 'border border-[var(--border-subtle)] bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
-                              : 'border border-transparent text-[var(--ink-body)]/85 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
-                          }`}
-                        >
-                          <span className="min-w-0 flex-1 truncate">{s.title}</span>
-                          {isActive ? (
-                            <StatusGlyph status={s.status} />
-                          ) : (
-                            <span className="shrink-0 font-mono text-[11px] tabular-nums text-[var(--ink-muted)]">
-                              {formatRelativeTime(s.updatedAt)}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
+                    {group.sessions.length === 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => onOpenNewConversation(group.key)}
+                        className="w-full rounded-lg px-2.5 py-1.5 text-left text-[12px] text-[var(--ink-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-secondary)]"
+                      >
+                        No conversations yet
+                      </button>
+                    ) : (
+                      group.sessions.map((s) => {
+                        const selected = activeView === 'session' && s.id === activeSessionId;
+                        const isActive =
+                          s.status === 'running' ||
+                          s.status === 'cancelling' ||
+                          s.status === 'needs_approval' ||
+                          s.status === 'error';
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => onSelectSession(s.id)}
+                            className={`flex min-h-[36px] sm:min-h-[30px] w-full items-center gap-2 rounded-lg px-2.5 py-1 text-left text-[12.5px] transition ${
+                              selected
+                                ? 'border border-[var(--border-subtle)] bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
+                                : 'border border-transparent text-[var(--ink-body)]/85 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+                            }`}
+                          >
+                            <span className="min-w-0 flex-1 truncate">{s.title}</span>
+                            {isActive ? (
+                              <StatusGlyph status={s.status} />
+                            ) : (
+                              <span className="shrink-0 font-mono text-[11px] tabular-nums text-[var(--ink-muted)]">
+                                {formatRelativeTime(s.updatedAt)}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })
+                    )}
                   </div>
                 )}
               </div>
@@ -323,16 +450,16 @@ export function Sidebar({
         )}
       </div>
 
-      {/* Bottom: Pair Mobile QR + Official Host Device Pill (`● desktop-... ▾`) */}
+      {/* Bottom Footer: Settings + Official Host Device Pill (`● desktop-pllo4hg ▾`) */}
       <div className="shrink-0 border-t border-[var(--border-subtle)] p-2 space-y-1.5">
         <button
           type="button"
-          onClick={onOpenPairModal}
-          aria-label="Kết nối điện thoại"
+          onClick={onOpenSettings}
+          aria-label="Settings"
           className="flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-[12.5px] text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
         >
-          <QrCode className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
-          <span>Kết nối điện thoại (QR)</span>
+          <Settings className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
+          <span>Settings</span>
         </button>
 
         <div ref={hostRef} className="relative">
@@ -353,7 +480,7 @@ export function Sidebar({
           </button>
 
           {hostMenuOpen && (
-            <div className="absolute inset-x-0 bottom-full mb-1.5 z-40 rounded-xl bg-[var(--bg-elevated)] p-2.5 shadow-[var(--shadow-popover)] text-[12px] space-y-2">
+            <div className="gh-popover-in absolute inset-x-0 bottom-full mb-1.5 z-40 rounded-xl bg-[var(--bg-elevated)] p-2.5 shadow-[var(--shadow-popover)] text-[12px] space-y-2">
               <div className="flex items-center justify-between">
                 <span className="font-medium text-[var(--ink-primary)]">{hostLabel}</span>
                 <span className="font-mono text-[10.5px] text-[var(--status-success)]">
@@ -374,17 +501,30 @@ export function Sidebar({
                   </span>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setHostMenuOpen(false);
-                  void handleSyncClick();
-                }}
-                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 py-1.5 text-[11.5px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
-              >
-                <RefreshCw className="h-3 w-3" />
-                <span>Đồng bộ ngay</span>
-              </button>
+              <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHostMenuOpen(false);
+                    onOpenPairModal();
+                  }}
+                  className="flex items-center justify-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 py-1.5 text-[11.5px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+                >
+                  <QrCode className="h-3 w-3" />
+                  <span>Mã QR</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHostMenuOpen(false);
+                    void handleSyncClick();
+                  }}
+                  className="flex items-center justify-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 py-1.5 text-[11.5px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  <span>Đồng bộ</span>
+                </button>
+              </div>
             </div>
           )}
         </div>

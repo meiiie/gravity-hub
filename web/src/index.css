@@ -47,10 +47,45 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* SOTA CSS layout containment for off-screen historical turns (1,000+ turns at 60fps) */
+/* SOTA CSS layout containment for off-screen historical turns (1,000+ turns at 60/120fps) */
 .gh-turn-section {
   content-visibility: auto;
   contain-intrinsic-size: auto 180px;
+}
+
+/* Smooth GPU-composited popover & bottom-sheet entrance */
+@keyframes gh-popover-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.gh-popover-in {
+  animation: gh-popover-enter var(--dur-fast) var(--ease-out-expo) both;
+  will-change: transform, opacity;
+}
+
+/* Scroll anchoring & font-scale preference modes */
+.gh-scroll-canvas {
+  overflow-anchor: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.gh-scroll-anchor-none {
+  overflow-anchor: none;
+}
+
+[data-font-scale='compact'] {
+  font-size: 12.75px;
+}
+
+[data-font-scale='comfortable'] {
+  font-size: 14.5px;
 }
 
 /* Rune-grade smooth CSS-grid accordion */

@@ -9,13 +9,15 @@ use std::time::Instant;
 use chrono::Utc;
 use gravity_adapter::{AdapterError, AdapterEvent, AgentAdapter};
 use gravity_protocol::{
-    ApprovalRequest, ConfigChoice, ConfigOption, HubEventPayload, HubHealthResponse, ProjectGroup,
-    PromptImageAttachment, ProviderKind, RunStatus, SessionDetail, SessionOrigin, SessionSummary,
-    SlashCommandInfo, TimelineItem, TimelineItemKind, normalize_workspace_path,
+    ApprovalRequest, ConfigChoice, ConfigOption, CreateSessionRequest, CustomizationsResponse,
+    HubEventPayload, HubHealthResponse, HubSettings, ProjectGroup, PromptImageAttachment,
+    ProviderKind, RunStatus, SessionDetail, SessionOrigin, SessionSummary, SlashCommandInfo,
+    TimelineItem, TimelineItemKind, WorkspaceFileEntry, WorkspaceGitInfo, normalize_workspace_path,
 };
 use gravity_vault::{
-    VaultRoots, VaultWatchEvent, VaultWatcherHandle, read_transcript_file, scan_all_sessions,
-    start_vault_watcher,
+    VaultRoots, VaultWatchEvent, VaultWatcherHandle, detect_user_display_name,
+    discover_registered_projects, ensure_cli_project_dir, inspect_git_info, load_customizations,
+    read_transcript_file, scan_all_sessions, search_workspace_files, start_vault_watcher,
 };
 use thiserror::Error;
 use tokio::sync::{Mutex, RwLock, broadcast, mpsc};
@@ -42,7 +44,7 @@ pub enum CoreError {
 struct LiveSessionState {
     attached_in_acp: bool,
     in_flight_acp_turn: bool,
-    turbo_auto_approve: bool,
+    custom_mode: Option<String>,
     config_options: Vec<ConfigOption>,
     slash_commands: Vec<SlashCommandInfo>,
     disk_cache_loaded: bool,
@@ -154,10 +156,19 @@ impl HubRuntime {
             None => (false, None),
         };
 
-        let hostname = std::env::var("COMPUTERNAME")
-            .or_else(|_| std::env::var("HOSTNAME"))
-            .unwrap_or_else(|_| "gravity-host".to_string())
+        let settings = self.state_db.lock().await.get_settings();
+        let hostname = settings
+            .device_alias
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| std::env::var("COMPUTERNAME").ok())
+            .or_else(|| std::env::var("HOSTNAME").ok())
+            .unwrap_or_else(|| "gravity-host".to_string())
             .to_ascii_lowercase();
+        let user_display_name = settings
+            .greeting_name
+            .filter(|s| !s.trim().is_empty())
+            .or_else(detect_user_display_name);
+        let cli_project_path = Some(ensure_cli_project_dir().to_string_lossy().to_string());
 
         HubHealthResponse {
             status: "ok".to_string(),
@@ -168,7 +179,53 @@ impl HubRuntime {
             active_sessions,
             total_sessions,
             uptime_secs: self.started_at.elapsed().as_secs(),
+            user_display_name,
+            cli_project_path,
         }
+    }
+
+    pub async fn get_settings(&self) -> HubSettings {
+        self.state_db.lock().await.get_settings()
+    }
+
+    pub async fn update_settings(&self, settings: HubSettings) -> Result<HubSettings, CoreError> {
+        self.state_db.lock().await.save_settings(&settings)?;
+        Ok(settings)
+    }
+
+    pub async fn customizations(&self) -> CustomizationsResponse {
+        let roots = self.vault_roots.clone();
+        tokio::task::spawn_blocking(move || load_customizations(roots.as_ref()))
+            .await
+            .unwrap_or_default()
+    }
+
+    pub async fn workspace_files(
+        &self,
+        raw_cwd: &str,
+        query: &str,
+    ) -> Result<Vec<WorkspaceFileEntry>, CoreError> {
+        let cwd = resolve_workspace_dir(raw_cwd)?;
+        let q = query.to_string();
+        tokio::task::spawn_blocking(move || search_workspace_files(&cwd, &q, 24))
+            .await
+            .map_err(|e| CoreError::InvalidPath(e.to_string()))
+    }
+
+    pub async fn workspace_git(&self, raw_cwd: &str) -> Result<WorkspaceGitInfo, CoreError> {
+        let cwd = resolve_workspace_dir(raw_cwd)?;
+        tokio::task::spawn_blocking(move || inspect_git_info(&cwd))
+            .await
+            .map_err(|e| CoreError::InvalidPath(e.to_string()))
+    }
+
+    pub async fn unpin_project(&self, project_key: &str) -> Result<(), CoreError> {
+        self.state_db.lock().await.unpin_project(project_key)?;
+        let projects = self.list_projects().await;
+        self.event_bus
+            .emit(None, HubEventPayload::SessionsUpdated { projects })
+            .await;
+        Ok(())
     }
 
     pub async fn list_projects(&self) -> Vec<ProjectGroup> {
@@ -179,8 +236,24 @@ impl HubRuntime {
             .await
             .list_pinned_projects()
             .unwrap_or_default();
+        let registered = tokio::task::spawn_blocking(discover_registered_projects)
+            .await
+            .unwrap_or_default();
 
         let mut grouped: BTreeMap<String, ProjectGroup> = BTreeMap::new();
+
+        for reg in registered {
+            grouped
+                .entry(reg.group_key.clone())
+                .or_insert_with(|| ProjectGroup {
+                    key: reg.group_key,
+                    name: reg.name,
+                    path: reg.path,
+                    active_count: 0,
+                    session_count: 0,
+                    sessions: Vec::new(),
+                });
+        }
 
         for (key, display_path, name) in pinned {
             grouped.entry(key.clone()).or_insert_with(|| ProjectGroup {
@@ -332,7 +405,7 @@ impl HubRuntime {
                     }
                 }
             }
-            let opts = augment_config_options(&entry.config_options, entry.turbo_auto_approve);
+            let opts = augment_config_options(&entry.config_options, entry.custom_mode.as_deref());
             (items, opts, entry.slash_commands.clone())
         };
 
@@ -357,34 +430,27 @@ impl HubRuntime {
 
     pub async fn create_session(
         self: &Arc<Self>,
-        raw_cwd: &str,
-        initial_prompt: Option<String>,
+        req: CreateSessionRequest,
     ) -> Result<SessionSummary, CoreError> {
         let adapter = self
             .adapter
             .as_ref()
             .ok_or_else(|| CoreError::AdapterUnavailable("agy CLI not found".into()))?;
 
-        let norm = normalize_workspace_path(raw_cwd)
-            .ok_or_else(|| CoreError::InvalidPath(raw_cwd.to_string()))?;
-        let cwd_path = PathBuf::from(&norm.display_path);
-        if !cwd_path.is_dir() {
-            return Err(CoreError::InvalidPath(format!(
-                "directory does not exist: {}",
-                norm.display_path
-            )));
-        }
-
+        let (cwd_path, norm) = resolve_session_workspace(&req.cwd)?;
         let handle = adapter.create_session(&cwd_path).await?;
         let now = Utc::now().to_rfc3339();
+        let default_mode = self.state_db.lock().await.get_settings().default_mode;
+        let requested_mode = req.mode.as_deref().unwrap_or(default_mode.as_str());
+
         let (model, mode, thought_level) = extract_selected_options(&handle.config_options);
 
-        let summary = SessionSummary {
+        let mut summary = SessionSummary {
             id: handle.session_id.clone(),
             provider: ProviderKind::Antigravity,
             origin: SessionOrigin::AntigravityAcp,
             title: "New Conversation".to_string(),
-            preview: initial_prompt.clone().unwrap_or_default(),
+            preview: req.initial_prompt.clone().unwrap_or_default(),
             project_path: Some(norm.display_path.clone()),
             project_key: norm.group_key.clone(),
             project_name: norm.project_name.clone(),
@@ -412,6 +478,30 @@ impl HubRuntime {
             state.config_options.clone_from(&handle.config_options);
         }
 
+        // Apply requested model / thought_level / mode right away so new chats match
+        // whatever the operator selected in the Double-Deck Composer.
+        if let Some(ref m) = req.model
+            && !m.trim().is_empty()
+        {
+            let _ = self.set_config_option(&summary.id, "model", m).await;
+        }
+        if let Some(ref tl) = req.thought_level
+            && !tl.trim().is_empty()
+        {
+            let _ = self
+                .set_config_option(&summary.id, "thought_level", tl)
+                .await;
+        }
+        if !requested_mode.trim().is_empty() {
+            let _ = self
+                .set_config_option(&summary.id, "mode", requested_mode)
+                .await;
+        }
+
+        if let Some(updated) = self.sessions.read().await.get(&summary.id).cloned() {
+            summary = updated;
+        }
+
         let _ = self.state_db.lock().await.pin_project(
             &norm.group_key,
             &norm.display_path,
@@ -423,10 +513,14 @@ impl HubRuntime {
             .emit(None, HubEventPayload::SessionsUpdated { projects })
             .await;
 
-        if let Some(prompt) = initial_prompt
-            && !prompt.trim().is_empty()
-        {
-            self.send_prompt(&summary.id, prompt, Vec::new()).await?;
+        let has_prompt = req
+            .initial_prompt
+            .as_deref()
+            .is_some_and(|p| !p.trim().is_empty());
+        if has_prompt || !req.images.is_empty() {
+            let prompt_text = req.initial_prompt.unwrap_or_default();
+            self.send_prompt(&summary.id, prompt_text, req.images)
+                .await?;
         }
 
         Ok(summary)
@@ -440,7 +534,7 @@ impl HubRuntime {
             {
                 return Ok(augment_config_options(
                     &state.config_options,
-                    state.turbo_auto_approve,
+                    state.custom_mode.as_deref(),
                 ));
             }
         }
@@ -465,15 +559,15 @@ impl HubRuntime {
         };
 
         let handle = adapter.resume_session(session_id, &cwd_path).await?;
-        let turbo_enabled = {
+        let custom_mode = {
             let mut live_map = self.live.write().await;
             let state = live_map.entry(session_id.to_string()).or_default();
             state.attached_in_acp = true;
             state.config_options.clone_from(&handle.config_options);
-            state.turbo_auto_approve
+            state.custom_mode.clone()
         };
 
-        let augmented = augment_config_options(&handle.config_options, turbo_enabled);
+        let augmented = augment_config_options(&handle.config_options, custom_mode.as_deref());
         let (model, mode, thought_level) = extract_selected_options(&augmented);
 
         {
@@ -717,26 +811,36 @@ impl HubRuntime {
             .as_ref()
             .ok_or_else(|| CoreError::AdapterUnavailable("agy CLI not found".into()))?;
 
-        // Turbo mode uses ACP's native `auto` mode paired with GravityHub's per-session
-        // auto-approval policy on non-question permission prompts.
-        let is_turbo_request = config_id == "mode" && value == "turbo";
-        let acp_value = if is_turbo_request { "auto" } else { value };
+        // Turbo mode pairs ACP's native `auto` mode with GravityHub's auto-approval policy;
+        // Request Review maps cleanly to ACP's strict `default` mode.
+        let custom_mode_choice = if config_id == "mode" {
+            match value {
+                "turbo" => Some(("auto", Some("turbo".to_string()))),
+                "request-review" => Some(("default", Some("request-review".to_string()))),
+                other => Some((other, None)),
+            }
+        } else {
+            None
+        };
+        let acp_value = custom_mode_choice
+            .as_ref()
+            .map_or(value, |(mapped, _)| *mapped);
 
         let options = adapter
             .set_config_option(session_id, config_id, acp_value)
             .await?;
 
-        let turbo_enabled = {
+        let custom_mode = {
             let mut live_map = self.live.write().await;
             let state = live_map.entry(session_id.to_string()).or_default();
-            if config_id == "mode" {
-                state.turbo_auto_approve = is_turbo_request;
+            if let Some((_, cm)) = custom_mode_choice {
+                state.custom_mode = cm;
             }
             state.config_options.clone_from(&options);
-            state.turbo_auto_approve
+            state.custom_mode.clone()
         };
 
-        let augmented = augment_config_options(&options, turbo_enabled);
+        let augmented = augment_config_options(&options, custom_mode.as_deref());
         let (model, mode, thought_level) = extract_selected_options(&augmented);
         {
             let mut sessions = self.sessions.write().await;
@@ -822,6 +926,9 @@ impl HubRuntime {
         for mut incoming in found {
             if let Some(existing) = sessions.get(&incoming.id) {
                 incoming.is_live_attached = existing.is_live_attached;
+                if is_placeholder_title(&incoming.title) && !is_placeholder_title(&existing.title) {
+                    incoming.title.clone_from(&existing.title);
+                }
                 if existing.is_live_attached
                     && matches!(
                         existing.status,
@@ -854,8 +961,8 @@ impl HubRuntime {
                 for incoming in list {
                     match sessions.get_mut(&incoming.id) {
                         Some(existing) => {
-                            if !incoming.title.is_empty()
-                                && (existing.title.starts_with("Session ")
+                            if !is_placeholder_title(&incoming.title)
+                                && (is_placeholder_title(&existing.title)
                                     || existing.title == existing.preview)
                             {
                                 existing.title = incoming.title;
@@ -981,13 +1088,13 @@ impl HubRuntime {
                     session_id,
                     options,
                 } => {
-                    let turbo_enabled = {
+                    let custom_mode = {
                         let mut live_map = self.live.write().await;
                         let entry = live_map.entry(session_id.clone()).or_default();
                         entry.config_options.clone_from(&options);
-                        entry.turbo_auto_approve
+                        entry.custom_mode.clone()
                     };
-                    let augmented = augment_config_options(&options, turbo_enabled);
+                    let augmented = augment_config_options(&options, custom_mode.as_deref());
                     let (model, mode, thought_level) = extract_selected_options(&augmented);
                     {
                         let mut sessions = self.sessions.write().await;
@@ -1018,7 +1125,7 @@ impl HubRuntime {
                             .read()
                             .await
                             .get(&sid)
-                            .is_some_and(|s| s.turbo_auto_approve);
+                            .is_some_and(|s| s.custom_mode.as_deref() == Some("turbo"));
 
                     if auto_approve
                         && let Some(ref adapter) = self.adapter
@@ -1156,7 +1263,63 @@ impl HubRuntime {
     }
 }
 
-fn augment_config_options(options: &[ConfigOption], turbo_enabled: bool) -> Vec<ConfigOption> {
+fn is_placeholder_title(title: &str) -> bool {
+    let t = title.trim();
+    t.is_empty() || t.starts_with("Session ") || t.starts_with("Conversation ")
+}
+
+fn resolve_workspace_dir(raw_cwd: &str) -> Result<PathBuf, CoreError> {
+    let trimmed = raw_cwd.trim();
+    if trimmed.is_empty() || trimmed == "default-cli-project" {
+        return Ok(ensure_cli_project_dir());
+    }
+    let norm = normalize_workspace_path(trimmed)
+        .ok_or_else(|| CoreError::InvalidPath(raw_cwd.to_string()))?;
+    let p = PathBuf::from(&norm.display_path);
+    if !p.is_dir() {
+        return Err(CoreError::InvalidPath(format!(
+            "directory does not exist: {}",
+            norm.display_path
+        )));
+    }
+    Ok(p)
+}
+
+fn resolve_session_workspace(
+    raw_cwd: &str,
+) -> Result<(PathBuf, gravity_protocol::NormalizedWorkspace), CoreError> {
+    let trimmed = raw_cwd.trim();
+    if trimmed.is_empty() || trimmed == "default-cli-project" {
+        let dir = ensure_cli_project_dir();
+        let mut norm = normalize_workspace_path(&dir.to_string_lossy())
+            .ok_or_else(|| CoreError::InvalidPath(dir.to_string_lossy().to_string()))?;
+        norm.project_name = "CLI Project".to_string();
+        return Ok((dir, norm));
+    }
+    let cli_dir = ensure_cli_project_dir();
+    let cli_norm = normalize_workspace_path(&cli_dir.to_string_lossy());
+    let mut norm = normalize_workspace_path(trimmed)
+        .ok_or_else(|| CoreError::InvalidPath(raw_cwd.to_string()))?;
+    if cli_norm
+        .as_ref()
+        .is_some_and(|cn| cn.group_key == norm.group_key)
+    {
+        norm.project_name = "CLI Project".to_string();
+    }
+    let cwd_path = PathBuf::from(&norm.display_path);
+    if !cwd_path.is_dir() {
+        return Err(CoreError::InvalidPath(format!(
+            "directory does not exist: {}",
+            norm.display_path
+        )));
+    }
+    Ok((cwd_path, norm))
+}
+
+fn augment_config_options(
+    options: &[ConfigOption],
+    custom_mode: Option<&str>,
+) -> Vec<ConfigOption> {
     options
         .iter()
         .map(|opt| {
@@ -1164,6 +1327,16 @@ fn augment_config_options(options: &[ConfigOption], turbo_enabled: bool) -> Vec<
                 return opt.clone();
             }
             let mut cloned = opt.clone();
+            if !cloned.options.iter().any(|c| c.value == "request-review") {
+                cloned.options.insert(
+                    0,
+                    ConfigChoice {
+                        value: "request-review".to_string(),
+                        name: "Request Review".to_string(),
+                        description: Some("Every command requires approval.".to_string()),
+                    },
+                );
+            }
             if !cloned.options.iter().any(|c| c.value == "turbo") {
                 cloned.options.push(ConfigChoice {
                     value: "turbo".to_string(),
@@ -1171,8 +1344,8 @@ fn augment_config_options(options: &[ConfigOption], turbo_enabled: bool) -> Vec<
                     description: Some("Run all commands without restrictions.".to_string()),
                 });
             }
-            if turbo_enabled {
-                cloned.current_value = "turbo".to_string();
+            if let Some(cm) = custom_mode {
+                cloned.current_value = cm.to_string();
             }
             cloned
         })

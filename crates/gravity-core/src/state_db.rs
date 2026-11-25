@@ -1,10 +1,11 @@
 use std::path::Path;
 use std::time::Duration;
 
+use gravity_protocol::HubSettings;
 use rusqlite::{Connection, TransactionBehavior, params};
 
 /// Durable `SQLite` WAL store owned exclusively by `GravityHub` for pinned projects
-/// and session annotations (separate from Antigravity's read-only DB).
+/// and hub preferences (separate from Antigravity's read-only DB).
 /// Tuned per 2026 SOTA `SQLite` WAL settings (`mmap_size`, `cache_size`, `temp_store=MEMORY`,
 /// `BEGIN IMMEDIATE` write transactions, and `PRAGMA optimize`).
 pub struct StateDb {
@@ -30,6 +31,11 @@ impl StateDb {
                 display_path TEXT NOT NULL,
                 name TEXT NOT NULL,
                 created_at TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS hub_settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                updated_at TEXT NOT NULL
              );",
         )?;
         Ok(Self { conn })
@@ -53,6 +59,18 @@ impl StateDb {
         Ok(())
     }
 
+    pub fn unpin_project(&mut self, project_key: &str) -> Result<(), rusqlite::Error> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "DELETE FROM pinned_projects WHERE project_key = ?1",
+            params![project_key],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn list_pinned_projects(&self) -> Result<Vec<(String, String, String)>, rusqlite::Error> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT project_key, display_path, name FROM pinned_projects ORDER BY name",
@@ -63,6 +81,32 @@ impl StateDb {
             out.push(row);
         }
         Ok(out)
+    }
+
+    pub fn get_settings(&self) -> HubSettings {
+        let Ok(mut stmt) = self
+            .conn
+            .prepare_cached("SELECT value FROM hub_settings WHERE key = 'hub_settings_v1'")
+        else {
+            return HubSettings::default();
+        };
+        let raw: Option<String> = stmt.query_row([], |r| r.get(0)).ok();
+        raw.and_then(|s| serde_json::from_str::<HubSettings>(&s).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save_settings(&mut self, settings: &HubSettings) -> Result<(), rusqlite::Error> {
+        let serialized = serde_json::to_string(settings).unwrap_or_else(|_| "{}".to_string());
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "INSERT OR REPLACE INTO hub_settings (key, value, updated_at) \
+             VALUES ('hub_settings_v1', ?1, datetime('now'))",
+            params![serialized],
+        )?;
+        tx.commit()?;
+        Ok(())
     }
 
     pub fn optimize(&self) {

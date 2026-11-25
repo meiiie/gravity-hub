@@ -733,6 +733,7 @@ async fn handle_session_update(params: &Value, event_tx: &mpsc::Sender<AdapterEv
                         status,
                         input,
                         output,
+                        diff_stats: None,
                     },
                 })
                 .await;

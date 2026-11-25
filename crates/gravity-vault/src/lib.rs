@@ -1,4 +1,5 @@
 pub mod db;
+pub mod registry;
 pub mod transcript;
 pub mod watcher;
 
@@ -8,6 +9,10 @@ use std::path::Path;
 use gravity_protocol::{SessionOrigin, SessionSummary};
 
 pub use db::{VaultError, VaultRoots, read_summaries_db};
+pub use registry::{
+    RegisteredProject, detect_user_display_name, discover_registered_projects,
+    ensure_cli_project_dir, inspect_git_info, load_customizations, search_workspace_files,
+};
 pub use transcript::{TranscriptChunk, TranscriptParseStats, parse_transcript_from_offset};
 pub use watcher::{VaultWatchEvent, VaultWatcherHandle, start_vault_watcher};
 

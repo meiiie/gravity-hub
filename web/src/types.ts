@@ -39,6 +39,12 @@ export interface TokenUsage {
   thoughtTokens?: number;
 }
 
+export interface DiffStats {
+  added: number;
+  removed: number;
+  isNewFile: boolean;
+}
+
 export interface ToolCallInfo {
   id: string;
   name: string;
@@ -47,6 +53,7 @@ export interface ToolCallInfo {
   status?: string;
   input?: unknown;
   output?: unknown;
+  diffStats?: DiffStats;
 }
 
 export type TimelineItemKind =
@@ -119,6 +126,80 @@ export interface HubHealthResponse {
   activeSessions: number;
   totalSessions: number;
   uptimeSecs: number;
+  userDisplayName?: string;
+  cliProjectPath?: string;
+}
+
+export interface WorkspaceFileEntry {
+  path: string;
+  relativePath: string;
+  name: string;
+  isDir: boolean;
+}
+
+export interface WorkspaceGitInfo {
+  isGit: boolean;
+  branch?: string;
+  checkoutLabel: string;
+}
+
+export interface CustomizationSkill {
+  name: string;
+  description: string;
+  source: string;
+  path: string;
+}
+
+export interface CustomizationPlugin {
+  name: string;
+  id?: string;
+  version?: string;
+  enabled: boolean;
+}
+
+export interface CustomizationHook {
+  group: string;
+  event: string;
+  command: string;
+  matcher?: string;
+}
+
+export interface CustomizationMcpServer {
+  name: string;
+  toolCount: number;
+  tools: string[];
+}
+
+export interface CustomizationsResponse {
+  skills: CustomizationSkill[];
+  plugins: CustomizationPlugin[];
+  hooks: CustomizationHook[];
+  mcpServers: CustomizationMcpServer[];
+  globalRulesPreview?: string;
+  globalRulesLines: number;
+}
+
+export interface HubSettings {
+  defaultMode: string;
+  defaultModel?: string;
+  defaultThoughtLevel?: string;
+  theme: 'dark' | 'light';
+  fontScale: 'compact' | 'default' | 'comfortable';
+  enterToSend: boolean;
+  autoExpandActive: boolean;
+  showThoughtsByDefault: boolean;
+  soundNotifications: boolean;
+  deviceAlias?: string;
+  greetingName?: string;
+}
+
+export interface CreateSessionPayload {
+  cwd: string;
+  initialPrompt?: string;
+  model?: string;
+  thoughtLevel?: string;
+  mode?: string;
+  images?: { mimeType: string; dataBase64: string }[];
 }
 
 export type HubEventPayload =

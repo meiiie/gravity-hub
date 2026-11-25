@@ -5,16 +5,18 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use chrono::Utc;
 use futures_util::{SinkExt, StreamExt};
 use gravity_core::{CoreError, HubRuntime};
 use gravity_protocol::{
-    ClientWsMessage, CreateSessionRequest, HubEvent, HubEventPayload, PromptImageAttachment,
+    ClientWsMessage, CreateSessionRequest, HubEvent, HubEventPayload, HubSettings,
+    PromptImageAttachment,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -69,17 +71,46 @@ struct WsQuery {
     token: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+struct WorkspaceFilesQuery {
+    cwd: String,
+    #[serde(default)]
+    q: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct WorkspaceGitQuery {
+    cwd: String,
+}
+
+async fn auth_middleware(State(state): State<AppState>, req: Request, next: Next) -> Response {
+    if state.auth.authorize_headers(req.headers(), None) {
+        next.run(req).await
+    } else {
+        (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": "unauthorized" })),
+        )
+            .into_response()
+    }
+}
+
 pub fn build_router(state: AppState) -> Router {
-    Router::new()
-        .route("/healthz", get(healthz))
-        .route("/api/auth/pair", post(auth_pair))
-        .route("/api/auth/status", get(auth_status))
+    let protected_api = Router::new()
         .route("/api/auth/pair-info", get(auth_pair_info))
         .route("/api/health", get(api_health))
         .route(
             "/api/projects",
             get(api_list_projects).post(api_pin_project),
         )
+        .route("/api/projects/{key}", delete(api_unpin_project))
+        .route("/api/customizations", get(api_customizations))
+        .route(
+            "/api/settings",
+            get(api_get_settings).put(api_update_settings),
+        )
+        .route("/api/workspace/files", get(api_workspace_files))
+        .route("/api/workspace/git", get(api_workspace_git))
         .route("/api/sync", post(api_sync))
         .route("/api/sessions", post(api_create_session))
         .route("/api/sessions/{id}", get(api_get_session))
@@ -88,6 +119,16 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/sessions/{id}/cancel", post(api_cancel_turn))
         .route("/api/sessions/{id}/config", post(api_set_config))
         .route("/api/approvals/{request_id}", post(api_respond_approval))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth_middleware,
+        ));
+
+    Router::new()
+        .route("/healthz", get(healthz))
+        .route("/api/auth/pair", post(auth_pair))
+        .route("/api/auth/status", get(auth_status))
+        .merge(protected_api)
         .route("/ws", get(ws_handler))
         .fallback(assets::serve_static)
         .layer(CompressionLayer::new())
@@ -191,6 +232,76 @@ async fn api_pin_project(
     }
 }
 
+async fn api_unpin_project(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(key): Path<String>,
+) -> Response {
+    if let Some(r) = require_auth(&state, &headers, None) {
+        return r;
+    }
+    match state.runtime.unpin_project(&key).await {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(err) => map_core_error(&err),
+    }
+}
+
+async fn api_customizations(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(r) = require_auth(&state, &headers, None) {
+        return r;
+    }
+    Json(state.runtime.customizations().await).into_response()
+}
+
+async fn api_get_settings(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(r) = require_auth(&state, &headers, None) {
+        return r;
+    }
+    Json(state.runtime.get_settings().await).into_response()
+}
+
+async fn api_update_settings(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<HubSettings>,
+) -> Response {
+    if let Some(r) = require_auth(&state, &headers, None) {
+        return r;
+    }
+    match state.runtime.update_settings(body).await {
+        Ok(saved) => Json(saved).into_response(),
+        Err(err) => map_core_error(&err),
+    }
+}
+
+async fn api_workspace_files(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<WorkspaceFilesQuery>,
+) -> Response {
+    if let Some(r) = require_auth(&state, &headers, None) {
+        return r;
+    }
+    match state.runtime.workspace_files(&query.cwd, &query.q).await {
+        Ok(files) => Json(json!({ "files": files })).into_response(),
+        Err(err) => map_core_error(&err),
+    }
+}
+
+async fn api_workspace_git(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<WorkspaceGitQuery>,
+) -> Response {
+    if let Some(r) = require_auth(&state, &headers, None) {
+        return r;
+    }
+    match state.runtime.workspace_git(&query.cwd).await {
+        Ok(info) => Json(info).into_response(),
+        Err(err) => map_core_error(&err),
+    }
+}
+
 async fn api_sync(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if let Some(r) = require_auth(&state, &headers, None) {
         return r;
@@ -209,11 +320,7 @@ async fn api_create_session(
     if let Some(r) = require_auth(&state, &headers, None) {
         return r;
     }
-    match state
-        .runtime
-        .create_session(&body.cwd, body.initial_prompt)
-        .await
-    {
+    match state.runtime.create_session(body).await {
         Ok(session) => (StatusCode::CREATED, Json(json!({ "session": session }))).into_response(),
         Err(err) => map_core_error(&err),
     }
