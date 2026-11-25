@@ -148,7 +148,17 @@ export function ToolCallCard({ tool }: { tool: ToolCallInfo }) {
 
 function ToolOutputCard({ text, exitCode }: { text: string; exitCode?: number }) {
   const [open, setOpen] = useState(false);
-  const firstLine = text.split('\n')[0]?.slice(0, 90) ?? 'Output';
+  const meaningfulLine =
+    text
+      .split('\n')
+      .map((line) => line.trim())
+      .find(
+        (line) =>
+          line.length > 0 &&
+          !line.startsWith('Created At:') &&
+          !line.startsWith('Completed At:')
+      ) ?? 'Tool output';
+  const firstLine = meaningfulLine.slice(0, 96);
   return (
     <div className="rounded-xl border border-[#1d2331] bg-[#0c0f15]">
       <button

@@ -41,6 +41,7 @@ pub enum CoreError {
 #[derive(Default)]
 struct LiveSessionState {
     attached_in_acp: bool,
+    in_flight_acp_turn: bool,
     config_options: Vec<ConfigOption>,
     slash_commands: Vec<SlashCommandInfo>,
     live_items: Vec<TimelineItem>,
@@ -466,6 +467,7 @@ impl HubRuntime {
         let user_item = {
             let mut live_map = self.live.write().await;
             let state = live_map.entry(session_id.to_string()).or_default();
+            state.in_flight_acp_turn = true;
             let step = state.next_step_index;
             state.next_step_index += 1;
             state.stream_text_buf.clear();
@@ -514,6 +516,7 @@ impl HubRuntime {
                     let final_items = {
                         let mut live_map = rt.live.write().await;
                         let state = live_map.entry(sid.clone()).or_default();
+                        state.in_flight_acp_turn = false;
                         let mut produced = Vec::new();
                         if !state.stream_thought_buf.trim().is_empty() {
                             let step = state.next_step_index;
@@ -589,6 +592,12 @@ impl HubRuntime {
                 }
                 Err(err) => {
                     warn!("prompt failed for {sid}: {err}");
+                    {
+                        let mut live_map = rt.live.write().await;
+                        if let Some(state) = live_map.get_mut(&sid) {
+                            state.in_flight_acp_turn = false;
+                        }
+                    }
                     {
                         let mut sessions = rt.sessions.write().await;
                         if let Some(s) = sessions.get_mut(&sid) {
@@ -860,17 +869,20 @@ impl HubRuntime {
                         .await;
                 }
                 AdapterEvent::TitleUpdated { session_id, title } => {
-                    {
+                    let current_status = {
                         let mut sessions = self.sessions.write().await;
                         if let Some(s) = sessions.get_mut(&session_id) {
                             s.title.clone_from(&title);
+                            s.status
+                        } else {
+                            RunStatus::Idle
                         }
-                    }
+                    };
                     self.event_bus
                         .emit(
                             Some(session_id),
                             HubEventPayload::SessionStatusChanged {
-                                status: RunStatus::Running,
+                                status: current_status,
                                 title: Some(title),
                             },
                         )
@@ -976,14 +988,14 @@ impl HubRuntime {
                         .await;
                 }
                 VaultWatchEvent::TranscriptChanged { session_id, path } => {
-                    let (offset, attached) = {
+                    let (offset, in_flight) = {
                         let live_map = self.live.read().await;
                         live_map
                             .get(&session_id)
-                            .map_or((0, false), |s| (s.transcript_offset, s.attached_in_acp))
+                            .map_or((0, false), |s| (s.transcript_offset, s.in_flight_acp_turn))
                     };
-                    // Skip disk tailing for sessions currently streaming via ACP to avoid duplicate messages.
-                    if attached && offset == 0 {
+                    // Skip disk tailing for sessions currently streaming an active ACP turn to avoid duplicates.
+                    if in_flight && offset == 0 {
                         continue;
                     }
                     let path_clone = path.clone();
@@ -1007,7 +1019,7 @@ impl HubRuntime {
                         let entry = live_map.entry(session_id.clone()).or_default();
                         entry.transcript_offset = chunk.stats.next_offset;
                     }
-                    if !attached {
+                    if !in_flight {
                         for item in chunk.items {
                             self.event_bus
                                 .emit(
