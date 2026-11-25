@@ -1,100 +1,295 @@
-@import "tailwindcss";
+@import '@fontsource/be-vietnam-pro/400.css';
+@import '@fontsource/be-vietnam-pro/500.css';
+@import '@fontsource/be-vietnam-pro/600.css';
+@import '@fontsource/be-vietnam-pro/700.css';
+@import '@fontsource/jetbrains-mono/400.css';
+@import '@fontsource/jetbrains-mono/500.css';
+@import 'tailwindcss';
+@import '../../lab/tokens/tokens.css';
 
 @layer base {
-  :root {
-    color-scheme: dark;
-    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overscroll-behavior: none;
   }
 
+  code,
+  pre,
+  kbd,
+  .font-mono {
+    font-family: var(--font-mono);
+  }
+
+  button,
+  [role='button'] {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Rune-grade smooth CSS-grid accordion (zero pop-in, zero height jump) */
+.gh-accordion {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--dur-base) var(--ease-out-expo);
+}
+
+.gh-accordion[data-open='true'] {
+  grid-template-rows: 1fr;
+}
+
+.gh-accordion > .gh-accordion-inner {
+  overflow: hidden;
+}
+
+/* Subtle shimmer for active thinking/working state */
+@keyframes gh-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.gh-shimmer-text {
+  background: linear-gradient(
+    90deg,
+    var(--ink-secondary) 0%,
+    var(--ink-primary) 50%,
+    var(--ink-secondary) 100%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: gh-shimmer 2.2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gh-accordion,
+  .gh-shimmer-text,
   * {
-    scrollbar-width: thin;
-    scrollbar-color: #272c38 transparent;
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
 }
 
-.md-body {
-  font-size: 0.9375rem;
-  line-height: 1.65;
-  color: #e4e7ee;
+/* Markdown reading typography (Orca × Antigravity open-canvas rhythm) */
+.gh-prose {
+  color: var(--ink-body);
+  font-size: 14px;
+  line-height: 1.68;
   word-break: break-word;
+  overflow-wrap: anywhere;
 }
-.md-body p {
-  margin: 0.5rem 0;
-}
-.md-body p:first-child {
+
+.gh-prose > :first-child {
   margin-top: 0;
 }
-.md-body p:last-child {
+
+.gh-prose > :last-child {
   margin-bottom: 0;
 }
-.md-body h1,
-.md-body h2,
-.md-body h3 {
+
+.gh-prose p {
+  margin: 0.65em 0;
+}
+
+.gh-prose strong,
+.gh-prose b {
+  color: var(--ink-primary);
   font-weight: 600;
-  color: #f8fafc;
-  margin-top: 1rem;
-  margin-bottom: 0.45rem;
 }
-.md-body h1 { font-size: 1.2rem; }
-.md-body h2 { font-size: 1.07rem; }
-.md-body h3 { font-size: 0.98rem; }
-.md-body ul,
-.md-body ol {
-  margin: 0.45rem 0;
-  padding-left: 1.35rem;
+
+.gh-prose h1,
+.gh-prose h2,
+.gh-prose h3,
+.gh-prose h4 {
+  color: var(--ink-primary);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  margin-top: 1.25em;
+  margin-bottom: 0.45em;
+  line-height: 1.35;
 }
-.md-body ul { list-style: disc; }
-.md-body ol { list-style: decimal; }
-.md-body li { margin: 0.22rem 0; }
-.md-body code {
-  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.84em;
-  background: #1a1f29;
-  border: 1px solid #262d3b;
-  padding: 0.1rem 0.35rem;
-  border-radius: 0.35rem;
-  color: #93c5fd;
+
+.gh-prose h1 {
+  font-size: 1.25rem;
 }
-.md-body pre {
-  margin: 0.7rem 0;
-  padding: 0.85rem 1rem;
-  background: #0a0c10;
-  border: 1px solid #222836;
-  border-radius: 0.65rem;
-  overflow-x: auto;
+
+.gh-prose h2 {
+  font-size: 1.1rem;
 }
-.md-body pre code {
-  background: transparent;
-  border: none;
-  padding: 0;
-  color: #dce3f0;
-  font-size: 0.82rem;
-  line-height: 1.55;
+
+.gh-prose h3 {
+  font-size: 0.98rem;
 }
-.md-body a {
-  color: #60a5fa;
+
+.gh-prose ul,
+.gh-prose ol {
+  margin: 0.55em 0;
+  padding-left: 1.4em;
+}
+
+.gh-prose ul {
+  list-style-type: disc;
+}
+
+.gh-prose ol {
+  list-style-type: decimal;
+}
+
+.gh-prose li {
+  margin: 0.25em 0;
+}
+
+.gh-prose li::marker {
+  color: var(--ink-muted);
+}
+
+.gh-prose a {
+  color: var(--link);
   text-decoration: underline;
-  text-underline-offset: 2px;
+  text-decoration-color: color-mix(in srgb, var(--link) 42%, transparent);
+  text-underline-offset: 0.24em;
+  transition: text-decoration-color var(--dur-fast) ease;
 }
-.md-body blockquote {
-  border-left: 3px solid #334155;
-  padding-left: 0.85rem;
-  color: #94a3b8;
-  margin: 0.55rem 0;
+
+.gh-prose a:hover {
+  text-decoration-color: var(--link);
 }
-.md-body table {
+
+.gh-prose :not(pre) > code {
+  font-size: 0.86em;
+  background-color: var(--bg-inline-code);
+  border: 1px solid var(--border-subtle);
+  color: var(--ink-primary);
+  padding: 0.08rem 0.34rem;
+  border-radius: 5px;
+}
+
+.gh-prose a > code {
+  color: inherit;
+}
+
+.gh-prose blockquote {
+  border-left: 2px solid var(--border-strong);
+  margin: 0.75em 0;
+  padding: 0.1rem 0 0.1rem 0.9rem;
+  color: var(--ink-secondary);
+}
+
+.gh-prose hr {
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  margin: 1.15em 0;
+}
+
+.gh-prose table {
   width: 100%;
   border-collapse: collapse;
-  margin: 0.65rem 0;
-  font-size: 0.85rem;
+  margin: 0.85em 0;
+  font-size: 13px;
 }
-.md-body th,
-.md-body td {
-  border: 1px solid #242a38;
-  padding: 0.4rem 0.6rem;
+
+.gh-prose th,
+.gh-prose td {
+  border: 1px solid var(--border-subtle);
+  padding: 0.45rem 0.65rem;
   text-align: left;
 }
-.md-body th {
-  background: #151922;
-  color: #f1f5f9;
+
+.gh-prose th {
+  background-color: var(--bg-code-block);
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+
+.gh-code-wrap {
+  margin: 0.85em 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background-color: var(--bg-code-block);
+  overflow: hidden;
+}
+
+.gh-code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.38rem 0.75rem;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.gh-code-copy {
+  background: transparent;
+  border: 0;
+  color: var(--ink-secondary);
+  font-size: 11px;
+  font-family: var(--font-sans);
+  padding: 0.15rem 0.45rem;
+  border-radius: 5px;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+
+.gh-code-copy:hover {
+  background-color: var(--bg-hover);
+  color: var(--ink-primary);
+}
+
+.gh-code-wrap pre {
+  margin: 0;
+  padding: 0.85rem 0.95rem;
+  overflow-x: auto;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-primary);
+}
+
+.gh-code-wrap pre code {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font-size: inherit;
+  color: inherit;
+}
+
+/* Quiet sleek scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--ink-muted);
 }

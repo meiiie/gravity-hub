@@ -27,6 +27,7 @@ async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   authStatus: () => apiFetch<{ authenticated: boolean }>('/api/auth/status'),
+  pairInfo: () => apiFetch<{ token: string }>('/api/auth/pair-info'),
   pair: (token: string) =>
     apiFetch<{ ok: boolean }>('/api/auth/pair', {
       method: 'POST',

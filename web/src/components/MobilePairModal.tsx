@@ -1,0 +1,156 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Check, Copy, Smartphone, X } from 'lucide-react';
+import { encode } from 'uqr';
+import { api } from '../api';
+
+function QrSvg({ value }: { value: string }) {
+  const matrix = useMemo(() => encode(value, { ecc: 'M' }).data, [value]);
+  const size = matrix.length;
+  const pad = 2;
+  const viewBox = size + pad * 2;
+
+  return (
+    <svg
+      viewBox={`0 0 ${viewBox} ${viewBox}`}
+      className="h-44 w-44 rounded-xl bg-white p-2.5"
+      shapeRendering="crispEdges"
+      role="img"
+      aria-label="Mã QR kết nối GravityHub"
+    >
+      <rect width={viewBox} height={viewBox} fill="#ffffff" />
+      {matrix.map((row, y) =>
+        row.map((cell, x) =>
+          cell ? (
+            <rect key={`${x}-${y}`} x={x + pad} y={y + pad} width={1} height={1} fill="#0c0c0d" />
+          ) : null
+        )
+      )}
+    </svg>
+  );
+}
+
+export function MobilePairModal({
+  open,
+  onClose,
+}: {
+  open: boolean;
+  onClose: () => void;
+}) {
+  const [token, setToken] = useState<string | null>(null);
+  const [originInput, setOriginInput] = useState(() => window.location.origin);
+  const [copiedUrl, setCopiedUrl] = useState(false);
+  const [copiedCmd, setCopiedCmd] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    setOriginInput(window.location.origin);
+    api
+      .pairInfo()
+      .then((res) => {
+        if (active) setToken(res.token);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  const cleanOrigin = originInput.trim().replace(/\/+$/, '') || window.location.origin;
+  const pairUrl = token ? `${cleanOrigin}/#token=${token}` : cleanOrigin;
+  const tunnelCmd = `cloudflared tunnel --url ${window.location.origin}`;
+
+  const copyText = (text: string, setter: (v: boolean) => void) => {
+    void navigator.clipboard?.writeText(text).then(() => {
+      setter(true);
+      window.setTimeout(() => setter(false), 1500);
+    });
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[var(--bg-backdrop)] p-0 sm:p-4 backdrop-blur-xs">
+      <div onClick={onClose} className="fixed inset-0" />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Kết nối điện thoại"
+        className="relative z-10 w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl bg-[var(--bg-elevated)] p-5 shadow-[var(--shadow-modal)] space-y-4"
+      >
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Smartphone className="h-4 w-4 text-[var(--ink-secondary)]" />
+            <h2 className="text-[14.5px] font-semibold text-[var(--ink-primary)]">
+              Kết nối điện thoại
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Đóng"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="flex flex-col items-center gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-5">
+          {token ? (
+            <QrSvg value={pairUrl} />
+          ) : (
+            <div className="h-44 w-44 rounded-xl bg-[var(--bg-hover)] animate-pulse" />
+          )}
+          <button
+            type="button"
+            disabled={!token}
+            onClick={() => copyText(pairUrl, setCopiedUrl)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--cta-fill)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--cta-ink)] transition hover:bg-[var(--cta-fill-hover)] disabled:opacity-40"
+          >
+            {copiedUrl ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+            <span>{copiedUrl ? 'Đã chép liên kết ghép nối' : 'Sao chép liên kết ghép nối'}</span>
+          </button>
+        </div>
+
+        <div className="space-y-1.5">
+          <label className="block text-[11.5px] font-medium text-[var(--ink-secondary)]">
+            Địa chỉ truy cập (dán link Cloudflare Tunnel / Tailscale để cập nhật QR)
+          </label>
+          <input
+            type="url"
+            value={originInput}
+            onChange={(e) => setOriginInput(e.target.value)}
+            placeholder="https://example.trycloudflare.com"
+            className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-[12px] text-[var(--ink-primary)] outline-none focus:border-[var(--border-focus)]"
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-[11.5px] text-[var(--ink-muted)]">
+            <span>Lệnh mở tunnel HTTPS nhanh</span>
+            <button
+              type="button"
+              onClick={() => copyText(tunnelCmd, setCopiedCmd)}
+              className="inline-flex items-center gap-1 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+            >
+              {copiedCmd ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+              <span>{copiedCmd ? 'Đã chép' : 'Chép lệnh'}</span>
+            </button>
+          </div>
+          <pre className="m-0 overflow-x-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-code-block)] px-3 py-2 font-mono text-[11.5px] text-[var(--ink-secondary)]">
+            {tunnelCmd}
+          </pre>
+        </div>
+      </div>
+    </div>
+  );
+}

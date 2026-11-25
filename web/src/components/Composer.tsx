@@ -1,0 +1,377 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowUp,
+  Check,
+  ChevronDown,
+  ImagePlus,
+  Square,
+  X,
+} from 'lucide-react';
+import type { ConfigOption, SlashCommandInfo } from '../types';
+
+export interface PendingImage {
+  mimeType: string;
+  dataBase64: string;
+  name: string;
+}
+
+function ConfigPopover({
+  option,
+  onSelect,
+}: {
+  option: ConfigOption;
+  onSelect: (value: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const activeChoice = option.options.find((c) => c.value === option.currentValue);
+  const label = activeChoice?.name ?? option.currentValue;
+
+  return (
+    <div ref={wrapRef} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="inline-flex max-w-[155px] items-center gap-1 rounded-lg px-2 py-1 text-[12px] font-medium text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+      >
+        <span className="truncate">{label}</span>
+        <ChevronDown className="h-3 w-3 shrink-0 opacity-60" />
+      </button>
+
+      {open && (
+        <>
+          {/* Mobile backdrop */}
+          <div
+            onClick={() => setOpen(false)}
+            className="fixed inset-0 z-40 bg-[var(--bg-backdrop)] sm:hidden"
+          />
+          <div
+            role="listbox"
+            aria-label={option.name}
+            className="fixed inset-x-3 bottom-3 z-50 max-h-[60dvh] overflow-y-auto rounded-2xl bg-[var(--bg-elevated)] p-1.5 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:bottom-full sm:left-0 sm:mb-2 sm:w-60 sm:max-h-72 sm:rounded-xl"
+          >
+            <div className="px-2.5 py-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+              {option.name}
+            </div>
+            {option.options.map((choice) => {
+              const selected = choice.value === option.currentValue;
+              return (
+                <button
+                  key={choice.value}
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  onClick={() => {
+                    setOpen(false);
+                    if (!selected) onSelect(choice.value);
+                  }}
+                  className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 sm:py-1.5 text-left text-[12.5px] transition ${
+                    selected
+                      ? 'bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
+                      : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate">{choice.name}</span>
+                    {choice.description && (
+                      <span className="block truncate text-[11px] text-[var(--ink-muted)]">
+                        {choice.description}
+                      </span>
+                    )}
+                  </span>
+                  {selected && <Check className="h-3.5 w-3.5 shrink-0 text-[var(--ink-primary)]" />}
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function ContextRing({ pct }: { pct: number }) {
+  const radius = 6.5;
+  const circumference = 2 * Math.PI * radius;
+  const clamped = Math.max(0, Math.min(100, pct));
+  const dashOffset = circumference * (1 - clamped / 100);
+  const stroke =
+    clamped >= 85
+      ? 'var(--status-error)'
+      : clamped >= 65
+        ? 'var(--status-working)'
+        : 'var(--ink-secondary)';
+
+  return (
+    <div
+      title={`Ngữ cảnh đã dùng: ${clamped}%`}
+      className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[11px] font-mono tabular-nums text-[var(--ink-muted)]"
+    >
+      <svg width="16" height="16" viewBox="0 0 18 18" className="-rotate-90">
+        <circle
+          cx="9"
+          cy="9"
+          r={radius}
+          fill="none"
+          stroke="var(--border-strong)"
+          strokeWidth="2"
+        />
+        <circle
+          cx="9"
+          cy="9"
+          r={radius}
+          fill="none"
+          stroke={stroke}
+          strokeWidth="2"
+          strokeDasharray={circumference}
+          strokeDashoffset={dashOffset}
+          strokeLinecap="round"
+        />
+      </svg>
+      <span className="hidden sm:inline">{clamped}%</span>
+    </div>
+  );
+}
+
+export function Composer({
+  prompt,
+  onPromptChange,
+  images,
+  onAddImages,
+  onRemoveImage,
+  configOptions,
+  slashCommands,
+  contextPct,
+  isRunning,
+  onSend,
+  onCancel,
+  onConfigChange,
+}: {
+  prompt: string;
+  onPromptChange: (value: string) => void;
+  images: PendingImage[];
+  onAddImages: (files: File[]) => void;
+  onRemoveImage: (index: number) => void;
+  configOptions: ConfigOption[];
+  slashCommands: SlashCommandInfo[];
+  contextPct: number | null;
+  isRunning: boolean;
+  onSend: () => void;
+  onCancel: () => void;
+  onConfigChange: (opt: ConfigOption, value: string) => void;
+}) {
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [slashIdx, setSlashIdx] = useState(0);
+
+  // Auto-grow textarea cleanly up to 180px
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
+  }, [prompt]);
+
+  const matchingSlash = useMemo(() => {
+    if (!prompt.startsWith('/') || prompt.includes(' ') || slashCommands.length === 0) {
+      return [];
+    }
+    const q = prompt.slice(1).toLowerCase();
+    return slashCommands
+      .filter((c) => c.name.toLowerCase().includes(q))
+      .slice(0, 6);
+  }, [prompt, slashCommands]);
+
+  const canSend = prompt.trim().length > 0 || images.length > 0;
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    const files: File[] = [];
+    for (const item of Array.from(items)) {
+      if (item.type.startsWith('image/')) {
+        const f = item.getAsFile();
+        if (f) files.push(f);
+      }
+    }
+    if (files.length > 0) {
+      e.preventDefault();
+      onAddImages(files);
+    }
+  };
+
+  return (
+    <div className="shrink-0 bg-[var(--bg-canvas)] px-3 sm:px-6 pt-2 pb-[max(0.85rem,env(safe-area-inset-bottom))]">
+      <div className="relative mx-auto w-full max-w-[46rem]">
+        {/* Live ACP slash command suggestions */}
+        {matchingSlash.length > 0 && (
+          <div className="absolute inset-x-0 bottom-full mb-2 z-30 rounded-xl bg-[var(--bg-elevated)] p-1.5 shadow-[var(--shadow-popover)]">
+            {matchingSlash.map((cmd, idx) => (
+              <button
+                key={cmd.name}
+                type="button"
+                onClick={() => {
+                  onPromptChange(`/${cmd.name} `);
+                  textareaRef.current?.focus();
+                }}
+                className={`flex w-full items-center gap-3 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] ${
+                  idx === slashIdx
+                    ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                    : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]'
+                }`}
+              >
+                <span className="font-mono font-medium text-[var(--ink-primary)]">/{cmd.name}</span>
+                <span className="truncate text-[11.5px] text-[var(--ink-muted)]">
+                  {cmd.description}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (canSend && !isRunning) onSend();
+          }}
+          className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-composer)] transition-colors focus-within:border-[var(--border-focus)]"
+        >
+          {images.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 px-3 pt-2.5">
+              {images.map((img, i) => (
+                <div
+                  key={`${img.name}-${i}`}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11.5px] text-[var(--ink-secondary)]"
+                >
+                  <span className="max-w-32 truncate">{img.name}</span>
+                  <button
+                    type="button"
+                    aria-label="Xóa ảnh"
+                    onClick={() => onRemoveImage(i)}
+                    className="text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <textarea
+            ref={textareaRef}
+            value={prompt}
+            onChange={(e) => {
+              onPromptChange(e.target.value);
+              setSlashIdx(0);
+            }}
+            onPaste={handlePaste}
+            onKeyDown={(e) => {
+              if (matchingSlash.length > 0) {
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  setSlashIdx((i) => (i + 1) % matchingSlash.length);
+                  return;
+                }
+                if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  setSlashIdx((i) => (i - 1 + matchingSlash.length) % matchingSlash.length);
+                  return;
+                }
+                if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+                  e.preventDefault();
+                  onPromptChange(`/${matchingSlash[slashIdx].name} `);
+                  return;
+                }
+              }
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                if (canSend && !isRunning) onSend();
+              }
+            }}
+            rows={1}
+            placeholder="Nhập yêu cầu cho Antigravity... (/ cho lệnh, dán ảnh trực tiếp)"
+            className="block w-full resize-none bg-transparent px-3.5 pt-3 pb-1.5 text-[14px] leading-relaxed text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none"
+          />
+
+          <div className="flex items-center justify-between gap-1.5 px-2 pb-2 pt-0.5">
+            <div className="flex min-w-0 flex-wrap items-center gap-0.5">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                onChange={(e) => {
+                  const files = e.target.files;
+                  if (files && files.length > 0) onAddImages(Array.from(files));
+                  e.target.value = '';
+                }}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                title="Đính kèm ảnh"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+              >
+                <ImagePlus className="h-4 w-4" />
+              </button>
+
+              {configOptions.map((opt) => (
+                <ConfigPopover
+                  key={opt.id}
+                  option={opt}
+                  onSelect={(val) => onConfigChange(opt, val)}
+                />
+              ))}
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              {contextPct !== null && <ContextRing pct={contextPct} />}
+
+              {isRunning ? (
+                <button
+                  type="button"
+                  onClick={onCancel}
+                  title="Dừng lượt hiện tại"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--status-error)]/35 bg-[var(--status-error-bg)] px-3 text-[12px] font-medium text-[var(--status-error)] transition hover:opacity-90"
+                >
+                  <Square className="h-3 w-3 fill-current" />
+                  <span>Dừng</span>
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={!canSend}
+                  aria-label="Gửi tin nhắn"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[var(--cta-fill)] text-[var(--cta-ink)] transition hover:bg-[var(--cta-fill-hover)] disabled:opacity-30"
+                >
+                  <ArrowUp className="h-4 w-4" strokeWidth={2.25} />
+                </button>
+              )}
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

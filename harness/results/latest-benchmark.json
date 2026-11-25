@@ -1,11 +1,11 @@
 {
-  "timestamp": "2026-11-25T16:43:30.396491800+00:00",
+  "timestamp": "2026-11-25T17:13:45.580819600+00:00",
   "mode": "full-local",
   "hardware": {
     "os": "windows",
     "arch": "x86_64",
     "cpuCores": 8,
-    "processRssMb": 31.44
+    "processRssMb": 25.42
   },
   "compliance": {
     "passed": true,
@@ -19,47 +19,47 @@
   },
   "vaultBench": {
     "datasetSessions": 11,
-    "datasetTranscriptFiles": 50,
-    "datasetTotalBytes": 12919773,
-    "linesTotal": 7033,
-    "linesParsed": 7033,
+    "datasetTranscriptFiles": 51,
+    "datasetTotalBytes": 13814166,
+    "linesTotal": 7515,
+    "linesParsed": 7515,
     "parseErrors": 0,
     "parseSuccessRatePct": 100.0,
     "summaryScan": {
       "runs": 11,
-      "p50Ms": 2.27,
-      "p95Ms": 10.52,
-      "minMs": 2.06,
-      "maxMs": 10.52,
+      "p50Ms": 7.35,
+      "p95Ms": 48.33,
+      "minMs": 3.58,
+      "maxMs": 48.33,
       "errorCount": 0
     },
     "transcriptParse": {
       "runs": 7,
-      "p50Ms": 56.56,
-      "p95Ms": 137.47,
-      "minMs": 53.04,
-      "maxMs": 137.47,
+      "p50Ms": 84.93,
+      "p95Ms": 100.3,
+      "minMs": 80.88,
+      "maxMs": 100.3,
       "errorCount": 0
     },
-    "throughputMbPerSec": 217.84
+    "throughputMbPerSec": 155.12
   },
   "wsRelayBench": {
     "messagesSent": 500,
     "messagesReceived": 500,
     "droppedMessages": 0,
     "replayVerified": true,
-    "e2eWallMs": 47.35,
-    "throughputMsgsPerSec": 10560.29,
-    "perMsgP50Us": 91.3,
-    "perMsgP95Us": 118.6
+    "e2eWallMs": 62.23,
+    "throughputMsgsPerSec": 8034.72,
+    "perMsgP50Us": 115.1,
+    "perMsgP95Us": 169.8
   },
   "acpBench": {
     "agyAvailable": true,
     "agyVersion": "1.5.17",
     "sessionListCount": 11,
-    "initAndListMs": 2393.16,
+    "initAndListMs": 1868.51,
     "resumeSessionId": "f14d28e4-0688-461a-be5c-aa30fb01aed6",
-    "resumeMs": 69.34,
+    "resumeMs": 37.84,
     "errorCount": 0
   }
 }

@@ -1,0 +1,91 @@
+/* GravityHub Design Tokens — Single Source of Truth (Audited WCAG AA/AAA) */
+
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --font-sans: 'Be Vietnam Pro Variable', 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
+
+  --ease-out-expo: cubic-bezier(0.19, 1, 0.22, 1);
+  --dur-fast: 140ms;
+  --dur-base: 220ms;
+
+  --bg-canvas: #0c0c0d;
+  --bg-sidebar: #111113;
+  --bg-elevated: #18181b;
+  --bg-hover: #1f1f23;
+  --bg-active: #252529;
+  --bg-user-bubble: #1a1a1e;
+  --bg-code-block: #131316;
+  --bg-inline-code: #1d1d21;
+  --bg-composer: #141417;
+  --bg-backdrop: rgba(0, 0, 0, 0.62);
+
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.15);
+  --border-focus: rgba(255, 255, 255, 0.28);
+
+  --ink-primary: #f2f2f4;
+  --ink-body: #dcdce0;
+  --ink-secondary: #a1a1aa;
+  --ink-muted: #7c7c86;
+
+  --cta-fill: #f4f4f5;
+  --cta-fill-hover: #ffffff;
+  --cta-ink: #0c0c0d;
+
+  --link: #7ab3ff;
+  --status-working: #eab308;
+  --status-working-bg: rgba(234, 179, 8, 0.12);
+  --status-approval: #f97316;
+  --status-approval-ink: #fdba74;
+  --status-approval-bg: #2a160a;
+  --status-success: #4ade80;
+  --status-error: #f87171;
+  --status-error-bg: #2b1215;
+
+  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.48), 0 0 0 1px var(--border-strong);
+  --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.65), 0 0 0 1px var(--border-strong);
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+
+  --bg-canvas: #ffffff;
+  --bg-sidebar: #f7f7f8;
+  --bg-elevated: #ffffff;
+  --bg-hover: #ededf0;
+  --bg-active: #e5e5ea;
+  --bg-user-bubble: #f3f3f5;
+  --bg-code-block: #f6f6f8;
+  --bg-inline-code: #ededf0;
+  --bg-composer: #ffffff;
+  --bg-backdrop: rgba(15, 15, 20, 0.42);
+
+  --border-subtle: rgba(0, 0, 0, 0.08);
+  --border-strong: rgba(0, 0, 0, 0.15);
+  --border-focus: rgba(0, 0, 0, 0.34);
+
+  --ink-primary: #111113;
+  --ink-body: #232329;
+  --ink-secondary: #52525b;
+  --ink-muted: #6b6b76;
+
+  --cta-fill: #141416;
+  --cta-fill-hover: #27272a;
+  --cta-ink: #ffffff;
+
+  --link: #1d5bbf;
+  --status-working: #b45309;
+  --status-working-bg: rgba(180, 83, 9, 0.1);
+  --status-approval: #c2410c;
+  --status-approval-ink: #9a3412;
+  --status-approval-bg: #fff7ed;
+  --status-success: #15803d;
+  --status-error: #b91c1c;
+  --status-error-bg: #fef2f2;
+
+  --shadow-popover: 0 10px 28px rgba(15, 15, 25, 0.12), 0 0 0 1px var(--border-strong);
+  --shadow-modal: 0 24px 60px rgba(15, 15, 25, 0.18), 0 0 0 1px var(--border-strong);
+}

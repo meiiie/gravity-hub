@@ -1,0 +1,76 @@
+{
+  "meta": {
+    "name": "GravityHub Design System",
+    "version": "2.0.0",
+    "references": ["Orca Desktop & Mobile", "Antigravity Native", "Linear", "Zed"],
+    "typography": {
+      "sans": "'Be Vietnam Pro Variable', 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+      "mono": "'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, 'Cascadia Code', Consolas, monospace"
+    },
+    "motion": {
+      "easeOutExpo": "cubic-bezier(0.19, 1, 0.22, 1)",
+      "durationFast": "140ms",
+      "durationBase": "220ms"
+    }
+  },
+  "themes": {
+    "dark": {
+      "label": "Obsidian",
+      "bgCanvas": "#0c0c0d",
+      "bgSidebar": "#111113",
+      "bgElevated": "#18181b",
+      "bgHover": "#1f1f23",
+      "bgActive": "#252529",
+      "bgUserBubble": "#1a1a1e",
+      "bgCodeBlock": "#131316",
+      "bgInlineCode": "#1d1d21",
+      "bgComposer": "#141417",
+      "borderSubtle": "#232327",
+      "borderStrong": "#34343b",
+      "inkPrimary": "#f2f2f4",
+      "inkBody": "#dcdce0",
+      "inkSecondary": "#a1a1aa",
+      "inkMuted": "#7c7c86",
+      "ctaFill": "#f4f4f5",
+      "ctaInk": "#0c0c0d",
+      "link": "#7ab3ff",
+      "statusWorking": "#eab308",
+      "statusWorkingBg": "#27210d",
+      "statusApproval": "#f97316",
+      "statusApprovalInk": "#fdba74",
+      "statusApprovalBg": "#2a160a",
+      "statusSuccess": "#4ade80",
+      "statusError": "#f87171",
+      "statusErrorBg": "#2b1215"
+    },
+    "light": {
+      "label": "Paper",
+      "bgCanvas": "#ffffff",
+      "bgSidebar": "#f7f7f8",
+      "bgElevated": "#ffffff",
+      "bgHover": "#ededf0",
+      "bgActive": "#e5e5ea",
+      "bgUserBubble": "#f3f3f5",
+      "bgCodeBlock": "#f6f6f8",
+      "bgInlineCode": "#ededf0",
+      "bgComposer": "#ffffff",
+      "borderSubtle": "#e5e5e9",
+      "borderStrong": "#cfcfd6",
+      "inkPrimary": "#111113",
+      "inkBody": "#232329",
+      "inkSecondary": "#52525b",
+      "inkMuted": "#6b6b76",
+      "ctaFill": "#141416",
+      "ctaInk": "#ffffff",
+      "link": "#1d5bbf",
+      "statusWorking": "#b45309",
+      "statusWorkingBg": "#fef3c7",
+      "statusApproval": "#c2410c",
+      "statusApprovalInk": "#9a3412",
+      "statusApprovalBg": "#fff7ed",
+      "statusSuccess": "#15803d",
+      "statusError": "#b91c1c",
+      "statusErrorBg": "#fef2f2"
+    }
+  }
+}

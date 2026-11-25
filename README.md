@@ -2,9 +2,10 @@
 
 High-performance **Rust** local control plane and installable **Web / Mobile PWA** for remotely driving Google Antigravity (App & CLI via native ACP) with sub-millisecond relay latency, minimal memory footprint, and an extensible `AgentAdapter` architecture ready for Codex and Claude Code.
 
-- **Single native binary**: `6.68 MB` (`gravity-hub.exe` with embedded React 19 + Tailwind v4 PWA)
+- **Single native binary**: `7.26 MB` (`gravity-hub.exe` with embedded React 19 + Tailwind v4 PWA, offline `Be Vietnam Pro` & `JetBrains Mono` fonts, and client-side QR pairing)
 - **Zero `unsafe` Rust**: `#![forbid(unsafe_code)]` across all workspace crates
 - **All Antigravity sessions, grouped by real project**: merges Antigravity App (`~/.gemini/antigravity`) and CLI (`~/.gemini/antigravity-cli`) sessions with native `agy acp` `session/list` and `session/resume`
+- **Orca × Antigravity open-canvas UX**: dual WCAG-audited themes (`Obsidian` dark & `Paper` light), collapsed inline activity step rails, custom popover / mobile bottom-sheet selectors, `Ctrl+K` Command Palette, session Inspector with turn outline, and mobile-first inbox navigation
 - **Resilient mobile streaming**: monotonic sequenced `EventBus` with per-session ring-buffer replay (`after_seq`) so flaky 4G/Wi-Fi reconnects drop zero streamed tokens
 
 ## Architecture
@@ -21,16 +22,18 @@ flowchart LR
 
 ## Measured Performance (`--release`, Real Local Dataset)
 
-Measured by `cargo run --release -p gravity-harness -- --all` on Windows x86_64 (8 CPU cores, `agy 1.5.17`, 50 real Antigravity transcript files totaling `12.32 MB` / `7,033` JSONL lines). Full methodology and ranges in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+Measured by `cargo run --release -p gravity-harness -- --all` on Windows x86_64 (8 CPU cores, `agy 1.5.17`, 51 real Antigravity transcript files totaling `13.17 MB` / `7,515` JSONL lines). Full methodology and ranges in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 | Metric | Measured Result | Runs | Errors |
 | --- | --- | --- | --- |
-| Release single-binary size (with embedded PWA) | **6.68 MB** | — | 0 |
-| Vault SQLite cold summary scan (P50 / P95) | **2.27 ms** / **10.52 ms** | 11 | 0 |
-| Full JSONL transcript parse (`12.32 MB`, 50 files, P50) | **56.56 ms** (**217.84 MB/s**) | 7 | 0 (100% parsed) |
-| WebSocket live relay RTT (P50 / P95) | **91.3 µs** / **118.6 µs** (**10,560 msg/s**) | 500 | 0 dropped |
-| Warm multiplexed ACP `session/resume` | **69.34 ms** | 1 | 0 |
+| Release single-binary size (PWA + offline fonts + QR) | **7.26 MB** | — | 0 |
+| Harness process RSS | **25.42 MB** | — | 0 |
+| Vault SQLite summary scan (P50 / P95) | **7.35 ms** / **48.33 ms** | 11 | 0 |
+| Full JSONL transcript parse (`13.17 MB`, 51 files, P50) | **84.93 ms** (**155.12 MB/s**) | 7 | 0 (100% parsed) |
+| WebSocket live relay RTT (P50 / P95) | **115.1 µs** / **169.8 µs** (**8,035 msg/s**) | 500 | 0 dropped |
+| Warm multiplexed ACP `session/resume` | **37.84 ms** | 1 | 0 |
 | Security & compliance audit (Auth, WS, traversal, `unsafe`) | **6 / 6 PASS** | — | 0 |
+| Design Lab WCAG contrast + 3-viewport Playwright QA | **24 / 24 PASS** | — | 0 |
 
 ## Quickstart
 
@@ -70,7 +73,8 @@ GravityHub/
 │   ├── gravity-adapter/        # AgentAdapter trait + multiplexed `agy acp` JSON-RPC client
 │   ├── gravity-core/           # HubRuntime, EventBus ring buffer, SQLite WAL state DB
 │   └── gravity-server/         # Axum HTTP/WS server, constant-time auth, embedded PWA binary
-├── web/                        # React 19 + Vite + Tailwind v4 Mobile/Desktop PWA
+├── lab/                        # Design Lab: WCAG sRGB contrast auditor & single-source tokens
+├── web/                        # Modular React 19 + Vite + Tailwind v4 Mobile/Desktop PWA
 ├── harness/                    # Compliance audit & reproducible benchmark harness
 └── docs/                       # ARCHITECTURE.md, BENCHMARKS.md, RUNBOOK.md
 ```

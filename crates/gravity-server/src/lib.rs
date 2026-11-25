@@ -74,6 +74,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/healthz", get(healthz))
         .route("/api/auth/pair", post(auth_pair))
         .route("/api/auth/status", get(auth_status))
+        .route("/api/auth/pair-info", get(auth_pair_info))
         .route("/api/health", get(api_health))
         .route(
             "/api/projects",
@@ -132,6 +133,13 @@ async fn healthz() -> impl IntoResponse {
 async fn auth_status(State(state): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
     let authenticated = state.auth.authorize_headers(&headers, None);
     Json(json!({ "authenticated": authenticated }))
+}
+
+async fn auth_pair_info(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(r) = require_auth(&state, &headers, None) {
+        return r;
+    }
+    Json(json!({ "token": state.auth.token() })).into_response()
 }
 
 async fn auth_pair(State(state): State<AppState>, Json(body): Json<PairRequest>) -> Response {
