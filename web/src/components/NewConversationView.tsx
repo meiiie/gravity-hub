@@ -65,6 +65,7 @@ export function NewConversationView({
   onSelectProjectKey,
   prompt,
   onPromptChange,
+  promptHistory,
   images,
   onAddImages,
   onRemoveImage,
@@ -82,6 +83,7 @@ export function NewConversationView({
   onSelectProjectKey: (key: string) => void;
   prompt: string;
   onPromptChange: (value: string) => void;
+  promptHistory?: string[];
   images: PendingImage[];
   onAddImages: (files: File[]) => void;
   onRemoveImage: (index: number) => void;
@@ -259,6 +261,7 @@ export function NewConversationView({
           <Composer
             prompt={prompt}
             onPromptChange={onPromptChange}
+            promptHistory={promptHistory}
             images={images}
             onAddImages={onAddImages}
             onRemoveImage={onRemoveImage}

@@ -120,6 +120,36 @@ export function useSmartAutoScroll() {
     el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
   }, []);
 
+  /** Captures exact scroll state so switching sessions preserves mid-history reading depth. */
+  const getScrollSnapshot = useCallback(() => {
+    const el = containerRef.current;
+    return {
+      scrollTop: el ? el.scrollTop : 0,
+      pinned: pinnedRef.current,
+    };
+  }, []);
+
+  /** Restores a previously saved mid-conversation scroll offset without jumping to bottom. */
+  const restoreScrollPosition = useCallback((scrollTop: number) => {
+    pinnedRef.current = false;
+    const el = containerRef.current;
+    if (!el) return;
+    el.scrollTop = scrollTop;
+    lastScrollTopRef.current = el.scrollTop;
+    const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (dist <= PIN_THRESHOLD_PX) {
+      pinnedRef.current = true;
+      setShowJumpPill(false);
+    } else {
+      setShowJumpPill(true);
+    }
+    const nowTop = el.scrollTop > TOP_SHADOW_THRESHOLD_PX;
+    if (nowTop !== scrolledFromTopRef.current) {
+      scrolledFromTopRef.current = nowTop;
+      setScrolledFromTop(nowTop);
+    }
+  }, []);
+
   return {
     containerRef,
     showJumpPill,
@@ -133,6 +163,8 @@ export function useSmartAutoScroll() {
     followIfPinned,
     jumpToBottomInstant,
     jumpToBottomSmooth,
+    getScrollSnapshot,
+    restoreScrollPosition,
     measureDistanceFromBottom,
   };
 }

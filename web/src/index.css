@@ -58,11 +58,11 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* SOTA CSS layout containment for off-screen historical turns (1,000+ turns at 60/120fps) */
+/* SOTA CSS layout+paint containment for off-screen historical turns (1,000+ turns at 60/120fps) */
 .gh-turn-section {
   content-visibility: auto;
   contain-intrinsic-size: auto 240px;
-  contain: layout style;
+  contain: layout style paint;
 }
 
 /* Smooth GPU-composited popover & bottom-sheet entrance */
@@ -428,6 +428,13 @@
   color: var(--ink-muted);
 }
 
+.gh-code-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.gh-code-btn,
 .gh-code-copy {
   background: transparent;
   border: 0;
@@ -439,9 +446,24 @@
   transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 
+.gh-code-btn:hover,
 .gh-code-copy:hover {
   background-color: var(--bg-hover);
   color: var(--ink-primary);
+}
+
+.gh-code-btn[data-active='1'] {
+  background-color: var(--bg-active);
+  color: var(--ink-primary);
+}
+
+.gh-code-copied {
+  color: var(--status-success) !important;
+}
+
+.gh-code-wrapped pre {
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .gh-code-wrap pre {

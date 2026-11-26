@@ -4,6 +4,7 @@ import { api } from './api';
 import { CommandPalette } from './components/CommandPalette';
 import { Composer, type PendingImage } from './components/Composer';
 import { InspectorDrawer } from './components/InspectorDrawer';
+import { prewarmMarkdownBlocks } from './components/MarkdownView';
 import { NewConversationView } from './components/NewConversationView';
 import { type MainViewKind, Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
@@ -42,6 +43,24 @@ interface NavEntry {
   view: MainViewKind;
   sessionId: string | null;
   projectKey?: string | null;
+}
+
+interface CachedSession {
+  detail: SessionDetail;
+  etag: string | null;
+}
+
+function useIsDesktop(): boolean {
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 768px)').matches : true
+  );
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 768px)');
+    const onChange = () => setIsDesktop(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  return isDesktop;
 }
 
 const DEFAULT_SETTINGS: HubSettings = {
@@ -85,6 +104,7 @@ function playSoftChime() {
 
 export default function App() {
   const { theme, setTheme, toggleTheme } = useTheme();
+  const isDesktop = useIsDesktop();
 
   const [authReady, setAuthReady] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
@@ -125,6 +145,7 @@ export default function App() {
 
   const [wsConnected, setWsConnected] = useState(false);
   const [toast, setToast] = useState<{ msg: string; kind: 'info' | 'error' } | null>(null);
+  const [promptHistory, setPromptHistory] = useState<string[]>([]);
 
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
   const [inspectorOpen, setInspectorOpen] = useState(false);
@@ -142,12 +163,18 @@ export default function App() {
   const streamThoughtBufRef = useRef('');
   const rafFlushRef = useRef<number | null>(null);
   const draftsByKeyRef = useRef<Record<string, string>>({});
-  const sessionCacheRef = useRef<Map<string, SessionDetail>>(new Map());
+  const scrollPosBySessionRef = useRef<Map<string, { scrollTop: number; pinned: boolean }>>(
+    new Map()
+  );
+  const sessionCacheRef = useRef<Map<string, CachedSession>>(new Map());
   const prefetchingRef = useRef<Set<string>>(new Set());
   const progressBarRef = useRef<HTMLDivElement | null>(null);
   const mainRef = useRef<HTMLElement | null>(null);
+  const mobileUnderlayRef = useRef<HTMLDivElement | null>(null);
+  const mobileScrimRef = useRef<HTMLDivElement | null>(null);
   const edgeSwipeRef = useRef<{ x: number; y: number; t: number; locked: 'x' | 'y' | null } | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
+  const sheetBackdropRef = useRef<HTMLDivElement | null>(null);
   const sheetDragRef = useRef<{ y: number; t: number } | null>(null);
 
   const {
@@ -163,6 +190,8 @@ export default function App() {
     followIfPinned,
     jumpToBottomInstant,
     jumpToBottomSmooth,
+    getScrollSnapshot,
+    restoreScrollPosition,
   } = useSmartAutoScroll();
 
   activeIdRef.current = activeSessionId;
@@ -260,24 +289,47 @@ export default function App() {
     );
   }, []);
 
-  // Bounded LRU cache (12 sessions) for 1-frame (<20ms) instant switching + SWR background refresh
-  const storeSessionCache = useCallback((d: SessionDetail) => {
+  // Bounded LRU cache (12 sessions) with ETag + idle pre-grouping & Markdown pre-warming
+  const storeSessionCache = useCallback((d: SessionDetail, etag?: string | null) => {
     const cache = sessionCacheRef.current;
+    const prev = cache.get(d.summary.id);
+    const nextEtag = etag !== undefined ? etag : (prev?.etag ?? null);
     cache.delete(d.summary.id);
-    cache.set(d.summary.id, d);
+    cache.set(d.summary.id, { detail: d, etag: nextEtag });
     if (cache.size > 12) {
       const oldest = cache.keys().next().value;
       if (oldest !== undefined) cache.delete(oldest);
     }
+
+    // Idle pre-group turns + warm tail Markdown HTML so clicking a hovered session is ~1 frame
+    const warmSession = () => {
+      const grouped = groupTimelineIntoTurns(d.items);
+      extractSessionFileChanges(grouped);
+      const tailTexts: string[] = [];
+      for (const t of grouped.slice(-8)) {
+        for (const seg of t.segments) {
+          if (seg.kind === 'assistant' && seg.text) tailTexts.push(seg.text);
+        }
+      }
+      prewarmMarkdownBlocks(tailTexts);
+    };
+    const ric = (window as unknown as { requestIdleCallback?: (cb: () => void) => number })
+      .requestIdleCallback;
+    if (ric) ric(warmSession);
+    else window.setTimeout(warmSession, 32);
   }, []);
 
   const prefetchSession = useCallback(
     (sessionId: string) => {
-      if (sessionCacheRef.current.has(sessionId) || prefetchingRef.current.has(sessionId)) return;
+      if (prefetchingRef.current.has(sessionId)) return;
+      const existing = sessionCacheRef.current.get(sessionId);
+      if (existing) return;
       prefetchingRef.current.add(sessionId);
       api
-        .getSession(sessionId)
-        .then((d) => storeSessionCache(d))
+        .getSession(sessionId, null)
+        .then((res) => {
+          if (!res.notModified) storeSessionCache(res.detail, res.etag);
+        })
         .catch(() => undefined)
         .finally(() => {
           prefetchingRef.current.delete(sessionId);
@@ -287,8 +339,7 @@ export default function App() {
   );
 
   // 120Hz GPU reading progress hairline updated via direct ref transform (0 React re-renders)
-  const onCanvasScroll = useCallback(() => {
-    handleTimelineScroll();
+  const syncProgressBar = useCallback(() => {
     const scroller = scrollContainerRef.current;
     const bar = progressBarRef.current;
     if (!scroller || !bar) return;
@@ -299,7 +350,12 @@ export default function App() {
       const ratio = Math.max(0, Math.min(1, scroller.scrollTop / scrollable));
       bar.style.transform = `scaleX(${ratio.toFixed(4)})`;
     }
-  }, [handleTimelineScroll, scrollContainerRef]);
+  }, [scrollContainerRef]);
+
+  const onCanvasScroll = useCallback(() => {
+    handleTimelineScroll();
+    syncProgressBar();
+  }, [handleTimelineScroll, syncProgressBar]);
 
   const pushNav = useCallback((entry: NavEntry) => {
     setNavHistory((prev) => {
@@ -412,16 +468,24 @@ export default function App() {
           if (reconnected) {
             const sid = activeIdRef.current;
             void refreshProjects();
+            const cachedEntry = sessionCacheRef.current.get(sid);
             api
-              .getSession(sid)
-              .then((fresh) => {
+              .getSession(sid, cachedEntry?.etag ?? null)
+              .then((res) => {
+                if (res.notModified) return;
+                storeSessionCache(res.detail, res.etag);
                 if (activeIdRef.current === sid) {
                   setDetail((cur) =>
                     cur
-                      ? { ...fresh, configOptions: fresh.configOptions.length ? fresh.configOptions : cur.configOptions }
-                      : fresh
+                      ? {
+                          ...res.detail,
+                          configOptions: res.detail.configOptions.length
+                            ? res.detail.configOptions
+                            : cur.configOptions,
+                        }
+                      : res.detail
                   );
-                  lastSeqRef.current = fresh.latestSeq;
+                  lastSeqRef.current = res.detail.latestSeq;
                 }
               })
               .catch(() => undefined);
@@ -608,14 +672,17 @@ export default function App() {
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
       wsRef.current?.close();
     };
-  }, [authenticated, refreshProjects, showToast, scheduleStreamFlush, resetStreamBuffers, followIfPinned]);
+  }, [authenticated, refreshProjects, showToast, scheduleStreamFlush, resetStreamBuffers, followIfPinned, storeSessionCache]);
 
-  // 3. Open session with instant SWR cache hit (<20ms) + silent background revalidation & ACP attach
+  // 3. Open session with instant SWR cache hit + zero-byte ETag 304 revalidation + scroll memory
   const openSession = useCallback(
     async (sessionId: string, recordHistory = true) => {
       const prevId = activeIdRef.current;
-      if (prevId && prevId !== sessionId && wsRef.current?.readyState === WebSocket.OPEN) {
-        wsRef.current.send(JSON.stringify({ type: 'unsubscribe', session_id: prevId }));
+      if (prevId && prevId !== sessionId) {
+        scrollPosBySessionRef.current.set(prevId, getScrollSnapshot());
+        if (wsRef.current?.readyState === WebSocket.OPEN) {
+          wsRef.current.send(JSON.stringify({ type: 'unsubscribe', session_id: prevId }));
+        }
       }
       setActiveView('session');
       setMobileShowContent(true);
@@ -626,7 +693,8 @@ export default function App() {
         pushNav({ view: 'session', sessionId });
       }
 
-      const cached = sessionCacheRef.current.get(sessionId);
+      const cachedEntry = sessionCacheRef.current.get(sessionId);
+      const cached = cachedEntry?.detail;
       if (cached) {
         setDetail(cached);
         setApprovals(cached.pendingApprovals);
@@ -642,41 +710,44 @@ export default function App() {
       }
 
       try {
-        const d = await api.getSession(sessionId);
-        storeSessionCache(d);
-        if (activeIdRef.current !== sessionId) return;
-        setDetail((cur) => {
-          if (
-            cur &&
-            cur.summary.id === d.summary.id &&
-            cur.items.length === d.items.length &&
-            cur.summary.status === d.summary.status &&
-            cur.summary.updatedAt === d.summary.updatedAt &&
-            cur.summary.title === d.summary.title &&
-            cur.summary.hasBackgroundTasks === d.summary.hasBackgroundTasks
-          ) {
-            return cur.configOptions.length > 0 || d.configOptions.length === 0
-              ? cur
-              : { ...cur, configOptions: d.configOptions };
+        const res = await api.getSession(sessionId, cachedEntry?.etag ?? null);
+        if (!res.notModified) {
+          const d = res.detail;
+          storeSessionCache(d, res.etag);
+          if (activeIdRef.current !== sessionId) return;
+          setDetail((cur) => {
+            if (
+              cur &&
+              cur.summary.id === d.summary.id &&
+              cur.items.length === d.items.length &&
+              cur.summary.status === d.summary.status &&
+              cur.summary.updatedAt === d.summary.updatedAt &&
+              cur.summary.title === d.summary.title &&
+              cur.summary.hasBackgroundTasks === d.summary.hasBackgroundTasks
+            ) {
+              return cur.configOptions.length > 0 || d.configOptions.length === 0
+                ? cur
+                : { ...cur, configOptions: d.configOptions };
+            }
+            return cur && cur.configOptions.length > 0 && d.configOptions.length === 0
+              ? { ...d, configOptions: cur.configOptions }
+              : d;
+          });
+          setApprovals(d.pendingApprovals);
+          lastSeqRef.current = d.latestSeq;
+          if (!cached && wsRef.current?.readyState === WebSocket.OPEN) {
+            wsRef.current.send(
+              JSON.stringify({ type: 'subscribe', session_id: sessionId, after_seq: d.latestSeq })
+            );
           }
-          return cur && cur.configOptions.length > 0 && d.configOptions.length === 0
-            ? { ...d, configOptions: cur.configOptions }
-            : d;
-        });
-        setApprovals(d.pendingApprovals);
-        lastSeqRef.current = d.latestSeq;
-        if (!cached && wsRef.current?.readyState === WebSocket.OPEN) {
-          wsRef.current.send(
-            JSON.stringify({ type: 'subscribe', session_id: sessionId, after_seq: d.latestSeq })
-          );
         }
         api
           .attachSession(sessionId)
-          .then((res) => {
-            if (res.configOptions.length > 0) {
+          .then((att) => {
+            if (att.configOptions.length > 0) {
               setDetail((cur) => {
                 if (!cur || cur.summary.id !== sessionId) return cur;
-                const updated = { ...cur, configOptions: res.configOptions };
+                const updated = { ...cur, configOptions: att.configOptions };
                 storeSessionCache(updated);
                 return updated;
               });
@@ -691,20 +762,42 @@ export default function App() {
         setLoadingSession(false);
       }
     },
-    [showToast, resetStreamBuffers, pushNav, storeSessionCache]
+    [showToast, resetStreamBuffers, pushNav, storeSessionCache, getScrollSnapshot]
   );
 
-  // Guaranteed post-commit snap-to-bottom whenever a session finishes loading
-  // (including a second-frame settle for `content-visibility: auto` height estimation).
+  // Post-commit scroll positioning: restore saved mid-history offset OR snap cleanly to bottom,
+  // and sync the 120Hz reading progress bar immediately so it never flashes stale state.
   useLayoutEffect(() => {
     if (activeView !== 'session' || loadingSession || !detail) return;
+    const saved = scrollPosBySessionRef.current.get(detail.summary.id);
+    if (saved && !saved.pinned && saved.scrollTop > 0) {
+      restoreScrollPosition(saved.scrollTop);
+      syncProgressBar();
+      const id = window.requestAnimationFrame(() => {
+        restoreScrollPosition(saved.scrollTop);
+        syncProgressBar();
+      });
+      return () => window.cancelAnimationFrame(id);
+    }
     jumpToBottomInstant();
+    syncProgressBar();
     const id1 = window.requestAnimationFrame(() => {
       jumpToBottomInstant();
-      window.requestAnimationFrame(() => jumpToBottomInstant());
+      syncProgressBar();
+      window.requestAnimationFrame(() => {
+        jumpToBottomInstant();
+        syncProgressBar();
+      });
     });
     return () => window.cancelAnimationFrame(id1);
-  }, [activeView, loadingSession, detail?.summary.id, jumpToBottomInstant]);
+  }, [
+    activeView,
+    loadingSession,
+    detail?.summary.id,
+    jumpToBottomInstant,
+    restoreScrollPosition,
+    syncProgressBar,
+  ]);
 
   const openNewConversation = useCallback(
     (projectKey?: string, recordHistory = true) => {
@@ -780,6 +873,33 @@ export default function App() {
           navigateHistory(1);
           return;
         }
+        if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && activeView === 'session') {
+          const scroller = scrollContainerRef.current;
+          if (!scroller) return;
+          const nodes = Array.from(scroller.querySelectorAll<HTMLElement>('section[id^="turn-"]'));
+          if (nodes.length === 0) return;
+          e.preventDefault();
+          const scrollerRect = scroller.getBoundingClientRect();
+          const curTop = scrollerRect.top + 32;
+          if (e.key === 'ArrowUp') {
+            for (let i = nodes.length - 1; i >= 0; i -= 1) {
+              if (nodes[i].getBoundingClientRect().top < curTop - 12) {
+                nodes[i].scrollIntoView({ behavior: 'smooth', block: 'start' });
+                return;
+              }
+            }
+            scroller.scrollTo({ top: 0, behavior: 'smooth' });
+          } else {
+            for (let i = 0; i < nodes.length; i += 1) {
+              if (nodes[i].getBoundingClientRect().top > curTop + 12) {
+                nodes[i].scrollIntoView({ behavior: 'smooth', block: 'start' });
+                return;
+              }
+            }
+            jumpToBottomSmooth();
+          }
+          return;
+        }
       }
 
       if (!(e.ctrlKey || e.metaKey)) return;
@@ -803,7 +923,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [openNewConversation, navigateHistory, activeView, detail]);
+  }, [openNewConversation, navigateHistory, activeView, detail, scrollContainerRef, jumpToBottomSmooth]);
 
   const detailItems = detail?.items;
   const turns = useMemo(
@@ -860,6 +980,11 @@ export default function App() {
     const text = prompt.trim();
     const attached = images.map(({ mimeType, dataBase64 }) => ({ mimeType, dataBase64 }));
 
+    if (text) {
+      setPromptHistory((prev) =>
+        prev[prev.length - 1] === text ? prev : [...prev.slice(-29), text]
+      );
+    }
     draftsByKeyRef.current['__new__'] = '';
     setPrompt('');
     setImages([]);
@@ -940,7 +1065,13 @@ export default function App() {
     if (!activeSessionId || (!prompt.trim() && images.length === 0)) return;
     const text = prompt.trim();
     const attached = images.map(({ mimeType, dataBase64 }) => ({ mimeType, dataBase64 }));
+    if (text) {
+      setPromptHistory((prev) =>
+        prev[prev.length - 1] === text ? prev : [...prev.slice(-29), text]
+      );
+    }
     draftsByKeyRef.current[activeSessionId] = '';
+    scrollPosBySessionRef.current.delete(activeSessionId);
     setPrompt('');
     setImages([]);
     setSending(true);
@@ -1094,28 +1225,63 @@ export default function App() {
   );
 
   return (
-    <div className="flex h-dvh w-screen overflow-hidden bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
-      {/* Desktop persistent collapsible sidebar */}
-      {desktopSidebarOpen && (
-        <aside className="hidden md:block w-[272px] shrink-0 h-full border-r border-[var(--border-subtle)]">
-          {sidebarNode}
+    <div className="relative flex h-dvh w-screen overflow-hidden bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
+      {/* Desktop smooth-gliding collapsible sidebar (single DOM mount on desktop only) */}
+      {isDesktop && (
+        <aside
+          aria-hidden={!desktopSidebarOpen}
+          className={`shrink-0 h-full overflow-hidden transition-[width,opacity] duration-200 ease-[var(--ease-out-expo)] ${
+            desktopSidebarOpen
+              ? 'w-[272px] opacity-100 border-r border-[var(--border-subtle)]'
+              : 'w-0 opacity-0 border-r-0 pointer-events-none'
+          }`}
+        >
+          <div className="h-full w-[272px]">{sidebarNode}</div>
         </aside>
       )}
 
-      {/* Mobile-first inbox: when no content screen is active on mobile, show full-screen Projects list */}
-      {!mobileShowContent && (
-        <div className="h-full w-full md:hidden">{sidebarNode}</div>
+      {/* Mobile inbox & iOS-grade GPU parallax underlay revealed live during edge swipe-back */}
+      {!isDesktop && (
+        <div
+          ref={mobileUnderlayRef}
+          aria-hidden={mobileShowContent}
+          style={
+            mobileShowContent
+              ? { visibility: 'hidden', transform: 'translate3d(-22%, 0, 0)' }
+              : undefined
+          }
+          className={`${
+            mobileShowContent ? 'fixed inset-0 z-0 will-change-transform' : 'relative h-full w-full'
+          }`}
+        >
+          {sidebarNode}
+          {mobileShowContent && (
+            <div
+              ref={mobileScrimRef}
+              style={{ opacity: 0.45 }}
+              className="pointer-events-none fixed inset-0 bg-black will-change-[opacity]"
+            />
+          )}
+        </div>
       )}
 
-      {/* Main canvas with 120Hz GPU-tracked mobile edge swipe-back */}
+      {/* Main canvas with 120Hz GPU-tracked iOS parallax edge swipe-back */}
       <main
         ref={mainRef}
         onTouchStart={(e) => {
+          if (isDesktop) return;
           const t = e.touches[0];
           if (t && t.clientX <= 32) {
             edgeSwipeRef.current = { x: t.clientX, y: t.clientY, t: performance.now(), locked: null };
             if (mainRef.current) {
               mainRef.current.style.transition = 'none';
+            }
+            if (mobileUnderlayRef.current) {
+              mobileUnderlayRef.current.style.transition = 'none';
+              mobileUnderlayRef.current.style.visibility = 'visible';
+            }
+            if (mobileScrimRef.current) {
+              mobileScrimRef.current.style.transition = 'none';
             }
           }
         }}
@@ -1131,13 +1297,26 @@ export default function App() {
             }
           }
           if (st.locked === 'x' && dx > 0) {
-            mainRef.current.style.transform = `translate3d(${Math.min(dx, window.innerWidth)}px, 0, 0)`;
+            const w = Math.max(1, window.innerWidth);
+            const clamped = Math.min(dx, w);
+            const progress = clamped / w;
+            mainRef.current.style.transform = `translate3d(${clamped}px, 0, 0)`;
+            mainRef.current.style.boxShadow = '-12px 0 36px rgba(0, 0, 0, 0.48)';
+            if (mobileUnderlayRef.current) {
+              const parallaxPct = -22 * (1 - progress);
+              mobileUnderlayRef.current.style.transform = `translate3d(${parallaxPct.toFixed(2)}%, 0, 0)`;
+            }
+            if (mobileScrimRef.current) {
+              mobileScrimRef.current.style.opacity = `${(0.45 * (1 - progress)).toFixed(3)}`;
+            }
           }
         }}
         onTouchEnd={(e) => {
           const st = edgeSwipeRef.current;
           edgeSwipeRef.current = null;
           const el = mainRef.current;
+          const underlay = mobileUnderlayRef.current;
+          const scrim = mobileScrimRef.current;
           if (!st || !el) return;
           const t = e.changedTouches[0];
           const dx = t ? t.clientX - st.x : 0;
@@ -1145,24 +1324,46 @@ export default function App() {
           const velocity = dx / dt;
           const shouldBack = st.locked === 'x' && (dx > 84 || (dx > 36 && velocity > 0.45));
           el.style.transition = 'transform 220ms var(--ease-out-expo)';
+          if (underlay) underlay.style.transition = 'transform 220ms var(--ease-out-expo)';
+          if (scrim) scrim.style.transition = 'opacity 220ms var(--ease-out-expo)';
           if (shouldBack) {
             el.style.transform = `translate3d(${window.innerWidth}px, 0, 0)`;
+            if (underlay) underlay.style.transform = 'translate3d(0%, 0, 0)';
+            if (scrim) scrim.style.opacity = '0';
             window.setTimeout(() => {
               el.style.transition = '';
               el.style.transform = '';
+              el.style.boxShadow = '';
+              if (underlay) {
+                underlay.style.transition = '';
+                underlay.style.transform = '';
+                underlay.style.visibility = '';
+              }
+              if (scrim) {
+                scrim.style.transition = '';
+                scrim.style.opacity = '';
+              }
               setMobileShowContent(false);
             }, 200);
           } else {
             el.style.transform = 'translate3d(0, 0, 0)';
+            if (underlay) underlay.style.transform = 'translate3d(-22%, 0, 0)';
+            if (scrim) scrim.style.opacity = '0.45';
             window.setTimeout(() => {
               el.style.transition = '';
               el.style.transform = '';
+              el.style.boxShadow = '';
+              if (underlay) {
+                underlay.style.transition = '';
+                underlay.style.visibility = 'hidden';
+              }
+              if (scrim) scrim.style.transition = '';
             }, 220);
           }
         }}
         className={`${
-          mobileShowContent ? 'flex' : 'hidden md:flex'
-        } relative min-w-0 flex-1 flex-col h-full will-change-transform`}
+          isDesktop || mobileShowContent ? 'flex' : 'hidden'
+        } relative z-10 min-w-0 flex-1 flex-col h-full bg-[var(--bg-canvas)] will-change-transform`}
       >
         <TopBar
           activeView={activeView}
@@ -1221,6 +1422,7 @@ export default function App() {
               onSelectProjectKey={setSelectedNewProjectKey}
               prompt={prompt}
               onPromptChange={updatePrompt}
+              promptHistory={promptHistory}
               images={images}
               onAddImages={handleAddImages}
               onRemoveImage={(idx) => setImages((prev) => prev.filter((_, i) => i !== idx))}
@@ -1324,6 +1526,7 @@ export default function App() {
           <Composer
             prompt={prompt}
             onPromptChange={updatePrompt}
+            promptHistory={promptHistory}
             images={images}
             onAddImages={handleAddImages}
             onRemoveImage={(idx) => setImages((prev) => prev.filter((_, i) => i !== idx))}
@@ -1355,7 +1558,10 @@ export default function App() {
               onClose={() => setInspectorOpen(false)}
             />
           </div>
-          <div className="fixed inset-0 z-40 flex items-end bg-[var(--bg-backdrop)] lg:hidden">
+          <div
+            ref={sheetBackdropRef}
+            className="fixed inset-0 z-40 flex items-end bg-[var(--bg-backdrop)] lg:hidden will-change-[opacity]"
+          >
             <div onClick={() => setInspectorOpen(false)} className="fixed inset-0" />
             <div
               ref={sheetRef}
@@ -1367,6 +1573,7 @@ export default function App() {
                   if (!t || !sheetRef.current) return;
                   sheetDragRef.current = { y: t.clientY, t: performance.now() };
                   sheetRef.current.style.transition = 'none';
+                  if (sheetBackdropRef.current) sheetBackdropRef.current.style.transition = 'none';
                 }}
                 onTouchMove={(e) => {
                   const st = sheetDragRef.current;
@@ -1375,22 +1582,31 @@ export default function App() {
                   const dy = t.clientY - st.y;
                   const offset = dy > 0 ? dy : dy * 0.18;
                   sheetRef.current.style.transform = `translate3d(0, ${offset}px, 0)`;
+                  if (sheetBackdropRef.current && dy > 0) {
+                    const h = Math.max(240, sheetRef.current.offsetHeight || 480);
+                    const alpha = Math.max(0.15, 1 - dy / h);
+                    sheetBackdropRef.current.style.opacity = alpha.toFixed(3);
+                  }
                 }}
                 onTouchEnd={(e) => {
                   const st = sheetDragRef.current;
                   sheetDragRef.current = null;
                   const el = sheetRef.current;
+                  const bd = sheetBackdropRef.current;
                   if (!st || !el) return;
                   const t = e.changedTouches[0];
                   const dy = t ? t.clientY - st.y : 0;
                   const dt = Math.max(1, performance.now() - st.t);
                   const shouldDismiss = dy > 88 || (dy > 32 && dy / dt > 0.45);
                   el.style.transition = 'transform 220ms var(--ease-out-expo)';
+                  if (bd) bd.style.transition = 'opacity 220ms var(--ease-out-expo)';
                   if (shouldDismiss) {
                     el.style.transform = 'translate3d(0, 100%, 0)';
+                    if (bd) bd.style.opacity = '0';
                     window.setTimeout(() => setInspectorOpen(false), 200);
                   } else {
                     el.style.transform = 'translate3d(0, 0, 0)';
+                    if (bd) bd.style.opacity = '1';
                   }
                 }}
                 className="flex cursor-grab items-center justify-center py-2.5 active:cursor-grabbing"

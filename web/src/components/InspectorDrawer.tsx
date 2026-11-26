@@ -1,8 +1,27 @@
 import { memo, useMemo, useState } from 'react';
 import { Check, ChevronRight, Copy, FileDiff, Info, Search, X } from 'lucide-react';
-import type { ConversationTurn, SessionFileChange } from '../domain/turn-grouping';
+import {
+  buildContextualDiffLines,
+  type ConversationTurn,
+  type SessionFileChange,
+} from '../domain/turn-grouping';
 import type { SessionDetail } from '../types';
 import { FileTypeBadge } from './FileTypeBadge';
+
+function shortParentDir(fullPath: string, projectPath?: string | null): string | null {
+  const norm = fullPath.replace(/\\/g, '/');
+  let rel = norm;
+  if (projectPath) {
+    const base = projectPath.replace(/\\/g, '/').replace(/\/+$/, '');
+    if (norm.toLowerCase().startsWith(`${base.toLowerCase()}/`)) {
+      rel = norm.slice(base.length + 1);
+    }
+  }
+  const idx = rel.lastIndexOf('/');
+  if (idx <= 0) return null;
+  const dir = rel.slice(0, idx);
+  return dir.length > 34 ? `…/${dir.slice(-32)}` : dir;
+}
 
 function originLabel(origin: SessionDetail['summary']['origin']): string {
   if (origin === 'antigravity_app') return 'Antigravity App';
@@ -154,12 +173,13 @@ export const InspectorDrawer = memo(function InspectorDrawer({
                   {filteredChanges.map((fc) => {
                     const open = expandedFile === fc.filePath;
                     const hasDiff = Boolean(fc.latestDiff);
+                    const parentDir = shortParentDir(fc.filePath, summary.projectPath);
                     return (
                       <div
                         key={fc.filePath}
                         className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/50 overflow-hidden"
                       >
-                        <div className="group flex items-center">
+                        <div className="group relative flex items-center">
                           <button
                             type="button"
                             disabled={!hasDiff}
@@ -168,10 +188,17 @@ export const InspectorDrawer = memo(function InspectorDrawer({
                             className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-2 text-left text-[12px] transition hover:bg-[var(--bg-hover)] disabled:cursor-default"
                           >
                             <FileTypeBadge fileName={fc.fileName} />
-                            <span className="min-w-0 flex-1 truncate font-medium text-[var(--ink-primary)]">
-                              {fc.fileName}
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate font-medium text-[var(--ink-primary)] leading-tight">
+                                {fc.fileName}
+                              </span>
+                              {parentDir && (
+                                <span className="block truncate font-mono text-[10px] text-[var(--ink-muted)] leading-tight mt-0.5">
+                                  {parentDir}
+                                </span>
+                              )}
                             </span>
-                            <span className="shrink-0 font-mono text-[11px] tabular-nums">
+                            <span className="shrink-0 font-mono text-[11px] tabular-nums transition-opacity group-hover:opacity-0">
                               <span className="text-[var(--diff-add-ink)]">+{fc.added}</span>{' '}
                               <span className="text-[var(--diff-del-ink)]">-{fc.removed}</span>
                             </span>
@@ -193,7 +220,7 @@ export const InspectorDrawer = memo(function InspectorDrawer({
                                 window.setTimeout(() => setCopiedFile(null), 1300);
                               });
                             }}
-                            className="mr-1.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--ink-muted)] opacity-0 transition group-hover:opacity-100 focus:opacity-100 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                            className="pointer-events-none absolute right-7 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[var(--bg-elevated)]/90 text-[var(--ink-muted)] opacity-0 shadow-xs transition group-hover:pointer-events-auto group-hover:opacity-100 focus:pointer-events-auto focus:opacity-100 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
                           >
                             {copiedFile === fc.filePath ? (
                               <Check className="h-3 w-3 text-[var(--status-success)]" />
@@ -204,29 +231,35 @@ export const InspectorDrawer = memo(function InspectorDrawer({
                         </div>
 
                         {open && fc.latestDiff && (
-                          <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-code-block)] max-h-48 overflow-auto py-1 font-mono text-[10.5px]">
-                            {fc.latestDiff.target
-                              .split('\n')
-                              .slice(0, 24)
-                              .map((line, i) => (
+                          <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-code-block)] max-h-52 overflow-auto py-1 font-mono text-[10.5px]">
+                            {buildContextualDiffLines(
+                              fc.latestDiff.target,
+                              fc.latestDiff.replacement,
+                              24
+                            ).map((row, i) =>
+                              row.kind === 'ellipsis' ? (
                                 <div
-                                  key={`r-${i}`}
-                                  className="px-2 bg-[var(--diff-del-bg)] text-[var(--diff-del-ink)] whitespace-pre-wrap break-all"
+                                  key={`e-${i}`}
+                                  className="px-2 py-0.5 text-[10px] italic text-[var(--ink-muted)] opacity-75"
                                 >
-                                  - {line}
+                                  {row.text}
                                 </div>
-                              ))}
-                            {fc.latestDiff.replacement
-                              .split('\n')
-                              .slice(0, 24)
-                              .map((line, i) => (
+                              ) : (
                                 <div
-                                  key={`a-${i}`}
-                                  className="px-2 bg-[var(--diff-add-bg)] text-[var(--diff-add-ink)] whitespace-pre-wrap break-all"
+                                  key={`${row.kind}-${i}`}
+                                  className={`px-2 whitespace-pre-wrap break-all ${
+                                    row.kind === 'del'
+                                      ? 'bg-[var(--diff-del-bg)] text-[var(--diff-del-ink)]'
+                                      : row.kind === 'add'
+                                        ? 'bg-[var(--diff-add-bg)] text-[var(--diff-add-ink)]'
+                                        : 'text-[var(--ink-muted)]'
+                                  }`}
                                 >
-                                  + {line}
+                                  {row.kind === 'del' ? '- ' : row.kind === 'add' ? '+ ' : '  '}
+                                  {row.text}
                                 </div>
-                              ))}
+                              )
+                            )}
                           </div>
                         )}
                       </div>

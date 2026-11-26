@@ -86,12 +86,16 @@ export function TopBar({
     });
   };
 
+  const isCalmWelcome = activeView === 'new';
+
   return (
     <header
-      className={`relative z-10 flex h-12 shrink-0 items-center gap-2 border-b bg-[var(--bg-canvas)]/92 px-3 sm:px-4 backdrop-blur-md transition-shadow duration-200 ${
-        scrolled
-          ? 'border-[var(--border-strong)]/70 shadow-[0_6px_18px_-12px_rgba(0,0,0,0.55)]'
-          : 'border-[var(--border-subtle)]'
+      className={`relative z-10 flex h-12 shrink-0 items-center gap-2 px-3 sm:px-4 transition-shadow duration-200 ${
+        isCalmWelcome
+          ? 'bg-transparent border-b border-transparent'
+          : scrolled
+            ? 'border-b border-[var(--border-strong)]/70 bg-[var(--bg-canvas)]/92 backdrop-blur-md shadow-[0_6px_18px_-12px_rgba(0,0,0,0.55)]'
+            : 'border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/92 backdrop-blur-md'
       }`}
     >
       {/* Mobile back button */}
@@ -135,7 +139,9 @@ export function TopBar({
             Customizations
           </span>
         ) : (
-          <span className="text-[13px] font-medium text-[var(--ink-muted)]">New Conversation</span>
+          <span className="text-[13px] font-medium text-[var(--ink-muted)] md:hidden">
+            New Conversation
+          </span>
         )}
       </div>
 
@@ -271,16 +277,24 @@ export function TopBar({
         </div>
       </div>
       {activeView === 'session' && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] overflow-hidden"
-        >
+        <>
           <div
-            ref={progressBarRef}
-            style={{ transform: 'scaleX(0)' }}
-            className="h-full w-full origin-left bg-[var(--ink-secondary)]/45 will-change-transform"
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] overflow-hidden"
+          >
+            <div
+              ref={progressBarRef}
+              style={{ transform: 'scaleX(0)' }}
+              className="h-full w-full origin-left bg-[var(--ink-secondary)]/45 will-change-transform"
+            />
+          </div>
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-x-0 -bottom-4 h-4 bg-gradient-to-b from-[var(--bg-canvas)] to-transparent transition-opacity duration-200 ${
+              scrolled ? 'opacity-100' : 'opacity-0'
+            }`}
           />
-        </div>
+        </>
       )}
     </header>
   );

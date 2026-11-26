@@ -5,10 +5,12 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Circle,
   Copy,
   Cpu,
+  Download,
   FileDiff,
   FileText,
   Globe,
@@ -19,6 +21,8 @@ import {
   Wrench,
   X,
   XCircle,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import type {
   ActivityClusterSegment,
@@ -30,6 +34,7 @@ import type {
   SubagentSegment,
 } from '../domain/turn-grouping';
 import {
+  buildContextualDiffLines,
   describeToolCall,
   formatDuration,
   formatRelativeTime,
@@ -37,7 +42,7 @@ import {
 } from '../domain/turn-grouping';
 import type { ApprovalRequest, ToolCallInfo } from '../types';
 import { FileTypeBadge } from './FileTypeBadge';
-import { MarkdownView } from './MarkdownView';
+import { MarkdownView, prewarmMarkdownBlocks } from './MarkdownView';
 import { MatrixSpinner } from './StatusGlyph';
 
 function StepIcon({ step }: { step: ActivityToolStep }) {
@@ -59,32 +64,48 @@ const UserMessageBubble = memo(function UserMessageBubble({
 }) {
   const parts = useMemo(() => parseUserMessageParts(text), [text]);
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
-  const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
+  const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
+  const [zoomed, setZoomed] = useState(false);
   const lineCount = useMemo(() => text.split('\n').length, [text]);
   const isLong = text.length > 720 || lineCount > 11;
   const [expanded, setExpanded] = useState(false);
 
+  const imageList = images ?? [];
+  const lightboxSrc = lightboxIdx !== null ? imageList[lightboxIdx] ?? null : null;
+
   useEffect(() => {
-    if (!lightboxSrc) return;
+    if (lightboxIdx === null) {
+      setZoomed(false);
+      return;
+    }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setLightboxSrc(null);
+      if (e.key === 'Escape') setLightboxIdx(null);
+      else if (e.key === 'ArrowRight' && imageList.length > 1) {
+        setZoomed(false);
+        setLightboxIdx((cur) => (cur === null ? null : (cur + 1) % imageList.length));
+      } else if (e.key === 'ArrowLeft' && imageList.length > 1) {
+        setZoomed(false);
+        setLightboxIdx((cur) =>
+          cur === null ? null : (cur - 1 + imageList.length) % imageList.length
+        );
+      }
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [lightboxSrc]);
+  }, [lightboxIdx, imageList.length]);
 
-  const hasImages = Boolean(images && images.length > 0);
+  const hasImages = imageList.length > 0;
   const hasText = text.trim().length > 0;
 
   return (
     <div className="flex flex-col items-end gap-1.5">
       {hasImages && (
         <div className="flex max-w-[88%] sm:max-w-[78%] flex-wrap justify-end gap-1.5">
-          {images!.map((src, i) => (
+          {imageList.map((src, i) => (
             <button
               key={`${src}-${i}`}
               type="button"
-              onClick={() => setLightboxSrc(src)}
+              onClick={() => setLightboxIdx(i)}
               title="Xem ảnh phóng to"
               className="group relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] transition hover:border-[var(--border-strong)]"
             >
@@ -93,7 +114,7 @@ const UserMessageBubble = memo(function UserMessageBubble({
                 alt={`Ảnh đính kèm ${i + 1}`}
                 loading="lazy"
                 decoding="async"
-                className="h-16 w-24 sm:h-20 sm:w-28 object-cover transition group-hover:scale-[1.03]"
+                className="h-16 w-24 sm:h-20 sm:w-28 object-cover transition duration-200 group-hover:scale-[1.04]"
               />
             </button>
           ))}
@@ -144,25 +165,92 @@ const UserMessageBubble = memo(function UserMessageBubble({
         </div>
       )}
 
-      {lightboxSrc && (
+      {lightboxSrc && lightboxIdx !== null && (
         <div
-          onClick={() => setLightboxSrc(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          onClick={() => setLightboxIdx(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-md"
         >
-          <button
-            type="button"
-            aria-label="Đóng ảnh"
-            onClick={() => setLightboxSrc(null)}
-            className="absolute right-4 top-4 inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
-          >
-            <X className="h-5 w-5" />
-          </button>
-          <img
-            src={lightboxSrc}
-            alt="Ảnh phóng to"
+          {/* Top bar controls */}
+          <div
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[90dvh] max-w-[92vw] rounded-xl border border-white/15 object-contain shadow-2xl"
-          />
+            className="absolute inset-x-4 top-4 flex items-center justify-between"
+          >
+            <span className="rounded-full bg-white/10 px-2.5 py-1 font-mono text-[11.5px] tabular-nums text-white/85 backdrop-blur-sm">
+              {lightboxIdx + 1} / {imageList.length}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                aria-label={zoomed ? 'Thu nhỏ ảnh' : 'Phóng to ảnh'}
+                onClick={() => setZoomed((z) => !z)}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
+              >
+                {zoomed ? <ZoomOut className="h-4 w-4" /> : <ZoomIn className="h-4 w-4" />}
+              </button>
+              <a
+                href={lightboxSrc}
+                download
+                aria-label="Tải ảnh"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
+              >
+                <Download className="h-4 w-4" />
+              </a>
+              <button
+                type="button"
+                aria-label="Đóng ảnh"
+                onClick={() => setLightboxIdx(null)}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+          </div>
+
+          {imageList.length > 1 && (
+            <>
+              <button
+                type="button"
+                aria-label="Ảnh trước"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setZoomed(false);
+                  setLightboxIdx((lightboxIdx - 1 + imageList.length) % imageList.length);
+                }}
+                className="absolute left-3 sm:left-5 inline-flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white backdrop-blur-sm transition hover:bg-white/20"
+              >
+                <ChevronLeft className="h-5 w-5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Ảnh tiếp theo"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setZoomed(false);
+                  setLightboxIdx((lightboxIdx + 1) % imageList.length);
+                }}
+                className="absolute right-3 sm:right-5 inline-flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white backdrop-blur-sm transition hover:bg-white/20"
+              >
+                <ChevronRight className="h-5 w-5" />
+              </button>
+            </>
+          )}
+
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[86dvh] max-w-[92vw] overflow-auto rounded-xl"
+          >
+            <img
+              src={lightboxSrc}
+              alt={`Ảnh phóng to ${lightboxIdx + 1}`}
+              onClick={() => setZoomed((z) => !z)}
+              className={`gh-popover-in rounded-xl border border-white/15 object-contain shadow-2xl transition-transform duration-200 ${
+                zoomed
+                  ? 'max-h-none max-w-none cursor-zoom-out scale-100'
+                  : 'max-h-[84dvh] max-w-[90vw] cursor-zoom-in'
+              }`}
+              style={zoomed ? { width: 'min(1600px, 180vw)' } : undefined}
+            />
+          </div>
         </div>
       )}
     </div>
@@ -170,8 +258,10 @@ const UserMessageBubble = memo(function UserMessageBubble({
 });
 
 function UnifiedDiffView({ diff }: { diff: EditDiffInfo }) {
-  const removed = diff.target ? diff.target.split('\n').slice(0, 60) : [];
-  const added = diff.replacement ? diff.replacement.split('\n').slice(0, 60) : [];
+  const lines = useMemo(
+    () => buildContextualDiffLines(diff.target, diff.replacement, 52),
+    [diff.target, diff.replacement]
+  );
 
   return (
     <div className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-code-block)] font-mono text-[11.5px] leading-relaxed">
@@ -183,24 +273,32 @@ function UnifiedDiffView({ diff }: { diff: EditDiffInfo }) {
         </span>
       </div>
       <div className="max-h-60 overflow-auto py-1">
-        {removed.map((line, i) => (
-          <div
-            key={`d-${i}`}
-            className="flex px-2.5 bg-[var(--diff-del-bg)] text-[var(--diff-del-ink)]"
-          >
-            <span className="w-4 shrink-0 select-none opacity-75">-</span>
-            <span className="whitespace-pre-wrap break-all">{line || ' '}</span>
-          </div>
-        ))}
-        {added.map((line, i) => (
-          <div
-            key={`a-${i}`}
-            className="flex px-2.5 bg-[var(--diff-add-bg)] text-[var(--diff-add-ink)]"
-          >
-            <span className="w-4 shrink-0 select-none opacity-75">+</span>
-            <span className="whitespace-pre-wrap break-all">{line || ' '}</span>
-          </div>
-        ))}
+        {lines.map((row, i) =>
+          row.kind === 'ellipsis' ? (
+            <div
+              key={`e-${i}`}
+              className="px-2.5 py-0.5 text-[10.5px] italic text-[var(--ink-muted)] opacity-75"
+            >
+              {row.text}
+            </div>
+          ) : (
+            <div
+              key={`${row.kind}-${i}`}
+              className={`flex px-2.5 ${
+                row.kind === 'del'
+                  ? 'bg-[var(--diff-del-bg)] text-[var(--diff-del-ink)]'
+                  : row.kind === 'add'
+                    ? 'bg-[var(--diff-add-bg)] text-[var(--diff-add-ink)]'
+                    : 'text-[var(--ink-muted)]'
+              }`}
+            >
+              <span className="w-4 shrink-0 select-none opacity-75">
+                {row.kind === 'del' ? '-' : row.kind === 'add' ? '+' : ' '}
+              </span>
+              <span className="whitespace-pre-wrap break-all">{row.text || ' '}</span>
+            </div>
+          )
+        )}
       </div>
     </div>
   );
@@ -729,7 +827,7 @@ export function LiveApprovalCard({
 }
 
 const INITIAL_VISIBLE_TURNS = 8;
-const LOAD_MORE_BATCH = 4;
+const LOAD_MORE_BATCH = 2;
 
 const TurnSection = memo(function TurnSection({
   turn,
@@ -901,6 +999,23 @@ export const TurnTimeline = memo(function TurnTimeline({
 
   const hiddenCount = Math.max(0, turns.length - visibleCount);
 
+  // Idle-warm Markdown HTML cache for upcoming hidden turns so upward scroll never stalls
+  useEffect(() => {
+    if (hiddenCount <= 0) return;
+    const start = Math.max(0, hiddenCount - 14);
+    const texts: string[] = [];
+    for (let i = hiddenCount - 1; i >= start; i -= 1) {
+      const turn = turns[i];
+      if (!turn) continue;
+      for (const seg of turn.segments) {
+        if (seg.kind === 'assistant' && seg.text) {
+          texts.push(seg.text);
+        }
+      }
+    }
+    return prewarmMarkdownBlocks(texts);
+  }, [sessionId, hiddenCount, turns]);
+
   // Seamless zero-jank infinite upward glide when scrolling near the top (cooldown-guarded)
   useEffect(() => {
     if (hiddenCount <= 0) return;
@@ -913,13 +1028,13 @@ export const TurnTimeline = memo(function TurnTimeline({
         if (
           entries[0]?.isIntersecting &&
           autoRevealReadyRef.current &&
-          now - lastAutoLoadAtRef.current > 320
+          now - lastAutoLoadAtRef.current > 180
         ) {
           lastAutoLoadAtRef.current = now;
           loadOlderTurns();
         }
       },
-      { root, rootMargin: '120px 0px 0px 0px' }
+      { root, rootMargin: '280px 0px 0px 0px' }
     );
     io.observe(sentinel);
     return () => io.disconnect();

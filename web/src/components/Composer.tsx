@@ -93,6 +93,7 @@ function ModelAndEffortPopover({
     ? effortOption.options.find((c) => c.value === effortOption.currentValue)?.name ??
       effortOption.currentValue
     : null;
+  const compactEffort = activeEffort === 'Extra High' ? 'XHigh' : activeEffort;
 
   return (
     <div ref={wrapRef} className="relative">
@@ -100,11 +101,14 @@ function ModelAndEffortPopover({
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="inline-flex max-w-[235px] items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] transition hover:bg-[var(--bg-hover)]"
+        className="inline-flex min-h-[34px] sm:min-h-[26px] max-w-[205px] sm:max-w-[240px] items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] transition hover:bg-[var(--bg-hover)]"
       >
         <span className="truncate font-medium text-[var(--ink-body)]">{activeModel}</span>
         {activeEffort && (
-          <span className="shrink-0 font-normal text-[var(--ink-muted)]">{activeEffort}</span>
+          <span className="shrink-0 font-normal text-[var(--ink-muted)]">
+            <span className="sm:hidden">{compactEffort}</span>
+            <span className="hidden sm:inline">{activeEffort}</span>
+          </span>
         )}
         <ChevronDown className="h-3 w-3 shrink-0 text-[var(--ink-muted)] opacity-70" />
       </button>
@@ -220,7 +224,7 @@ function PermissionsPopover({
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+        className="inline-flex min-h-[34px] sm:min-h-[26px] items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
       >
         <ModeIcon value={option.currentValue} className="h-3.5 w-3.5 opacity-80" />
         <span className="truncate">{label}</span>
@@ -353,6 +357,7 @@ function findActiveAtMention(text: string, caret: number): { start: number; quer
 export function Composer({
   prompt,
   onPromptChange,
+  promptHistory = [],
   images,
   onAddImages,
   onRemoveImage,
@@ -371,6 +376,7 @@ export function Composer({
 }: {
   prompt: string;
   onPromptChange: (value: string) => void;
+  promptHistory?: string[];
   images: PendingImage[];
   onAddImages: (files: File[]) => void;
   onRemoveImage: (index: number) => void;
@@ -396,6 +402,7 @@ export function Composer({
   const [mentionLoading, setMentionLoading] = useState(false);
   const [mentionDismissed, setMentionDismissed] = useState(false);
   const [caretPos, setCaretPos] = useState(0);
+  const [historyIdx, setHistoryIdx] = useState<number | null>(null);
   const [listening, setListening] = useState(false);
   const [dragging, setDragging] = useState(false);
 
@@ -627,9 +634,13 @@ export function Composer({
           e.preventDefault();
           setDragging(true);
         }}
-        onDragLeave={() => setDragging(false)}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            setDragging(false);
+          }
+        }}
         onDrop={handleDrop}
-        className={`${
+        className={`relative ${
           embedded
             ? 'rounded-[13px] border border-[var(--border-strong)] bg-[var(--bg-canvas)]/95'
             : 'rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-composer)] shadow-[var(--composer-halo)]'
@@ -637,6 +648,11 @@ export function Composer({
           dragging ? 'border-[#3b82f6] ring-2 ring-[#3b82f6]/25' : ''
         }`}
       >
+        {dragging && (
+          <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-2xl bg-[var(--bg-elevated)]/90 text-[12.5px] font-medium text-[var(--ink-primary)] backdrop-blur-xs">
+            Thả ảnh vào đây để đính kèm
+          </div>
+        )}
         {/* Attached Image Thumbnails */}
         {images.length > 0 && (
           <div className="flex flex-wrap gap-2 px-3 pt-2.5">
@@ -669,6 +685,7 @@ export function Composer({
           value={prompt}
           onChange={(e) => {
             onPromptChange(e.target.value);
+            setHistoryIdx(null);
             setCaretPos(e.target.selectionStart ?? e.target.value.length);
             setSlashIdx(0);
           }}
@@ -719,12 +736,50 @@ export function Composer({
               }
             }
 
+            if (
+              promptHistory.length > 0 &&
+              !e.shiftKey &&
+              !e.ctrlKey &&
+              !e.metaKey &&
+              !e.altKey
+            ) {
+              if (
+                e.key === 'ArrowUp' &&
+                (prompt.length === 0 || historyIdx !== null) &&
+                (e.currentTarget.selectionStart ?? 0) === 0
+              ) {
+                e.preventDefault();
+                const nextIdx =
+                  historyIdx === null
+                    ? promptHistory.length - 1
+                    : Math.max(0, historyIdx - 1);
+                setHistoryIdx(nextIdx);
+                onPromptChange(promptHistory[nextIdx]);
+                return;
+              }
+              if (e.key === 'ArrowDown' && historyIdx !== null) {
+                e.preventDefault();
+                if (historyIdx >= promptHistory.length - 1) {
+                  setHistoryIdx(null);
+                  onPromptChange('');
+                } else {
+                  const nextIdx = historyIdx + 1;
+                  setHistoryIdx(nextIdx);
+                  onPromptChange(promptHistory[nextIdx]);
+                }
+                return;
+              }
+            }
+
             const shouldSubmit = enterToSend
               ? e.key === 'Enter' && !e.shiftKey
               : e.key === 'Enter' && (e.ctrlKey || e.metaKey);
             if (shouldSubmit) {
               e.preventDefault();
-              if (canSend && !isRunning) onSend();
+              if (canSend && !isRunning) {
+                setHistoryIdx(null);
+                onSend();
+              }
             }
           }}
           rows={1}
@@ -751,7 +806,7 @@ export function Composer({
               onClick={() => fileInputRef.current?.click()}
               title="Đính kèm ảnh (hoặc kéo thả / dán Ctrl+V)"
               aria-label="Đính kèm ảnh"
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+              className="inline-flex h-8 w-8 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-lg text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
             >
               <Plus className="h-4 w-4" />
             </button>
@@ -785,7 +840,9 @@ export function Composer({
                 onClick={toggleVoice}
                 title={listening ? 'Dừng ghi âm' : 'Nhập bằng giọng nói'}
                 aria-label="Nhập bằng giọng nói"
-                className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition ${
+                className={`${
+                  canSend && !isRunning ? 'inline-flex' : 'hidden sm:inline-flex'
+                } h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full transition ${
                   listening
                     ? 'bg-[var(--status-error-bg)] text-[var(--status-error)] animate-pulse'
                     : 'text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
@@ -803,7 +860,7 @@ export function Composer({
                     onClick={toggleVoice}
                     title="Chế độ giọng nói"
                     aria-label="Chế độ giọng nói"
-                    className="gh-pressable inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--cta-fill)] text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)]"
+                    className="gh-pressable inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full bg-[var(--cta-fill)] text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)]"
                   >
                     <AudioLines className="h-3.5 w-3.5" strokeWidth={2.1} />
                   </button>
@@ -813,7 +870,7 @@ export function Composer({
                   onClick={onCancel}
                   title="Dừng lượt hiện tại"
                   aria-label="Dừng lượt hiện tại"
-                  className="gh-pressable inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#dc2626] text-white hover:bg-[#ef4444]"
+                  className="gh-pressable inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full bg-[#dc2626] text-white hover:bg-[#ef4444]"
                 >
                   <Square className="h-2.5 w-2.5 fill-current" />
                 </button>
@@ -822,7 +879,7 @@ export function Composer({
               <button
                 type="submit"
                 aria-label="Gửi tin nhắn"
-                className="gh-pressable inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#3b82f6] text-white hover:bg-[#60a5fa]"
+                className="gh-pressable inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full bg-[#3b82f6] text-white hover:bg-[#60a5fa]"
               >
                 <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.2} />
               </button>
@@ -832,7 +889,7 @@ export function Composer({
                 onClick={toggleVoice}
                 title="Chế độ giọng nói"
                 aria-label="Chế độ giọng nói"
-                className="gh-pressable inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--cta-fill)] text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)]"
+                className="gh-pressable inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full bg-[var(--cta-fill)] text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)]"
               >
                 <AudioLines className="h-3.5 w-3.5" strokeWidth={2.1} />
               </button>
@@ -841,7 +898,7 @@ export function Composer({
                 type="submit"
                 disabled
                 aria-label="Gửi tin nhắn"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--bg-hover)] text-[var(--ink-muted)]"
+                className="inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full bg-[var(--bg-hover)] text-[var(--ink-muted)]"
               >
                 <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.2} />
               </button>

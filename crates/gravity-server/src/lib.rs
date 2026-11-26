@@ -346,9 +346,73 @@ async fn api_get_session(
             .into_response();
     }
     match state.runtime.get_session_detail(&id).await {
-        Ok(detail) => Json(detail).into_response(),
+        Ok(detail) => {
+            let etag = compute_session_etag(&detail);
+            if headers
+                .get(header::IF_NONE_MATCH)
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|inm| inm.trim() == etag)
+            {
+                return (
+                    StatusCode::NOT_MODIFIED,
+                    [
+                        (header::ETAG, etag),
+                        (header::CACHE_CONTROL, "private, no-cache".to_string()),
+                    ],
+                )
+                    .into_response();
+            }
+            let mut resp = Json(detail).into_response();
+            if let Ok(val) = HeaderValue::from_str(&etag) {
+                resp.headers_mut().insert(header::ETAG, val);
+            }
+            resp.headers_mut().insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("private, no-cache"),
+            );
+            resp
+        }
         Err(err) => map_core_error(&err),
     }
+}
+
+fn compute_session_etag(detail: &gravity_protocol::SessionDetail) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut mix = |bytes: &[u8]| {
+        for &b in bytes {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+        h ^= 0xff;
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    };
+    mix(detail.summary.id.as_bytes());
+    mix(detail.summary.title.as_bytes());
+    mix(detail.summary.updated_at.as_bytes());
+    mix(&[match detail.summary.status {
+        gravity_protocol::RunStatus::Idle => 0,
+        gravity_protocol::RunStatus::Running => 1,
+        gravity_protocol::RunStatus::NeedsApproval => 2,
+        gravity_protocol::RunStatus::Cancelling => 3,
+        gravity_protocol::RunStatus::Error => 4,
+    }]);
+    mix(&[u8::from(detail.summary.has_background_tasks)]);
+    mix(&(detail.items.len() as u64).to_le_bytes());
+    if let Some(last) = detail.items.last() {
+        mix(&last.step_index.to_le_bytes());
+        mix(last.id.as_bytes());
+    }
+    mix(&detail.summary.context_used.unwrap_or(0).to_le_bytes());
+    mix(&(detail.config_options.len() as u64).to_le_bytes());
+    for opt in &detail.config_options {
+        mix(opt.id.as_bytes());
+        mix(opt.current_value.as_bytes());
+    }
+    mix(&(detail.pending_approvals.len() as u64).to_le_bytes());
+    for ap in &detail.pending_approvals {
+        mix(ap.request_id.as_bytes());
+    }
+    format!("W/\"{h:016x}\"")
 }
 
 async fn api_get_session_media(

@@ -30,6 +30,10 @@ async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
+export type SessionFetchResult =
+  | { notModified: true; etag: string | null }
+  | { notModified: false; detail: SessionDetail; etag: string | null };
+
 export const api = {
   authStatus: () => apiFetch<{ authenticated: boolean }>('/api/auth/status'),
   pairInfo: () => apiFetch<{ token: string }>('/api/auth/pair-info'),
@@ -69,7 +73,26 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  getSession: (id: string) => apiFetch<SessionDetail>(`/api/sessions/${encodeURIComponent(id)}`),
+  getSession: async (id: string, ifNoneMatch?: string | null): Promise<SessionFetchResult> => {
+    const headers: Record<string, string> = {};
+    if (ifNoneMatch) headers['If-None-Match'] = ifNoneMatch;
+    const res = await fetch(`/api/sessions/${encodeURIComponent(id)}`, {
+      credentials: 'include',
+      headers,
+    });
+    if (res.status === 401) {
+      throw new Error('UNAUTHORIZED');
+    }
+    const etag = res.headers.get('etag') ?? ifNoneMatch ?? null;
+    if (res.status === 304) {
+      return { notModified: true, etag };
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(typeof data.error === 'string' ? data.error : `HTTP ${res.status}`);
+    }
+    return { notModified: false, detail: data as SessionDetail, etag };
+  },
   attachSession: (id: string) =>
     apiFetch<{ configOptions: ConfigOption[] }>(
       `/api/sessions/${encodeURIComponent(id)}/attach`,

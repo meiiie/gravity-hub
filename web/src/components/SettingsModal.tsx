@@ -94,6 +94,8 @@ const SHORTCUTS: { keys: string; desc: string }[] = [
   { keys: 'Ctrl + .', desc: 'Mở / đóng bảng Chi tiết & Thay đổi' },
   { keys: 'Ctrl + ,', desc: 'Mở cửa sổ Cài đặt (Settings)' },
   { keys: 'Alt + ← / →', desc: 'Quay lại / đi tiếp lịch sử phiên' },
+  { keys: 'Alt + ↑ / ↓', desc: 'Nhảy nhanh giữa các lượt hỏi trong phiên' },
+  { keys: '↑ / ↓ (ô trống)', desc: 'Gọi lại tin nhắn đã gửi trước đó' },
   { keys: 'Enter / Shift+Enter', desc: 'Gửi tin nhắn / Xuống dòng' },
   { keys: '@ / /', desc: 'Gắn tệp trong dự án / Gọi lệnh slash & skill' },
   { keys: 'Esc', desc: 'Đóng hộp thoại, lightbox hoặc menu đang mở' },
@@ -554,7 +556,8 @@ export function SettingsModal({
                     <li>SIMD <code className="font-mono">memchr</code> + zero-copy <code className="font-mono">Cow</code> parser + lọc byte tiền tố <code className="font-mono">transcript_full.jsonl</code></li>
                     <li>SQLite WAL + <code className="font-mono">mmap_size=256MB</code> + <code className="font-mono">BEGIN IMMEDIATE</code> + cache O(1) theo offset</li>
                     <li>EventBus pre-serialized <code className="font-mono">Arc&lt;str&gt;</code> fan-out + tìm nhị phân <code className="font-mono">O(log N)</code> + <code className="font-mono">TCP_NODELAY</code></li>
-                    <li>React 19 <code className="font-mono">requestAnimationFrame</code> token coalescing + smart 120fps scroll lock + <code className="font-mono">content-visibility: auto</code></li>
+                    <li>HTTP <code className="font-mono">ETag / 304 Not Modified</code> + SWR LRU cache + idle hover prefetch &amp; <code className="font-mono">WeakMap</code> turn cache</li>
+                    <li>React 19 <code className="font-mono">O(1)</code> block-split streaming Markdown + idle pre-warming + 120Hz GPU parallax swipe</li>
                   </ul>
                 </div>
               </div>
