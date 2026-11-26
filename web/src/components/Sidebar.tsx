@@ -303,8 +303,8 @@ export function Sidebar({
 
   return (
     <div className="flex h-full flex-col bg-[var(--bg-sidebar)] text-[var(--ink-primary)] select-none">
-      {/* Top Header: Brand wordmark + Sidebar toggle + Search (44px aligned with TopBar chrome) */}
-      <div className="flex h-11 shrink-0 items-center gap-1.5 px-3.5">
+      {/* Top Header: Brand wordmark + Sidebar toggle + Search (exact 44px aligned with TopBar chrome) */}
+      <div className="flex h-[44px] shrink-0 items-center gap-1.5 px-3.5">
         <button
           type="button"
           onClick={() => onOpenNewConversation()}
@@ -496,7 +496,7 @@ export function Sidebar({
           aria-label="Danh sách dự án và cuộc hội thoại"
           onScroll={updateScrollFades}
           onKeyDown={handleTreeKeyDown}
-          className="gh-sidebar-scroll h-full overflow-y-auto px-2 pt-0.5 pb-4 space-y-3"
+          className="gh-sidebar-scroll h-full overflow-y-auto px-2 pt-0.5 pb-3 space-y-[10px]"
         >
           {visibleProjects.length === 0 ? (
             <div className="px-3 py-8 text-center text-[12px] text-[var(--ink-muted)]">

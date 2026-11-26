@@ -23,6 +23,7 @@ import { StatusGlyph } from './StatusGlyph';
 export function TopBar({
   activeView,
   summary,
+  userDisplayName,
   changedFilesCount,
   scrolled = false,
   progressBarRef,
@@ -39,9 +40,11 @@ export function TopBar({
   onSync,
   onOpenPairModal,
   onOpenSettings,
+  onOpenAccountUsage,
 }: {
   activeView: MainViewKind;
   summary: SessionSummary | null;
+  userDisplayName?: string;
   changedFilesCount: number;
   scrolled?: boolean;
   progressBarRef?: React.RefObject<HTMLDivElement | null>;
@@ -58,6 +61,7 @@ export function TopBar({
   onSync: () => void;
   onOpenPairModal: () => void;
   onOpenSettings: () => void;
+  onOpenAccountUsage?: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [copiedPath, setCopiedPath] = useState(false);
@@ -74,10 +78,11 @@ export function TopBar({
   };
 
   const isCalmWelcome = activeView === 'new';
+  const avatarInitial = (userDisplayName?.trim().charAt(0) || 'G').toUpperCase();
 
   return (
     <header
-      className={`relative z-20 flex h-11 shrink-0 items-center gap-2 px-3 md:px-1.5 transition-colors duration-200 ${
+      className={`relative z-20 flex h-[44px] shrink-0 items-center gap-2 px-3 md:px-2.5 transition-colors duration-200 ${
         isCalmWelcome
           ? 'bg-transparent border-b border-transparent'
           : 'border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] md:border-b-0 md:bg-transparent'
@@ -260,6 +265,17 @@ export function TopBar({
             </div>
           )}
         </div>
+
+        {/* Antigravity-style ringed account avatar pill (opens Models & Usage) */}
+        <button
+          type="button"
+          onClick={() => (onOpenAccountUsage ? onOpenAccountUsage() : onOpenSettings())}
+          title={userDisplayName ? `${userDisplayName} · Models & Usage` : 'Models & Usage'}
+          aria-label="Tài khoản và Models & Usage"
+          className="gh-pressable ml-1 inline-flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-full bg-gradient-to-b from-[#2b3446] to-[#1a1f2b] text-[11px] font-semibold text-[#e6edf9] ring-[1.5px] ring-[#4b83f7]/70 hover:ring-[#6ea0ff]"
+        >
+          {avatarInitial}
+        </button>
       </div>
       {activeView === 'session' && (
         <div

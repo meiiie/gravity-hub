@@ -985,12 +985,13 @@ export default function App() {
         className={`${
           isDesktop || mobileShowContent ? 'flex' : 'hidden'
         } relative z-10 min-w-0 flex-1 flex-col h-full bg-[var(--bg-shell)] ${
-          desktopSidebarOpen ? 'md:pr-3 md:pb-3' : 'md:px-3 md:pb-3'
+          desktopSidebarOpen ? 'md:pr-[12px] md:pb-[12px]' : 'md:px-[12px] md:pb-[12px]'
         } will-change-transform`}
       >
         <TopBar
           activeView={activeView}
           summary={detail?.summary ?? null}
+          userDisplayName={health?.userDisplayName}
           changedFilesCount={fileChanges.length}
           scrolled={activeView === 'session' && scrolledFromTop}
           progressBarRef={progressBarRef}
@@ -1025,6 +1026,7 @@ export default function App() {
           onSync={() => void handleSync()}
           onOpenPairModal={() => setPairModalOpen(true)}
           onOpenSettings={() => openSettings('general')}
+          onOpenAccountUsage={() => openSettings('models')}
         />
 
         {/* Antigravity Framed Obsidian Canvas (#070708 dark / #ffffff light) inset inside #111114 shell */}
@@ -1032,6 +1034,14 @@ export default function App() {
           data-workspace-frame
           className="relative flex min-h-0 flex-1 flex-col bg-[var(--bg-canvas)] md:rounded-[12px] md:border md:border-[var(--border-frame)] md:shadow-[var(--shadow-frame)]"
         >
+          {activeView === 'session' && (
+            <div
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-x-0 top-0 z-10 h-5 bg-gradient-to-b from-[var(--bg-canvas)] to-transparent transition-opacity duration-200 md:rounded-t-[12px] ${
+                scrolledFromTop ? 'opacity-100' : 'opacity-0'
+              }`}
+            />
+          )}
           <div
             ref={scrollContainerRef}
             onWheel={handleTimelineWheel}
@@ -1039,7 +1049,7 @@ export default function App() {
             onTouchMove={handleTimelineTouchMove}
             onTouchEnd={handleTimelineTouchEnd}
             onScroll={onCanvasScroll}
-            className="gh-scroll-canvas relative flex-1 overflow-y-auto px-4 sm:px-7 pt-5 pb-4 md:rounded-t-[12px]"
+            className="gh-scroll-canvas relative flex-1 overflow-y-auto px-4 sm:px-6 pt-5 pb-4 md:rounded-t-[12px]"
           >
             {activeView === 'new' ? (
               <NewConversationView
@@ -1088,7 +1098,7 @@ export default function App() {
                 />
               </Suspense>
             ) : loadingSession ? (
-              <div className="mx-auto w-full max-w-[46.25rem] space-y-6 py-4" aria-busy="true">
+              <div className="mx-auto w-full max-w-[720px] space-y-6 py-4" aria-busy="true">
                 <div className="flex justify-end">
                   <div className="gh-skeleton h-10 w-52 rounded-2xl" />
                 </div>
@@ -1179,7 +1189,7 @@ export default function App() {
 
       {activeView === 'session' && inspectorOpen && detail && (
         <>
-          <div className="hidden lg:flex h-full shrink-0 bg-[var(--bg-shell)] pt-11 pr-3 pb-3">
+          <div className="hidden lg:flex h-full shrink-0 bg-[var(--bg-shell)] pt-[44px] pr-[12px] pb-[12px]">
             <InspectorDrawer
               detail={detail}
               turns={turns}

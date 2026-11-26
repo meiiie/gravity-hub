@@ -362,7 +362,7 @@ export const TurnTimeline = memo(function TurnTimeline({
   const liveStatusLabel = trailingClusterShowsFocus ? 'Working' : lastTurn?.latestFocus || 'Working';
 
   return (
-    <div className="mx-auto w-full max-w-[46.25rem] space-y-7 pb-10">
+    <div className="mx-auto w-full max-w-[720px] space-y-7 pb-10">
       {hiddenCount > 0 && (
         <div ref={topSentinelRef} className="flex justify-center">
           <button

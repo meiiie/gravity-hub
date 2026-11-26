@@ -11,7 +11,7 @@ import {
   Loader2,
   Lock,
   Shield,
-  ShieldAlert,
+  ShieldCheck,
 } from 'lucide-react';
 import { api } from '../../api';
 import {
@@ -51,7 +51,7 @@ function formatCompactTokens(n: number): string {
 function ModeIcon({ value, className = 'h-3.5 w-3.5' }: { value: string; className?: string }) {
   const cls = `${className} shrink-0`;
   if (value === 'request-review') return <Eye className={cls} />;
-  if (value === 'turbo') return <ShieldAlert className={cls} />;
+  if (value === 'turbo') return <ShieldCheck className={cls} />;
   if (value === 'auto') return <Shield className={cls} />;
   if (value === 'accept-edits') return <FileCheck2 className={cls} />;
   if (value === 'plan') return <Compass className={cls} />;
@@ -86,6 +86,7 @@ export function ModelAndEffortPopover({
   const [open, setOpen] = useState(false);
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const [submenuTopPx, setSubmenuTopPx] = useState<number>(0);
+  const [submenuLeftPx, setSubmenuLeftPx] = useState<number | null>(null);
   const [mobileExpandedKey, setMobileExpandedKey] = useState<string | null>(null);
   const [usageData, setUsageData] = useState<UsageSummaryResponse | null>(
     () => cachedUsage?.data ?? null
@@ -171,8 +172,29 @@ export function ModelAndEffortPopover({
     [onSelectModelAndEffort, onSelectModel, onSelectEffort, modelOption.currentValue, effortOption, close]
   );
 
+  const computeSubmenuLeftPx = useCallback((key: string): number | null => {
+    const panelRect = panelRef.current?.getBoundingClientRect();
+    if (!panelRect) return null;
+    const submenuW = key === '__usage__' ? 320 : 180;
+    const defaultLeft = panelRect.width + 6;
+    const maxRight = window.innerWidth - 12;
+    const overflow = panelRect.left + defaultLeft + submenuW - maxRight;
+    if (overflow <= 0) return defaultLeft;
+    return Math.max(24, Math.floor(defaultLeft - overflow));
+  }, []);
+
+  // Re-clamp cascading submenu position on open, hover target change, or viewport resize
+  useEffect(() => {
+    if (!open || !hoveredKey) return;
+    const syncPos = () => setSubmenuLeftPx(computeSubmenuLeftPx(hoveredKey));
+    syncPos();
+    window.addEventListener('resize', syncPos);
+    return () => window.removeEventListener('resize', syncPos);
+  }, [open, hoveredKey, computeSubmenuLeftPx]);
+
   const handleRowHover = (key: string, rowEl: HTMLElement | null) => {
     setHoveredKey(key);
+    setSubmenuLeftPx(computeSubmenuLeftPx(key));
     if (rowEl && panelRef.current) {
       const panelRect = panelRef.current.getBoundingClientRect();
       const rowRect = rowEl.getBoundingClientRect();
@@ -266,11 +288,11 @@ export function ModelAndEffortPopover({
           >
             <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-[var(--border-strong)] sm:hidden" />
 
-            <div className="px-2.5 pt-1 pb-1.5 text-[11.5px] font-medium text-[var(--ink-muted)]">
+            <div className="px-2.5 pt-0.5 pb-1 text-[11px] font-medium text-[var(--ink-muted)]">
               Model
             </div>
 
-            <div className="space-y-[1px]">
+            <div className="space-y-0">
               {entries.map((entry) => {
                 const isSelected = entry.key === activeEntryKey;
                 const isHovered = entry.key === hoveredKey;
@@ -313,7 +335,7 @@ export function ModelAndEffortPopover({
                         }
                         selectPair(entry.value);
                       }}
-                      className={`group flex w-full items-center gap-1.5 rounded-[8px] px-2.5 py-2 sm:py-[5.5px] text-left text-[13px] sm:text-[12.5px] transition-colors ${
+                      className={`group flex w-full items-center gap-1.5 rounded-[7px] px-2.5 py-2 sm:py-[4px] text-left text-[13px] sm:text-[12.5px] leading-[18px] transition-colors ${
                         isSelected
                           ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
                           : isHovered
@@ -424,8 +446,8 @@ export function ModelAndEffortPopover({
               })}
             </div>
 
-            {/* Bottom View Usage Row (matches Antigravity Real) */}
-            <div className="mt-1.5 border-t border-[var(--border-subtle)] pt-1">
+            {/* Bottom View Usage Row (matches Antigravity Real full-bleed hairline divider) */}
+            <div className="mt-1 -mx-1.5 border-t border-[var(--border-subtle)] px-1.5 pt-1">
               <button
                 type="button"
                 data-model-usage-trigger
@@ -443,7 +465,7 @@ export function ModelAndEffortPopover({
                     setHoveredKey('__usage__');
                   }
                 }}
-                className={`flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 sm:py-[5.5px] text-left text-[12.5px] transition-colors ${
+                className={`flex w-full items-center gap-2 rounded-[7px] px-2.5 py-2 sm:py-[4.5px] text-left text-[12.5px] leading-[18px] transition-colors ${
                   showUsagePane
                     ? 'bg-[var(--bg-hover)] text-[var(--ink-primary)]'
                     : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
@@ -481,8 +503,11 @@ export function ModelAndEffortPopover({
                 role="menu"
                 aria-label="Thinking effort"
                 data-effort-submenu
-                style={{ top: submenuTopPx }}
-                className="gh-popover-right hidden sm:block absolute left-full ml-1.5 z-50 w-[182px] rounded-[12px] bg-[var(--bg-elevated)] p-1.5 shadow-[var(--shadow-popover)]"
+                style={{
+                  top: submenuTopPx,
+                  left: submenuLeftPx ?? 'calc(100% + 6px)',
+                }}
+                className="gh-popover-right hidden sm:block absolute z-50 w-[180px] rounded-[12px] bg-[var(--bg-elevated)] p-1.5 shadow-[var(--shadow-popover)]"
               >
                 {/* Invisible safe-corridor hover bridge so diagonal mouse traversal never closes submenu */}
                 <div
@@ -565,11 +590,14 @@ export function ModelAndEffortPopover({
               </div>
             )}
 
-            {/* Desktop Cascading Right Usage & Quota Card (Antigravity 2-pool parity) */}
+            {/* Desktop Cascading Right Usage & Quota Card (Antigravity 2-pool compact parity, viewport-clamped on split panes) */}
             {showUsagePane && (
               <div
                 data-usage-submenu
-                className="gh-popover-right hidden sm:block absolute left-full bottom-0 ml-1.5 z-50 w-[316px] rounded-[12px] bg-[var(--bg-elevated)] p-3.5 shadow-[var(--shadow-popover)] text-[12px]"
+                style={{
+                  left: submenuLeftPx ?? 'calc(100% + 6px)',
+                }}
+                className="gh-popover-right hidden sm:block absolute bottom-0 z-50 w-[320px] rounded-[12px] bg-[var(--bg-elevated)] p-3 shadow-[var(--shadow-popover)] text-[12px]"
               >
                 <div aria-hidden="true" className="absolute -left-2.5 inset-y-0 w-3" />
                 <UsageCardBody
@@ -661,18 +689,16 @@ function PoolLimitRow({
     : `${label}: ${calls.toLocaleString()} local calls, ${formatCompactTokens(outputTokens)} output tokens`;
 
   return (
-    <div className="flex items-start justify-between gap-2.5 py-0.5">
-      <div className="min-w-0">
-        <div className="text-[12px] leading-snug text-[var(--ink-secondary)]">{label}</div>
+    <div className="flex items-center justify-between gap-2.5 py-[2px]">
+      <div className="min-w-0 leading-[1.28]">
+        <div className="text-[12px] text-[var(--ink-secondary)]">{label}</div>
         {subtext && (
-          <div className="text-[11px] leading-snug text-[var(--ink-muted)] tabular-nums">
-            {subtext}
-          </div>
+          <div className="text-[10.5px] text-[var(--ink-muted)] tabular-nums">{subtext}</div>
         )}
       </div>
-      <div className="flex shrink-0 items-center gap-2 pt-0.5">
+      <div className="flex shrink-0 items-center gap-2">
         <span className="text-[12px] tabular-nums text-[var(--ink-secondary)]">{rightText}</span>
-        <QuotaRing pct={ringPct} size={18} title={ringTitle} />
+        <QuotaRing pct={ringPct} size={17} title={ringTitle} />
       </div>
     </div>
   );
@@ -695,29 +721,29 @@ function UsageCardBody({
   const pools = usageData?.pools && usageData.pools.length > 0 ? usageData.pools : DEFAULT_POOLS;
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11.5px] font-medium text-[var(--ink-muted)]">Usage</span>
+        <span className="text-[11px] font-medium text-[var(--ink-muted)]">Usage</span>
         {tierName && (
-          <span className="truncate rounded-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--ink-secondary)]">
+          <span className="truncate text-[10.5px] font-medium text-[var(--ink-muted)]">
             {tierName}
           </span>
         )}
       </div>
 
       {loading && !usageData ? (
-        <div className="flex items-center gap-2 py-3 text-[11.5px] text-[var(--ink-muted)]">
+        <div className="flex items-center gap-2 py-2 text-[11.5px] text-[var(--ink-muted)]">
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
           <span>Đang đồng bộ mức dùng...</span>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-2.5">
           {pools.map((pool) => (
-            <div key={pool.poolId} data-usage-pool={pool.poolId} className="space-y-1.5">
-              <div className="text-[12.5px] font-semibold text-[var(--ink-primary)]">
+            <div key={pool.poolId} data-usage-pool={pool.poolId} className="space-y-1">
+              <div className="text-[12.5px] font-semibold leading-tight text-[var(--ink-primary)]">
                 {pool.label}
               </div>
-              <div className="space-y-1.5">
+              <div className="space-y-1">
                 <PoolLimitRow
                   label="Weekly limit"
                   quotaPct={pool.quotaPct7d}
@@ -741,28 +767,26 @@ function UsageCardBody({
       )}
 
       {contextPct !== null && usageInfo?.contextUsed != null && usageInfo?.contextLimit && (
-        <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-2 text-[11px] tabular-nums text-[var(--ink-muted)]">
-          <span>Context phiên này</span>
+        <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-1.5 text-[11px] tabular-nums text-[var(--ink-muted)]">
+          <span>Context</span>
           <span className="font-mono text-[var(--ink-secondary)]">
             {formatCompactTokens(usageInfo.contextUsed)} / {formatCompactTokens(usageInfo.contextLimit)} ({contextPct}%)
           </span>
         </div>
       )}
 
-      <div className="space-y-2 border-t border-[var(--border-subtle)] pt-2">
-        {usageData && !usageData.cloudQuotaAvailable && (
-          <div className="text-[10.5px] leading-snug text-[var(--ink-muted)]">
-            Thống kê local 7d/5h · % cloud chỉ có trên Desktop / CLI <code className="font-mono">/usage</code>
-          </div>
-        )}
+      <div className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
+        <span className="truncate text-[10.5px] text-[var(--ink-muted)]">
+          {usageData && !usageData.cloudQuotaAvailable ? 'Local 7d/5h · /usage' : 'Cloud quota'}
+        </span>
         {onOpenModelsUsage && (
           <button
             type="button"
             onClick={onOpenModelsUsage}
-            className="gh-pressable-subtle flex w-full items-center justify-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-hover)]/65 py-1.5 text-[11.5px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+            className="gh-pressable-subtle inline-flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
           >
             <span>Models &amp; Usage</span>
-            <ChevronRight className="h-3.5 w-3.5" />
+            <ChevronRight className="h-3 w-3" />
           </button>
         )}
       </div>

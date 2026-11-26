@@ -30,7 +30,7 @@ export function HostStatusFooter({
   const hostLabel = health?.hostname || 'gravity-host';
 
   return (
-    <div className="shrink-0 bg-[var(--bg-sidebar)] px-2 pt-1.5 pb-2.5 space-y-1.5">
+    <div className="shrink-0 bg-[var(--bg-sidebar)] px-2 pt-1.5 pb-[12px] space-y-1.5">
       <button
         type="button"
         onClick={onOpenSettings}

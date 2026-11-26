@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, AudioLines, Mic, MicOff, Plus, Square, X } from 'lucide-react';
+import { ArrowRight, Mic, MicOff, Plus, Square, X } from 'lucide-react';
 import { api } from '../api';
 import { useVoiceDictation } from '../hooks/useVoiceDictation';
 import type {
@@ -491,9 +491,7 @@ export function Composer({
                 onClick={toggleVoice}
                 title={listening ? 'Dừng ghi âm' : 'Nhập bằng giọng nói'}
                 aria-label="Nhập bằng giọng nói"
-                className={`${
-                  canSend && !isRunning ? 'inline-flex' : 'hidden sm:inline-flex'
-                } h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full transition ${
+                className={`inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full transition ${
                   listening
                     ? 'bg-[var(--status-error-bg)] text-[var(--status-error)] animate-pulse'
                     : 'text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
@@ -504,28 +502,15 @@ export function Composer({
             )}
 
             {isRunning ? (
-              <div className="inline-flex items-center gap-1.5">
-                {hasSpeech && (
-                  <button
-                    type="button"
-                    onClick={toggleVoice}
-                    title="Chế độ giọng nói"
-                    aria-label="Chế độ giọng nói"
-                    className="gh-pressable inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full bg-[var(--cta-fill)] text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)]"
-                  >
-                    <AudioLines className="h-3.5 w-3.5" strokeWidth={2.1} />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={onCancel}
-                  title="Dừng lượt hiện tại"
-                  aria-label="Dừng lượt hiện tại"
-                  className="gh-pressable inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full bg-[#dc2626] text-white hover:bg-[#ef4444]"
-                >
-                  <Square className="h-2.5 w-2.5 fill-current" />
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={onCancel}
+                title="Dừng lượt hiện tại"
+                aria-label="Dừng lượt hiện tại"
+                className="gh-pressable inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full bg-[#dc2626] text-white hover:bg-[#ef4444]"
+              >
+                <Square className="h-2.5 w-2.5 fill-current" />
+              </button>
             ) : canSend ? (
               <button
                 type="submit"
@@ -534,16 +519,6 @@ export function Composer({
               >
                 <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.2} />
               </button>
-            ) : hasSpeech ? (
-              <button
-                type="button"
-                onClick={toggleVoice}
-                title="Chế độ giọng nói"
-                aria-label="Chế độ giọng nói"
-                className="gh-pressable inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full bg-[var(--bg-composer-idle-btn)] text-[var(--ink-secondary)] hover:bg-[var(--bg-composer-idle-btn-hover)] hover:text-[var(--ink-primary)]"
-              >
-                <AudioLines className="h-3.5 w-3.5" strokeWidth={2.1} />
-              </button>
             ) : (
               <button
                 type="submit"
@@ -551,7 +526,7 @@ export function Composer({
                 aria-label="Gửi tin nhắn"
                 className="inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full bg-[var(--bg-composer-idle-btn)] text-[var(--ink-muted)]"
               >
-                <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.2} />
+                <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.1} />
               </button>
             )}
           </div>
@@ -563,12 +538,12 @@ export function Composer({
   if (embedded) return formNode;
 
   return (
-    <div className="relative shrink-0 bg-[var(--bg-canvas)] px-4 sm:px-7 pt-1 pb-[max(0.9rem,env(safe-area-inset-bottom))] md:rounded-b-[12px]">
+    <div className="relative shrink-0 bg-[var(--bg-canvas)] px-4 sm:px-6 pt-1 pb-[max(0.95rem,env(safe-area-inset-bottom))] md:rounded-b-[12px]">
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 -top-6 h-6 bg-gradient-to-t from-[var(--bg-canvas)] to-transparent"
       />
-      <div className="mx-auto w-full max-w-[46.25rem]">{formNode}</div>
+      <div className="mx-auto w-full max-w-[720px]">{formNode}</div>
     </div>
   );
 }

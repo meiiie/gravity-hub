@@ -133,19 +133,19 @@ export function NewConversationView({
   const greetingName = health?.userDisplayName || 'there';
 
   return (
-    <div className="flex h-full w-full flex-col items-center px-1 sm:px-2 pb-1 sm:pb-2 pt-2">
+    <div className="flex h-full w-full flex-col items-center px-0 sm:px-2 pb-0.5 sm:pb-1 pt-2">
       {/* Centered Emblem + Greeting floating cleanly in the framed obsidian canvas */}
-      <div className="flex flex-1 w-full max-w-[46.25rem] flex-col items-center justify-center text-center pb-8">
+      <div className="flex flex-1 w-full max-w-[720px] flex-col items-center justify-center text-center pb-8">
         <div className="mb-4 text-[var(--ink-primary)]">
           <BrandMark size={52} subtle />
         </div>
-        <h1 className="text-[23px] sm:text-[27px] font-medium tracking-[-0.026em] leading-[1.22] text-[var(--ink-primary)]">
+        <h1 className="text-[24px] sm:text-[28px] font-medium tracking-[-0.028em] leading-[1.2] text-[var(--ink-primary)]">
           Hey {greetingName}, what should we build today?
         </h1>
       </div>
 
       {/* Official Antigravity Bottom-Balanced Double-Deck Composer Tray (#0d0d11 outer -> #15151a inner) */}
-      <div className="w-full max-w-[46.25rem] rounded-[16px] border border-[var(--border-subtle)] bg-[var(--bg-composer-tray)] p-1.5 shadow-[var(--composer-halo)]">
+      <div className="w-full max-w-[720px] rounded-[16px] border border-[var(--border-subtle)] bg-[var(--bg-composer-tray)] p-1.5 shadow-[var(--composer-halo)]">
         {/* Top Metadata Strip: This Computer · Project · Local Checkout */}
         <div className="flex flex-wrap items-center gap-1.5 px-2 pt-0.5 pb-1.5 text-[12px] text-[var(--ink-secondary)]">
           <div ref={hostMenuRef} className="relative">
