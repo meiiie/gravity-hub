@@ -59,6 +59,11 @@ export interface ActivityThoughtStep {
   kind: 'thought';
   id: string;
   text: string;
+  headline: string;
+  timestamp: string;
+  durationSec: number | null;
+  wordCount: number;
+  thoughtIndex: number;
 }
 
 export type ActivityStep = ActivityToolStep | ActivityThoughtStep;
@@ -67,6 +72,8 @@ export interface ActivityClusterSegment {
   kind: 'activity';
   id: string;
   focusTitle?: string;
+  /** True chronological interleaving of thought and tool steps. */
+  steps: ActivityStep[];
   actionSteps: ActivityToolStep[];
   thoughtSteps: ActivityThoughtStep[];
   toolCount: number;
@@ -130,6 +137,47 @@ export interface ConversationTurn {
   usage?: TokenUsage;
 }
 
+/**
+ * Extracts a clean, scannable 1-line headline from raw agent reasoning markdown
+ * (strips headings, bold wrappers, list markers, and clips cleanly on word boundaries).
+ */
+export function extractThoughtHeadline(raw: string, maxChars = 96): string {
+  const firstNonEmpty = raw
+    .split(/\r?\n/)
+    .map((line) =>
+      line
+        .trim()
+        .replace(/^#{1,6}\s+/, '')
+        .replace(/^[-*+]\s+/, '')
+        .replace(/^\d+\.\s+/, '')
+        .replace(/\*\*([^*]+)\*\*/g, '$1')
+        .replace(/__([^_]+)__/g, '$1')
+        .replace(/`([^`]+)`/g, '$1')
+        .replace(/\s+/g, ' ')
+        .trim()
+    )
+    .find((line) => line.length > 0);
+
+  if (!firstNonEmpty) return 'Reasoning step';
+
+  // Prefer the opening sentence when it fits comfortably in one line
+  const sentenceMatch = /^(.{16,}?[.!?])(?:\s|$)/.exec(firstNonEmpty);
+  const candidate =
+    sentenceMatch && sentenceMatch[1].length <= maxChars ? sentenceMatch[1] : firstNonEmpty;
+
+  if (candidate.length <= maxChars) return candidate;
+  const clipped = candidate.slice(0, maxChars - 1);
+  const lastSpace = clipped.lastIndexOf(' ');
+  const clean = lastSpace > maxChars * 0.55 ? clipped.slice(0, lastSpace) : clipped;
+  return `${clean.replace(/[,;:\-–]+$/, '').trimEnd()}…`;
+}
+
+function countWords(text: string): number {
+  const trimmed = text.trim();
+  if (!trimmed) return 0;
+  return trimmed.split(/\s+/).length;
+}
+
 function summarizeCluster(cluster: ActivityClusterSegment): string {
   const dur = formatDuration(cluster.durationSec);
   if (cluster.focusTitle) return cluster.focusTitle;
@@ -176,6 +224,7 @@ export function groupTimelineIntoTurns(items: TimelineItem[]): ConversationTurn[
       activeCluster = {
         kind: 'activity',
         id: `act-${id}`,
+        steps: [],
         actionSteps: [],
         thoughtSteps: [],
         toolCount: 0,
@@ -239,10 +288,24 @@ export function groupTimelineIntoTurns(items: TimelineItem[]): ConversationTurn[
     if (item.timestamp) turn.lastTimestamp = item.timestamp;
 
     if (payload.kind === 'thinking') {
+      const prevTs = getActiveCluster()?.lastTimestamp || lastTurnAnchorTs;
       const cluster = ensureCluster(item.id, item.timestamp, turn);
+      const stepDuration =
+        prevTs && item.timestamp ? computeElapsedSec(prevTs, item.timestamp) : null;
       cluster.lastTimestamp = item.timestamp || cluster.lastTimestamp;
-      cluster.thoughtSteps.push({ kind: 'thought', id: item.id, text: payload.text });
       cluster.thoughtCount += 1;
+      const thoughtStep: ActivityThoughtStep = {
+        kind: 'thought',
+        id: item.id,
+        text: payload.text,
+        headline: extractThoughtHeadline(payload.text),
+        timestamp: item.timestamp,
+        durationSec: stepDuration,
+        wordCount: countWords(payload.text),
+        thoughtIndex: cluster.thoughtCount,
+      };
+      cluster.thoughtSteps.push(thoughtStep);
+      cluster.steps.push(thoughtStep);
       continue;
     }
 
@@ -296,7 +359,7 @@ export function groupTimelineIntoTurns(items: TimelineItem[]): ConversationTurn[
       const cluster = ensureCluster(item.id, item.timestamp, turn);
       cluster.lastTimestamp = item.timestamp || cluster.lastTimestamp;
       const described = describeToolCall(payload.tool);
-      cluster.actionSteps.push({
+      const toolStep: ActivityToolStep = {
         kind: 'tool',
         id: item.id,
         tool: payload.tool,
@@ -310,7 +373,9 @@ export function groupTimelineIntoTurns(items: TimelineItem[]): ConversationTurn[
         editDiff: described.editDiff,
         commandInfo: described.commandInfo,
         unwrappedInput: described.unwrappedInput,
-      });
+      };
+      cluster.actionSteps.push(toolStep);
+      cluster.steps.push(toolStep);
       cluster.toolCount += 1;
       continue;
     }

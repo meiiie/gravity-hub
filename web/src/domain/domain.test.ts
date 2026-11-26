@@ -9,7 +9,11 @@ import {
 } from './model-catalog.ts';
 import { formatDuration, formatRelativeTime } from './time.ts';
 import { describeToolCall, parseUserMessageParts } from './tool-descriptor.ts';
-import { extractSessionFileChanges, groupTimelineIntoTurns } from './turn-grouping.ts';
+import {
+  extractSessionFileChanges,
+  extractThoughtHeadline,
+  groupTimelineIntoTurns,
+} from './turn-grouping.ts';
 import type { AvailableModelInfo, ConfigOption, TimelineItem } from '../types.ts';
 
 test('computeLineDiffCounts trims unchanged outer prefix and suffix', () => {
@@ -205,4 +209,64 @@ test('model-catalog derives efforts, defaults, and Orchestrator groups 100% dyna
   );
   assert.equal(fixedTrigger.primary, 'GPT-OSS 200B (Medium)');
   assert.equal(fixedTrigger.secondary, null);
+});
+
+test('turn-grouping preserves chronological thought-tool interleaving and extracts clean headlines', () => {
+  assert.equal(
+    extractThoughtHeadline('**Analyzing `reissue-review.html`**: duplicate buttons found.\nMore detail'),
+    'Analyzing reissue-review.html: duplicate buttons found.'
+  );
+  assert.equal(
+    extractThoughtHeadline('### Checking backend logs before patching'),
+    'Checking backend logs before patching'
+  );
+
+  const items: TimelineItem[] = [
+    {
+      id: 'u1',
+      stepIndex: 0,
+      timestamp: '2026-11-26T14:00:00Z',
+      payload: { kind: 'user_message', text: 'Fix review page' },
+    },
+    {
+      id: 'th1',
+      stepIndex: 1,
+      timestamp: '2026-11-26T14:00:04Z',
+      payload: { kind: 'thinking', text: 'Inspecting `reissue.html` for duplicate buttons. Then editing.' },
+    },
+    {
+      id: 'tc1',
+      stepIndex: 2,
+      timestamp: '2026-11-26T14:00:07Z',
+      payload: {
+        kind: 'tool_call',
+        tool: { id: 'e1', name: 'edit_file', input: { Path: 'reissue.html', Target: 'a', Replacement: 'b' } },
+      },
+    },
+    {
+      id: 'th2',
+      stepIndex: 3,
+      timestamp: '2026-11-26T14:00:12Z',
+      payload: { kind: 'thinking', text: 'Running unit tests to verify the patch works cleanly.' },
+    },
+    {
+      id: 'a1',
+      stepIndex: 4,
+      timestamp: '2026-11-26T14:00:15Z',
+      payload: { kind: 'assistant_message', text: 'Done!' },
+    },
+  ];
+
+  const turns = groupTimelineIntoTurns(items);
+  const seg = turns[0].segments[0];
+  assert.equal(seg.kind, 'activity');
+  assert.deepEqual(
+    seg.steps.map((s) => s.kind),
+    ['thought', 'tool', 'thought']
+  );
+  assert.equal(seg.thoughtSteps[0].thoughtIndex, 1);
+  assert.equal(seg.thoughtSteps[0].durationSec, 4);
+  assert.equal(seg.thoughtSteps[0].headline, 'Inspecting reissue.html for duplicate buttons.');
+  assert.equal(seg.thoughtSteps[1].thoughtIndex, 2);
+  assert.equal(seg.thoughtSteps[1].durationSec, 5);
 });

@@ -1,6 +1,5 @@
 import { memo, useEffect, useState } from 'react';
 import {
-  Brain,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -8,6 +7,7 @@ import {
   Cpu,
   FileDiff,
   Globe,
+  Sparkles,
   Terminal,
   Wrench,
   XCircle,
@@ -23,6 +23,7 @@ import {
 import { FileTypeBadge } from '../FileTypeBadge';
 import { MatrixSpinner } from '../StatusGlyph';
 import { UnifiedDiffView } from './DiffView';
+import { ThoughtStepRow } from './ThoughtProcess';
 
 function StepIcon({ step }: { step: ActivityToolStep }) {
   if (step.verb === 'Analyzed' || step.verb === 'Edited' || step.verb === 'Created') {
@@ -278,7 +279,11 @@ export function ActivityCluster({
 }) {
   const [openSteps, setOpenSteps] = useState(defaultOpen);
   const [openChecklist, setOpenChecklist] = useState(false);
-  const [openThoughts, setOpenThoughts] = useState(defaultThoughtsOpen);
+  const [streamFilter, setStreamFilter] = useState<'all' | 'thoughts' | 'tools'>('all');
+  const [bulkThoughtToggle, setBulkThoughtToggle] = useState<{
+    open: boolean;
+    seq: number;
+  } | null>(defaultThoughtsOpen ? { open: true, seq: 0 } : null);
 
   useEffect(() => {
     if (defaultOpen) setOpenSteps(true);
@@ -287,10 +292,23 @@ export function ActivityCluster({
   const totalPlan = cluster.planSteps.length;
   const donePlan = cluster.planSteps.filter((s) => s.status === 'done').length;
   const dur = formatDuration(cluster.durationSec);
-  const hasDetails = cluster.actionSteps.length > 0 || cluster.thoughtSteps.length > 0;
+  const hasDetails = cluster.steps.length > 0;
+  const isSingleThoughtOnly = cluster.toolCount === 0 && cluster.thoughtCount === 1;
+  const showFilterBar = cluster.thoughtCount > 0 && cluster.toolCount > 0 && cluster.steps.length >= 4;
+  const showPureThoughtBulkBar = cluster.toolCount === 0 && cluster.thoughtCount >= 2;
+
+  const visibleSteps =
+    streamFilter === 'thoughts'
+      ? cluster.thoughtSteps
+      : streamFilter === 'tools'
+        ? cluster.actionSteps
+        : cluster.steps;
+
+  const toggleAllThoughts = () =>
+    setBulkThoughtToggle((cur) => ({ open: !(cur?.open ?? false), seq: (cur?.seq ?? 0) + 1 }));
 
   return (
-    <div className="my-1">
+    <div className="my-1" data-activity-cluster>
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
         <button
           type="button"
@@ -311,6 +329,37 @@ export function ActivityCluster({
               <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
             ))}
         </button>
+
+        {cluster.thoughtCount > 0 && cluster.toolCount > 0 && (
+          <button
+            type="button"
+            data-thought-summary-pill
+            onClick={() => {
+              if (!openSteps) {
+                setOpenSteps(true);
+                setStreamFilter('thoughts');
+                if (cluster.thoughtCount === 1) {
+                  setBulkThoughtToggle((cur) => ({ open: true, seq: (cur?.seq ?? 0) + 1 }));
+                }
+              } else if (streamFilter === 'thoughts') {
+                setStreamFilter('all');
+              } else {
+                setStreamFilter('thoughts');
+              }
+            }}
+            title="Xem chuỗi suy luận theo đúng thứ tự thời gian"
+            className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11.5px] tabular-nums transition ${
+              openSteps && streamFilter === 'thoughts'
+                ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                : 'text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+            }`}
+          >
+            <Sparkles className="h-3 w-3 opacity-80" />
+            <span>
+              {cluster.thoughtCount === 1 ? '1 thought' : `${cluster.thoughtCount} thoughts`}
+            </span>
+          </button>
+        )}
 
         {totalPlan > 0 && (
           <button
@@ -339,42 +388,78 @@ export function ActivityCluster({
       {hasDetails && (
         <LazyAccordion open={openSteps}>
           {() => (
-            <div className="mt-1 mb-2 space-y-0.5 pl-1">
-              {cluster.actionSteps.map((step) => (
-                <ToolStepRow key={step.id} step={step} />
-              ))}
+            <div className="mt-1.5 mb-2 space-y-1 pl-0.5">
+              {showFilterBar && (
+                <div
+                  data-cluster-filter-bar
+                  className="mb-1.5 flex flex-wrap items-center justify-between gap-2 rounded-[9px] border border-[var(--border-subtle)] bg-[var(--bg-code-block)]/70 px-2 py-1"
+                >
+                  <div className="inline-flex items-center gap-0.5 text-[11px]">
+                    {(
+                      [
+                        ['all', `Dòng thời gian (${cluster.steps.length})`],
+                        ['thoughts', `Suy luận (${cluster.thoughtCount})`],
+                        ['tools', `Thao tác (${cluster.toolCount})`],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        data-cluster-filter={id}
+                        onClick={() => setStreamFilter(id)}
+                        className={`rounded-md px-2 py-0.5 font-medium transition ${
+                          streamFilter === id
+                            ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                            : 'text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-secondary)]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
 
-              {cluster.thoughtSteps.length > 0 && (
-                <div className="pt-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setOpenThoughts((v) => !v)}
-                    className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11.5px] text-[var(--ink-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-secondary)]"
-                  >
-                    <Brain className="h-3 w-3" />
-                    <span>Thought process ({cluster.thoughtSteps.length})</span>
-                    <ChevronRight
-                      className={`h-3 w-3 transition-transform duration-150 ${
-                        openThoughts ? 'rotate-90' : ''
-                      }`}
-                    />
-                  </button>
-                  <LazyAccordion open={openThoughts}>
-                    {() => (
-                      <div className="mt-1 ml-2 space-y-2 border-l border-[var(--border-subtle)] pl-3">
-                        {cluster.thoughtSteps.map((th) => (
-                          <div
-                            key={th.id}
-                            className="max-h-52 overflow-y-auto text-[12px] leading-relaxed whitespace-pre-wrap text-[var(--ink-muted)]"
-                          >
-                            {th.text}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </LazyAccordion>
+                  {streamFilter !== 'tools' && cluster.thoughtCount > 0 && (
+                    <button
+                      type="button"
+                      data-toggle-all-thoughts
+                      onClick={toggleAllThoughts}
+                      className="rounded-md px-2 py-0.5 text-[11px] font-medium text-[var(--ink-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                    >
+                      {bulkThoughtToggle?.open ? 'Thu gọn suy luận' : 'Bung tất cả suy luận'}
+                    </button>
+                  )}
                 </div>
               )}
+
+              {showPureThoughtBulkBar && (
+                <div className="mb-1 flex justify-end">
+                  <button
+                    type="button"
+                    data-toggle-all-thoughts
+                    onClick={toggleAllThoughts}
+                    className="rounded-md px-2 py-0.5 text-[11px] font-medium text-[var(--ink-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                  >
+                    {bulkThoughtToggle?.open ? 'Thu gọn suy luận' : 'Bung tất cả suy luận'}
+                  </button>
+                </div>
+              )}
+
+              <div className="space-y-0.5">
+                {visibleSteps.map((step) =>
+                  step.kind === 'thought' ? (
+                    <ThoughtStepRow
+                      key={step.id}
+                      step={step}
+                      totalThoughts={cluster.thoughtCount}
+                      forceOpenSignal={bulkThoughtToggle}
+                      defaultOpen={isSingleThoughtOnly}
+                      emphasized={streamFilter === 'thoughts' || cluster.toolCount === 0}
+                    />
+                  ) : (
+                    <ToolStepRow key={step.id} step={step} />
+                  )
+                )}
+              </div>
             </div>
           )}
         </LazyAccordion>

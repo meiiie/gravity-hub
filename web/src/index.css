@@ -358,6 +358,38 @@
   margin-bottom: 0;
 }
 
+/* Quieter, crisp engineering-notebook typography for Thought Process reasoning cards */
+.gh-prose-thought .gh-prose {
+  color: var(--ink-secondary);
+  font-size: 12.25px;
+  line-height: 1.6;
+}
+
+.gh-prose-thought .gh-prose strong,
+.gh-prose-thought .gh-prose b {
+  color: var(--ink-body);
+  font-weight: 600;
+}
+
+.gh-prose-thought .gh-prose p {
+  margin: 0.44em 0;
+}
+
+.gh-prose-thought .gh-prose ul,
+.gh-prose-thought .gh-prose ol {
+  margin: 0.4em 0;
+  padding-left: 1.25em;
+}
+
+.gh-prose-thought .gh-prose h1,
+.gh-prose-thought .gh-prose h2,
+.gh-prose-thought .gh-prose h3 {
+  font-size: 12.5px;
+  margin-top: 0.75em;
+  margin-bottom: 0.3em;
+  color: var(--ink-body);
+}
+
 .gh-prose p {
   margin: 0.58em 0;
   text-wrap: pretty;

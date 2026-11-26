@@ -1162,11 +1162,11 @@ export default function App() {
           </div>
 
           {activeView === 'session' && activeSessionId && showJumpPill && (
-            <div className="pointer-events-none absolute inset-x-0 bottom-[102px] z-20 flex justify-center">
+            <div className="pointer-events-none absolute inset-x-0 bottom-[108px] z-20 flex justify-center">
               <button
                 type="button"
                 onClick={jumpToBottomSmooth}
-                className="gh-popover-in gh-pressable pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)]/95 px-3 py-1.5 text-[12px] font-medium text-[var(--ink-primary)] shadow-[var(--shadow-popover)] backdrop-blur-md hover:bg-[var(--bg-hover)]"
+                className="gh-popover-in gh-pressable pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)]/95 px-2.5 py-1 text-[11.5px] font-medium text-[var(--ink-primary)] shadow-[var(--shadow-popover)] backdrop-blur-md hover:bg-[var(--bg-hover)]"
               >
                 {hasUnseenUpdates && <span className="h-1.5 w-1.5 rounded-full bg-[#3b82f6]" />}
                 <ArrowDown className="h-3.5 w-3.5" />

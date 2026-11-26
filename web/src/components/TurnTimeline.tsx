@@ -14,6 +14,7 @@ import {
   SubagentInlineRow,
   TurnChangesCard,
 } from './timeline/ActivityCluster';
+import { LiveStreamingThought } from './timeline/ThoughtProcess';
 import { UserMessageBubble } from './timeline/UserMessageBubble';
 
 const INITIAL_VISIBLE_TURNS = 8;
@@ -410,14 +411,7 @@ export const TurnTimeline = memo(function TurnTimeline({
             </div>
           )}
 
-          {streamThought && (
-            <div className="border-l border-[var(--border-subtle)] pl-3 space-y-1">
-              <div className="text-[12.5px] font-medium gh-shine">Thinking...</div>
-              <div className="max-h-40 overflow-y-auto text-[12px] leading-relaxed whitespace-pre-wrap text-[var(--ink-muted)]">
-                {streamThought}
-              </div>
-            </div>
-          )}
+          {streamThought && <LiveStreamingThought text={streamThought} />}
 
           {streamText ? (
             <MarkdownView text={streamText} isStreaming />
