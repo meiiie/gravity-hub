@@ -1,12 +1,19 @@
 use std::path::PathBuf;
 
 use gravity_protocol::{
-    ApprovalOption, ApprovalRequest, ConfigChoice, ConfigOption, NormalizedWorkspace,
-    normalize_workspace_path,
+    ApprovalOption, ApprovalRequest, AvailableModelInfo, ConfigChoice, ConfigOption,
+    NormalizedWorkspace, normalize_workspace_path,
 };
 use gravity_vault::{VaultRoots, ensure_cli_project_dir};
 
 use crate::CoreError;
+
+const EFFORT_SUFFIXES: [(&str, &str); 4] = [
+    ("-xhigh", "xhigh"),
+    ("-high", "high"),
+    ("-medium", "medium"),
+    ("-low", "low"),
+];
 
 pub(crate) fn compute_summaries_db_signature(roots: &VaultRoots) -> [(u64, u128); 4] {
     let paths = [
@@ -82,142 +89,220 @@ pub(crate) fn resolve_session_workspace(
     Ok((cwd_path, norm))
 }
 
-/// Complete fallback catalog mirroring `agy acp 1.5.17` until live ACP options arrive.
-pub(crate) fn fallback_config_options(default_mode: &str) -> Vec<ConfigOption> {
+fn strip_effort_display_suffix(name: &str) -> String {
+    for suffix in [" (XHigh)", " (Extra High)", " (High)", " (Medium)", " (Low)"] {
+        if let Some(stripped) = name.strip_suffix(suffix) {
+            return stripped.trim().to_string();
+        }
+    }
+    name.trim().to_string()
+}
+
+fn strip_effort_id_suffix(model_id: &str) -> (&str, Option<&'static str>) {
+    for (suffix, level) in EFFORT_SUFFIXES {
+        if let Some(base) = model_id.strip_suffix(suffix) {
+            return (base, Some(level));
+        }
+    }
+    (model_id, None)
+}
+
+/// Builds live `ConfigOption` entries dynamically from the signed-in account's `availableModels`
+/// returned by `agy models` or ACP — zero hardcoded model IDs.
+pub(crate) fn build_config_options_from_available_models(
+    available: &[AvailableModelInfo],
+    default_mode: &str,
+) -> Vec<ConfigOption> {
+    if available.is_empty() {
+        return Vec::new();
+    }
+
+    // Count how many distinct effort variants share each stripped base ID.
+    // A model with only 1 entry (e.g. `gpt-oss-120b-medium`) keeps its exact ID intact!
+    let mut base_counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for m in available {
+        let (base, effort) = strip_effort_id_suffix(&m.model_id);
+        if effort.is_some() {
+            *base_counts.entry(base.to_string()).or_insert(0) += 1;
+        }
+    }
+
+    let mut model_choices: Vec<ConfigChoice> = Vec::new();
+    let mut seen_models: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut seen_efforts: std::collections::HashSet<&'static str> = std::collections::HashSet::new();
+    let mut first_effort: Option<&'static str> = None;
+
+    for m in available {
+        let (base, effort) = strip_effort_id_suffix(&m.model_id);
+        let is_multi_effort = effort.is_some() && base_counts.get(base).copied().unwrap_or(0) >= 2;
+        let (canonical_id, display_name) = if is_multi_effort {
+            if let Some(lv) = effort {
+                seen_efforts.insert(lv);
+                if first_effort.is_none() {
+                    first_effort = Some(lv);
+                }
+            }
+            (base.to_string(), strip_effort_display_suffix(&m.name))
+        } else {
+            (m.model_id.clone(), m.name.clone())
+        };
+
+        if seen_models.insert(canonical_id.clone()) {
+            model_choices.push(ConfigChoice {
+                value: canonical_id,
+                name: display_name,
+                description: None,
+            });
+        }
+    }
+
+    let current_model = model_choices
+        .first()
+        .map_or_else(String::new, |c| c.value.clone());
+
+    let mut out = vec![ConfigOption {
+        id: "model".to_string(),
+        name: "Model".to_string(),
+        category: "model".to_string(),
+        current_value: current_model,
+        options: model_choices,
+    }];
+
+    if !seen_efforts.is_empty() {
+        let effort_choices: Vec<ConfigChoice> = [
+            ("low", "Low"),
+            ("medium", "Medium"),
+            ("high", "High"),
+            ("xhigh", "Extra High"),
+        ]
+        .into_iter()
+        .filter(|(val, _)| seen_efforts.contains(val))
+        .map(|(val, label)| ConfigChoice {
+            value: val.to_string(),
+            name: label.to_string(),
+            description: None,
+        })
+        .collect();
+        out.push(ConfigOption {
+            id: "thought_level".to_string(),
+            name: "Thinking Level".to_string(),
+            category: "thought_level".to_string(),
+            current_value: first_effort.unwrap_or("high").to_string(),
+            options: effort_choices,
+        });
+    }
+
     let mode_val = if default_mode.trim().is_empty() {
         "turbo"
     } else {
         default_mode
     };
-    vec![
-        ConfigOption {
-            id: "model".to_string(),
-            name: "Model".to_string(),
-            category: "model".to_string(),
-            current_value: "gemini-4-neon".to_string(),
-            options: vec![
-                ConfigChoice { value: "gemini-4-neon".into(), name: "Gemini 4 Neon".into(), description: None },
-                ConfigChoice { value: "gemini-4-carbon".into(), name: "Gemini 4 Carbon".into(), description: None },
-                ConfigChoice { value: "gemini-4-argon".into(), name: "Gemini 4 Argon".into(), description: None },
-                ConfigChoice { value: "gemini-4-hydrogen".into(), name: "Gemini 4 Hydrogen".into(), description: None },
-                ConfigChoice { value: "gemini-pro-orchestrator-neon".into(), name: "Orchestrator (Neon)".into(), description: None },
-                ConfigChoice { value: "gemini-pro-orchestrator".into(), name: "Orchestrator (Carbon)".into(), description: None },
-                ConfigChoice { value: "gemini-pro-orchestrator-argon".into(), name: "Orchestrator (Argon)".into(), description: None },
-                ConfigChoice { value: "gemini-3.8-flash".into(), name: "Gemini 3.8 Flash".into(), description: None },
-                ConfigChoice { value: "claude-sonnet-4-6".into(), name: "Claude Sonnet 4.6 (Thinking)".into(), description: None },
-                ConfigChoice { value: "claude-opus-4-6-thinking".into(), name: "Claude Opus 4.6 (Thinking)".into(), description: None },
-                ConfigChoice { value: "gpt-oss-120b-medium".into(), name: "GPT-OSS 120B (Medium)".into(), description: None },
-            ],
-        },
-        ConfigOption {
-            id: "thought_level".to_string(),
-            name: "Thinking Level".to_string(),
-            category: "thought_level".to_string(),
-            current_value: "high".to_string(),
-            options: vec![
-                ConfigChoice { value: "low".into(), name: "Low".into(), description: None },
-                ConfigChoice { value: "medium".into(), name: "Medium".into(), description: None },
-                ConfigChoice { value: "high".into(), name: "High".into(), description: None },
-                ConfigChoice { value: "xhigh".into(), name: "Extra High".into(), description: None },
-            ],
-        },
-        ConfigOption {
-            id: "mode".to_string(),
-            name: "Mode".to_string(),
-            category: "mode".to_string(),
-            current_value: mode_val.to_string(),
-            options: vec![
-                ConfigChoice {
-                    value: "request-review".into(),
-                    name: "Request Review".into(),
-                    description: Some("Every command requires approval.".into()),
-                },
-                ConfigChoice {
-                    value: "default".into(),
-                    name: "Default".into(),
-                    description: Some("Ask before edits and commands, per your permission settings.".into()),
-                },
-                ConfigChoice {
-                    value: "accept-edits".into(),
-                    name: "Accept edits".into(),
-                    description: Some("Approve file edits in the workspace without asking.".into()),
-                },
-                ConfigChoice {
-                    value: "auto".into(),
-                    name: "Auto".into(),
-                    description: Some("Approve edits and safe commands; ask before irreversible actions.".into()),
-                },
-                ConfigChoice {
-                    value: "plan".into(),
-                    name: "Plan".into(),
-                    description: Some("Plan carefully before executing a task.".into()),
-                },
-                ConfigChoice {
-                    value: "turbo".into(),
-                    name: "Turbo".into(),
-                    description: Some("Run all commands without restrictions.".into()),
-                },
-            ],
-        },
-    ]
+    out.push(ConfigOption {
+        id: "mode".to_string(),
+        name: "Mode".to_string(),
+        category: "mode".to_string(),
+        current_value: mode_val.to_string(),
+        options: vec![
+            ConfigChoice {
+                value: "request-review".into(),
+                name: "Request Review".into(),
+                description: Some("Every command requires approval.".into()),
+            },
+            ConfigChoice {
+                value: "default".into(),
+                name: "Default".into(),
+                description: Some(
+                    "Ask before edits and commands, per your permission settings.".into(),
+                ),
+            },
+            ConfigChoice {
+                value: "accept-edits".into(),
+                name: "Accept edits".into(),
+                description: Some("Approve file edits in the workspace without asking.".into()),
+            },
+            ConfigChoice {
+                value: "auto".into(),
+                name: "Auto".into(),
+                description: Some(
+                    "Approve edits and safe commands; ask before irreversible actions.".into(),
+                ),
+            },
+            ConfigChoice {
+                value: "plan".into(),
+                name: "Plan".into(),
+                description: Some("Plan carefully before executing a task.".into()),
+            },
+            ConfigChoice {
+                value: "turbo".into(),
+                name: "Turbo".into(),
+                description: Some("Run all commands without restrictions.".into()),
+            },
+        ],
+    });
+
+    out
 }
 
-/// Maps a raw Antigravity transcript model identifier (e.g. `gemini-4-neon-xhigh`,
-/// `gemini-4-hydrogen-tiered-high`, `gpt-oss-120b-medium`) into its canonical
-/// `(acp_model_id, thought_level)` pair.
-pub(crate) fn parse_transcript_model(raw: &str) -> (Option<&'static str>, Option<&'static str>) {
+/// Dynamically resolves ANY raw transcript model identifier (e.g. `gemini-4-neon-xhigh`,
+/// `gemini-4-hydrogen-tiered-high`, `gpt-oss-120b-medium`, or future models) against the
+/// signed-in account's live `model` `ConfigOption` choices — zero hardcoded model lists.
+pub(crate) fn parse_transcript_model_against(
+    raw: &str,
+    options: &[ConfigOption],
+) -> (Option<String>, Option<&'static str>) {
     let lower = raw.trim().to_ascii_lowercase();
     if lower.is_empty() {
         return (None, None);
     }
 
-    // Fixed-effort / non-tiered models first so suffixes like `-medium` aren't misread as effort.
-    if lower.starts_with("gpt-oss-120b") {
-        return (Some("gpt-oss-120b-medium"), None);
-    }
-    if lower.starts_with("claude-opus-4-6") || lower.starts_with("claude-opus-4.6") {
-        return (Some("claude-opus-4-6-thinking"), None);
-    }
-    if lower.starts_with("claude-sonnet-4-6") || lower.starts_with("claude-sonnet-4.6") {
-        return (Some("claude-sonnet-4-6"), None);
-    }
+    let model_choices = options
+        .iter()
+        .find(|o| o.id == "model")
+        .map_or(&[][..], |o| o.options.as_slice());
 
-    let effort = if lower.ends_with("-xhigh")
-        || lower.contains("extra-high")
-        || lower.contains("extra_high")
+    // 1. Exact match first (handles fixed-effort IDs like `gpt-oss-120b-medium`, `claude-opus-4-6-thinking`).
+    if let Some(exact) = model_choices
+        .iter()
+        .find(|c| c.value.eq_ignore_ascii_case(&lower))
     {
-        Some("xhigh")
-    } else if lower.ends_with("-high") {
-        Some("high")
-    } else if lower.ends_with("-medium") {
-        Some("medium")
-    } else if lower.ends_with("-low") {
-        Some("low")
-    } else {
-        None
-    };
+        return (Some(exact.value.clone()), None);
+    }
 
-    let model = if lower.starts_with("gemini-pro-orchestrator-neon") {
-        Some("gemini-pro-orchestrator-neon")
-    } else if lower.starts_with("gemini-pro-orchestrator-argon") {
-        Some("gemini-pro-orchestrator-argon")
-    } else if lower.starts_with("gemini-pro-orchestrator") {
-        Some("gemini-pro-orchestrator")
-    } else if lower.starts_with("gemini-4-neon") {
-        Some("gemini-4-neon")
-    } else if lower.starts_with("gemini-4-carbon") {
-        Some("gemini-4-carbon")
-    } else if lower.starts_with("gemini-4-argon") {
-        Some("gemini-4-argon")
-    } else if lower.starts_with("gemini-4-hydrogen") {
-        Some("gemini-4-hydrogen")
-    } else if lower.starts_with("gemini-3.8-flash") || lower.starts_with("gemini-3-8-flash") {
-        Some("gemini-3.8-flash")
-    } else {
-        None
-    };
+    // 2. Extract effort suffix (`-tiered-high`, `-xhigh`, `-high`, `-medium`, `-low`).
+    let mut effort: Option<&'static str> = None;
+    let mut stripped = lower.as_str();
+    for (suffix, lv) in [
+        ("-tiered-xhigh", "xhigh"),
+        ("-tiered-high", "high"),
+        ("-tiered-medium", "medium"),
+        ("-tiered-low", "low"),
+        ("-xhigh", "xhigh"),
+        ("-high", "high"),
+        ("-medium", "medium"),
+        ("-low", "low"),
+    ] {
+        if let Some(rest) = stripped.strip_suffix(suffix) {
+            stripped = rest;
+            effort = Some(lv);
+            break;
+        }
+    }
 
-    (model, effort)
+    if let Some(matched) = model_choices
+        .iter()
+        .find(|c| c.value.eq_ignore_ascii_case(stripped))
+    {
+        return (Some(matched.value.clone()), effort);
+    }
+
+    // 3. Longest prefix match across the account's live model choices.
+    let best_prefix = model_choices
+        .iter()
+        .filter(|c| lower.starts_with(&c.value.to_ascii_lowercase()))
+        .max_by_key(|c| c.value.len())
+        .map(|c| c.value.clone());
+
+    (best_prefix, effort)
 }
 
 pub(crate) fn augment_config_options(
@@ -321,41 +406,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_transcript_model_and_effort_variants() {
+    fn builds_dynamic_config_options_from_live_available_models() {
+        let sample = vec![
+            AvailableModelInfo { model_id: "gemini-5-nova-high".into(), name: "Gemini 5 Nova (High)".into() },
+            AvailableModelInfo { model_id: "gemini-5-nova-xhigh".into(), name: "Gemini 5 Nova (XHigh)".into() },
+            AvailableModelInfo { model_id: "gemini-5-nova-low".into(), name: "Gemini 5 Nova (Low)".into() },
+            AvailableModelInfo { model_id: "gpt-oss-120b-medium".into(), name: "GPT-OSS 120B (Medium)".into() },
+        ];
+        let opts = build_config_options_from_available_models(&sample, "turbo");
+        assert_eq!(opts.len(), 3);
+        assert_eq!(opts[0].options.len(), 2);
+        assert_eq!(opts[0].options[0].value, "gemini-5-nova");
+        assert_eq!(opts[0].options[0].name, "Gemini 5 Nova");
+        // Single-variant fixed model keeps its exact `-medium` ID intact.
+        assert_eq!(opts[0].options[1].value, "gpt-oss-120b-medium");
         assert_eq!(
-            parse_transcript_model("gemini-4-neon-xhigh"),
-            (Some("gemini-4-neon"), Some("xhigh"))
+            parse_transcript_model_against("gemini-5-nova-tiered-high", &opts),
+            (Some("gemini-5-nova".into()), Some("high"))
         );
         assert_eq!(
-            parse_transcript_model("gemini-4-neon-low"),
-            (Some("gemini-4-neon"), Some("low"))
+            parse_transcript_model_against("gpt-oss-120b-medium", &opts),
+            (Some("gpt-oss-120b-medium".into()), None)
         );
-        assert_eq!(
-            parse_transcript_model("gemini-4-hydrogen-tiered-high"),
-            (Some("gemini-4-hydrogen"), Some("high"))
-        );
-        assert_eq!(
-            parse_transcript_model("gemini-4-argon-medium"),
-            (Some("gemini-4-argon"), Some("medium"))
-        );
-        assert_eq!(
-            parse_transcript_model("claude-opus-4-6-thinking"),
-            (Some("claude-opus-4-6-thinking"), None)
-        );
-        assert_eq!(
-            parse_transcript_model("gpt-oss-120b-medium"),
-            (Some("gpt-oss-120b-medium"), None)
-        );
-    }
-
-    #[test]
-    fn augments_model_mode_and_thought_level_labels() {
-        let base = fallback_config_options("auto");
-        let augmented = augment_config_options(&base, Some("turbo"), Some("gemini-4-carbon"), Some("low"));
-        assert_eq!(augmented[0].current_value, "gemini-4-carbon");
-        assert_eq!(augmented[1].current_value, "low");
-        assert_eq!(augmented[2].current_value, "turbo");
-        assert!(augmented[2].options.iter().any(|o| o.value == "request-review"));
-        assert!(augmented[2].options.iter().any(|o| o.value == "turbo"));
     }
 }

@@ -4,15 +4,13 @@ import { buildContextualDiffLines, computeLineDiffCounts } from './diff.ts';
 import { healPartialMarkdown, splitStreamingBlocks } from './markdown-stream.ts';
 import {
   buildModelMenuEntries,
-  FALLBACK_EFFORT_OPTION,
-  FALLBACK_MODEL_OPTION,
   formatModelTriggerDisplay,
   modelSupportsThinkingEffort,
 } from './model-catalog.ts';
 import { formatDuration, formatRelativeTime } from './time.ts';
 import { describeToolCall, parseUserMessageParts } from './tool-descriptor.ts';
 import { extractSessionFileChanges, groupTimelineIntoTurns } from './turn-grouping.ts';
-import type { TimelineItem } from '../types.ts';
+import type { AvailableModelInfo, ConfigOption, TimelineItem } from '../types.ts';
 
 test('computeLineDiffCounts trims unchanged outer prefix and suffix', () => {
   const res = computeLineDiffCounts('a\nb\nc\nd', 'a\nx\ny\nz\nd');
@@ -137,34 +135,74 @@ test('time formatters handle durations and relative timestamps cleanly', () => {
   assert.equal(formatRelativeTime(new Date().toISOString()), 'now');
 });
 
-test('model-catalog groups Orchestrator variants and omits effort on fixed models', () => {
-  const entries = buildModelMenuEntries(FALLBACK_MODEL_OPTION);
-  assert.equal(entries.length, 9);
-  assert.equal(entries[0].label, 'Gemini 4 Neon');
-  assert.equal(entries[0].badge?.label, 'New');
+test('model-catalog derives efforts, defaults, and Orchestrator groups 100% dynamically for any account', () => {
+  const sampleModelOpt: ConfigOption = {
+    id: 'model',
+    name: 'Model',
+    category: 'model',
+    currentValue: 'gemini-5-nova',
+    options: [
+      { value: 'gemini-5-nova', name: 'Gemini 5 Nova' },
+      { value: 'gemini-5-lite', name: 'Gemini 5 Lite' },
+      { value: 'custom-orchestrator-nova', name: 'Orchestrator (Nova)' },
+      { value: 'custom-orchestrator-lite', name: 'Orchestrator (Lite)' },
+      { value: 'claude-sonnet-5', name: 'Claude Sonnet 5 (Thinking)' },
+      { value: 'gpt-oss-200b-medium', name: 'GPT-OSS 200B (Medium)' },
+    ],
+  };
+  const sampleEffortOpt: ConfigOption = {
+    id: 'thought_level',
+    name: 'Thinking Level',
+    category: 'thought_level',
+    currentValue: 'xhigh',
+    options: [
+      { value: 'low', name: 'Low' },
+      { value: 'medium', name: 'Medium' },
+      { value: 'high', name: 'High' },
+      { value: 'xhigh', name: 'Extra High' },
+    ],
+  };
+  const sampleAvailable: AvailableModelInfo[] = [
+    { modelId: 'gemini-5-nova-high', name: 'Gemini 5 Nova (High)' },
+    { modelId: 'gemini-5-nova-low', name: 'Gemini 5 Nova (Low)' },
+    { modelId: 'gemini-5-nova-medium', name: 'Gemini 5 Nova (Medium)' },
+    { modelId: 'gemini-5-nova-xhigh', name: 'Gemini 5 Nova (XHigh)' },
+    { modelId: 'gemini-5-lite-medium', name: 'Gemini 5 Lite (Medium)' },
+    { modelId: 'gemini-5-lite-low', name: 'Gemini 5 Lite (Low)' },
+    { modelId: 'gemini-5-lite-high', name: 'Gemini 5 Lite (High)' },
+    { modelId: 'claude-sonnet-5', name: 'Claude Sonnet 5 (Thinking)' },
+    { modelId: 'gpt-oss-200b-medium', name: 'GPT-OSS 200B (Medium)' },
+  ];
+
+  const entries = buildModelMenuEntries(sampleModelOpt, sampleAvailable);
+  assert.equal(entries.length, 5);
+  assert.equal(entries[0].label, 'Gemini 5 Nova');
+  assert.equal(entries[0].defaultEffortLabel, 'High');
   assert.deepEqual(entries[0].supportedEfforts, ['low', 'medium', 'high', 'xhigh']);
-  const carbon = entries.find((e) => e.value === 'gemini-4-carbon');
-  assert.deepEqual(carbon?.supportedEfforts, ['low', 'medium', 'high']);
+
+  const lite = entries.find((e) => e.value === 'gemini-5-lite');
+  assert.equal(lite?.defaultEffortLabel, 'Medium');
+  assert.deepEqual(lite?.supportedEfforts, ['low', 'medium', 'high']);
+
   const orch = entries.find((e) => e.label === 'Orchestrator');
   assert.ok(orch);
-  assert.equal(orch.orchestratorVariants?.length, 3);
+  assert.equal(orch.orchestratorVariants?.length, 2);
+  assert.equal(orch.orchestratorVariants?.[0].label, 'Gemini 5 Nova');
+  assert.deepEqual(orch.supportedEfforts, ['low', 'medium', 'high', 'xhigh']);
 
-  assert.equal(modelSupportsThinkingEffort('gemini-4-neon'), true);
-  assert.equal(modelSupportsThinkingEffort('claude-sonnet-4-6'), false);
-  assert.equal(modelSupportsThinkingEffort('claude-opus-4-6-thinking'), false);
-  assert.equal(modelSupportsThinkingEffort('gpt-oss-120b-medium'), false);
+  assert.equal(modelSupportsThinkingEffort('gemini-5-nova', sampleAvailable, sampleModelOpt), true);
+  assert.equal(modelSupportsThinkingEffort('claude-sonnet-5', sampleAvailable, sampleModelOpt), false);
+  assert.equal(modelSupportsThinkingEffort('gpt-oss-200b-medium', sampleAvailable, sampleModelOpt), false);
 
-  const neonTrigger = formatModelTriggerDisplay(
-    { ...FALLBACK_MODEL_OPTION, currentValue: 'gemini-4-neon' },
-    { ...FALLBACK_EFFORT_OPTION, currentValue: 'low' }
+  const novaTrigger = formatModelTriggerDisplay(sampleModelOpt, sampleEffortOpt, sampleAvailable);
+  assert.equal(novaTrigger.primary, 'Gemini 5 Nova');
+  assert.equal(novaTrigger.secondary, 'Extra High');
+
+  const fixedTrigger = formatModelTriggerDisplay(
+    { ...sampleModelOpt, currentValue: 'gpt-oss-200b-medium' },
+    sampleEffortOpt,
+    sampleAvailable
   );
-  assert.equal(neonTrigger.primary, 'Gemini 4 Neon');
-  assert.equal(neonTrigger.secondary, 'Low');
-
-  const claudeTrigger = formatModelTriggerDisplay(
-    { ...FALLBACK_MODEL_OPTION, currentValue: 'claude-opus-4-6-thinking' },
-    { ...FALLBACK_EFFORT_OPTION, currentValue: 'xhigh' }
-  );
-  assert.equal(claudeTrigger.primary, 'Claude Opus 4.6 (Thinking)');
-  assert.equal(claudeTrigger.secondary, null);
+  assert.equal(fixedTrigger.primary, 'GPT-OSS 200B (Medium)');
+  assert.equal(fixedTrigger.secondary, null);
 });

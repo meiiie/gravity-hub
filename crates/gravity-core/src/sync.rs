@@ -4,12 +4,12 @@ use std::sync::Arc;
 use gravity_protocol::{HubEventPayload, RunStatus};
 use gravity_vault::{VaultWatchEvent, read_transcript_file, scan_all_sessions, title_quality_score_str};
 use tokio::sync::mpsc;
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
 use crate::HubRuntime;
 use crate::config::{
     augment_config_options, compute_summaries_db_signature, is_placeholder_title,
-    parse_transcript_model,
+    parse_transcript_model_against,
 };
 
 impl HubRuntime {
@@ -144,6 +144,87 @@ impl HubRuntime {
             }
             Err(err) => {
                 warn!("adapter session/list failed: {err}");
+            }
+        }
+    }
+
+    /// Discovers the signed-in account's live model catalog (`configOptions` + `availableModels`)
+    /// and subscription tier (`_meta.antigravity.tier`) dynamically from `agy acp` / `agy models`.
+    pub async fn sync_account_catalog_from_adapter(&self) {
+        let Some(ref adapter) = self.adapter else {
+            return;
+        };
+
+        // Fast path (~300ms): read-only `session/resume` on the most recent resumable session
+        // yields full `configOptions` (including Orchestrator), `availableModels`, and live tier
+        // in a single multiplexed ACP round-trip without spawning an extra CLI process.
+        let probe_target = {
+            let sessions = self.sessions.read().await;
+            sessions
+                .values()
+                .filter(|s| s.resumable)
+                .max_by(|a, b| a.updated_at.cmp(&b.updated_at))
+                .map(|s| {
+                    let cwd = s
+                        .project_path
+                        .as_deref()
+                        .map(PathBuf::from)
+                        .filter(|p| p.is_dir())
+                        .or_else(dirs::home_dir)
+                        .unwrap_or_else(|| PathBuf::from("."));
+                    (s.id.clone(), cwd)
+                })
+        };
+
+        if let Some((sid, cwd)) = probe_target {
+            match adapter.resume_session(&sid, &cwd).await {
+                Ok(handle) => {
+                    self.record_live_session_metadata(
+                        &handle.config_options,
+                        &handle.available_models,
+                        handle.account_tier.as_ref(),
+                    )
+                    .await;
+                    let default_mode = self.settings.read().await.default_mode.clone();
+                    let mut live_map = self.live.write().await;
+                    let state = live_map.entry(sid).or_default();
+                    state.attached_in_acp = true;
+                    state.config_options.clone_from(&handle.config_options);
+                    if state.custom_mode.is_none() && !default_mode.trim().is_empty() {
+                        state.custom_mode = Some(default_mode);
+                    }
+                    drop(live_map);
+                    info!(
+                        models = handle.available_models.len(),
+                        tier = handle
+                            .account_tier
+                            .as_ref()
+                            .map_or("unknown", |t| t.name.as_str()),
+                        "synced live Antigravity account catalog via ACP"
+                    );
+                }
+                Err(err) => {
+                    warn!("catalog probe via session/resume failed: {err}");
+                }
+            }
+        }
+
+        // Fallback for brand-new accounts with zero sessions yet (or if ACP omitted availableModels):
+        // query `agy models` directly so the model picker is still 100% live and account-scoped.
+        let missing_models = self.available_models.read().await.is_empty();
+        if missing_models {
+            match adapter.fetch_available_models().await {
+                Ok(models) if !models.is_empty() => {
+                    info!(
+                        models = models.len(),
+                        "synced live Antigravity account models via `agy models`"
+                    );
+                    *self.available_models.write().await = models;
+                }
+                Ok(_) => {}
+                Err(err) => {
+                    warn!("`agy models` catalog fetch failed: {err}");
+                }
             }
         }
     }
@@ -288,16 +369,23 @@ impl HubRuntime {
                     .custom_mode
                     .as_deref()
                     .or(Some(default_mode.as_str()));
-                let (pm, pt) = entry
-                    .cached_model
-                    .as_deref()
-                    .map_or((None, None), parse_transcript_model);
                 let base_opts = if entry.config_options.is_empty() {
                     &fallback_catalog
                 } else {
                     &entry.config_options
                 };
-                Some(augment_config_options(base_opts, eff_mode, pm, pt))
+                let (pm, pt) = entry
+                    .cached_model
+                    .as_deref()
+                    .map_or((None, None), |raw| {
+                        parse_transcript_model_against(raw, base_opts)
+                    });
+                Some(augment_config_options(
+                    base_opts,
+                    eff_mode,
+                    pm.as_deref(),
+                    pt,
+                ))
             } else {
                 None
             }

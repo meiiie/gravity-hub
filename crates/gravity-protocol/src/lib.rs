@@ -342,6 +342,22 @@ pub struct CreateSessionRequest {
     pub images: Vec<PromptImageAttachment>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AvailableModelInfo {
+    pub model_id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountTierInfo {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upgrade_uri: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HubHealthResponse {
@@ -357,6 +373,10 @@ pub struct HubHealthResponse {
     pub user_display_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cli_project_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_tier: Option<AccountTierInfo>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub available_models: Vec<AvailableModelInfo>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub default_config_options: Vec<ConfigOption>,
 }
@@ -431,17 +451,41 @@ pub struct CustomizationsResponse {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ModelUsageBucket {
-    pub model_key: String,
-    pub display_name: String,
+pub struct UsagePoolSummary {
+    pub pool_id: String,
+    pub label: String,
     pub calls_5h: u64,
     pub input_tokens_5h: u64,
     pub cached_tokens_5h: u64,
     pub output_tokens_5h: u64,
-    pub calls_24h: u64,
-    pub input_tokens_24h: u64,
-    pub cached_tokens_24h: u64,
-    pub output_tokens_24h: u64,
+    pub calls_7d: u64,
+    pub input_tokens_7d: u64,
+    pub cached_tokens_7d: u64,
+    pub output_tokens_7d: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_pct_5h: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset_at_5h: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_pct_7d: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset_at_7d: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelUsageBucket {
+    pub model_key: String,
+    pub display_name: String,
+    pub pool_id: String,
+    pub calls_5h: u64,
+    pub input_tokens_5h: u64,
+    pub cached_tokens_5h: u64,
+    pub output_tokens_5h: u64,
+    pub calls_7d: u64,
+    pub input_tokens_7d: u64,
+    pub cached_tokens_7d: u64,
+    pub output_tokens_7d: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cached_quota_pct: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -457,14 +501,16 @@ pub struct UsageSummaryResponse {
     pub plan_tier: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub available_credits: Option<u64>,
+    pub cloud_quota_available: bool,
     pub total_calls_5h: u64,
     pub total_input_5h: u64,
     pub total_cached_5h: u64,
     pub total_output_5h: u64,
-    pub total_calls_24h: u64,
-    pub total_input_24h: u64,
-    pub total_cached_24h: u64,
-    pub total_output_24h: u64,
+    pub total_calls_7d: u64,
+    pub total_input_7d: u64,
+    pub total_cached_7d: u64,
+    pub total_output_7d: u64,
+    pub pools: Vec<UsagePoolSummary>,
     pub models: Vec<ModelUsageBucket>,
     pub computed_at: String,
 }

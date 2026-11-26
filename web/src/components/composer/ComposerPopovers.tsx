@@ -12,7 +12,6 @@ import {
   Lock,
   Shield,
   ShieldAlert,
-  Sparkles,
 } from 'lucide-react';
 import { api } from '../../api';
 import {
@@ -23,7 +22,13 @@ import {
   type ModelMenuEntry,
 } from '../../domain/model-catalog';
 import { useDismissible } from '../../hooks/useDismissible';
-import type { ConfigOption, UsageSummaryResponse } from '../../types';
+import type {
+  AvailableModelInfo,
+  ConfigOption,
+  UsagePoolSummary,
+  UsageSummaryResponse,
+} from '../../types';
+import { formatResetCountdown, QuotaRing } from '../QuotaRing';
 
 let cachedUsage: { at: number; data: UsageSummaryResponse } | null = null;
 const USAGE_CLIENT_TTL_MS = 10_000;
@@ -32,6 +37,7 @@ export interface ComposerUsageInfo {
   contextUsed?: number | null;
   contextLimit?: number | null;
   agyVersion?: string | null;
+  accountTierName?: string | null;
   activeSessions?: number;
   totalSessions?: number;
 }
@@ -61,6 +67,7 @@ function ModeIcon({ value, className = 'h-3.5 w-3.5' }: { value: string; classNa
 export function ModelAndEffortPopover({
   modelOption,
   effortOption,
+  availableModels,
   usageInfo,
   onSelectModel,
   onSelectEffort,
@@ -69,6 +76,7 @@ export function ModelAndEffortPopover({
 }: {
   modelOption: ConfigOption;
   effortOption?: ConfigOption;
+  availableModels?: AvailableModelInfo[];
   usageInfo?: ComposerUsageInfo;
   onSelectModel: (value: string) => void;
   onSelectEffort?: (value: string) => void;
@@ -117,10 +125,13 @@ export function ModelAndEffortPopover({
     };
   }, [open, hoveredKey]);
 
-  const entries = useMemo(() => buildModelMenuEntries(modelOption), [modelOption]);
+  const entries = useMemo(
+    () => buildModelMenuEntries(modelOption, availableModels),
+    [modelOption, availableModels]
+  );
   const trigger = useMemo(
-    () => formatModelTriggerDisplay(modelOption, effortOption),
-    [modelOption, effortOption]
+    () => formatModelTriggerDisplay(modelOption, effortOption, availableModels),
+    [modelOption, effortOption, availableModels]
   );
 
   const activeEntryKey = useMemo(() => {
@@ -323,18 +334,11 @@ export function ModelAndEffortPopover({
                             {inlineHint}
                           </span>
                         )}
-                        {entry.badge && (
-                          <span
-                            title={entry.badge.tooltip}
-                            className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-hover)]/75 px-1.5 py-[1px] text-[10px] font-normal text-[var(--ink-muted)]"
-                          >
-                            <span>{entry.badge.label}</span>
-                            <Info className="h-2.5 w-2.5 opacity-75" />
-                          </span>
-                        )}
                       </span>
 
-                      {entry.supportsEffort && effortOption ? (
+                      {isSelected && (showUsagePane || !entry.supportsEffort || !effortOption) ? (
+                        <Check className="h-3.5 w-3.5 shrink-0 text-[var(--ink-primary)]" />
+                      ) : entry.supportsEffort && effortOption ? (
                         <ChevronRight
                           className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${
                             isMobileExpanded ? 'rotate-90 sm:rotate-0' : ''
@@ -344,8 +348,6 @@ export function ModelAndEffortPopover({
                               : 'text-[var(--ink-muted)] opacity-70'
                           }`}
                         />
-                      ) : isSelected ? (
-                        <Check className="h-3.5 w-3.5 shrink-0 text-[var(--ink-primary)]" />
                       ) : null}
                     </button>
 
@@ -563,11 +565,11 @@ export function ModelAndEffortPopover({
               </div>
             )}
 
-            {/* Desktop Cascading Right Usage & Quota Card */}
+            {/* Desktop Cascading Right Usage & Quota Card (Antigravity 2-pool parity) */}
             {showUsagePane && (
               <div
                 data-usage-submenu
-                className="gh-popover-right hidden sm:block absolute left-full bottom-0 ml-1.5 z-50 w-[278px] rounded-[13px] bg-[var(--bg-elevated)] p-3 shadow-[var(--shadow-popover)] text-[12px]"
+                className="gh-popover-right hidden sm:block absolute left-full bottom-0 ml-1.5 z-50 w-[294px] rounded-[13px] bg-[var(--bg-elevated)] p-3.5 shadow-[var(--shadow-popover)] text-[12px]"
               >
                 <div aria-hidden="true" className="absolute -left-2.5 inset-y-0 w-3" />
                 <UsageCardBody
@@ -593,6 +595,89 @@ export function ModelAndEffortPopover({
   );
 }
 
+const DEFAULT_POOLS: UsagePoolSummary[] = [
+  {
+    poolId: 'gemini',
+    label: 'Gemini Models',
+    calls5h: 0,
+    inputTokens5h: 0,
+    cachedTokens5h: 0,
+    outputTokens5h: 0,
+    calls7d: 0,
+    inputTokens7d: 0,
+    cachedTokens7d: 0,
+    outputTokens7d: 0,
+  },
+  {
+    poolId: 'claude_gpt',
+    label: 'Claude and GPT models',
+    calls5h: 0,
+    inputTokens5h: 0,
+    cachedTokens5h: 0,
+    outputTokens5h: 0,
+    calls7d: 0,
+    inputTokens7d: 0,
+    cachedTokens7d: 0,
+    outputTokens7d: 0,
+  },
+];
+
+function computeTelemetryRingPct(calls: number): number {
+  if (calls <= 0) return 100;
+  // Gentle logarithmic arc for local activity (never looks falsely depleted when cloud % is unavailable).
+  return Math.max(72, Math.round(100 - Math.min(26, Math.log10(calls + 1) * 7)));
+}
+
+function PoolLimitRow({
+  label,
+  quotaPct,
+  resetAt,
+  calls,
+  outputTokens,
+  windowShort,
+}: {
+  label: string;
+  quotaPct?: number;
+  resetAt?: string;
+  calls: number;
+  outputTokens: number;
+  windowShort: string;
+}) {
+  const hasCloud = quotaPct != null;
+  const resetText = formatResetCountdown(resetAt);
+  const subtext = hasCloud
+    ? resetText
+    : calls > 0
+      ? `${formatCompactTokens(outputTokens)} out (${windowShort})`
+      : null;
+  const rightText = hasCloud
+    ? `${quotaPct}% left`
+    : calls > 0
+      ? `${calls.toLocaleString()} calls`
+      : '0 calls';
+  const ringPct = hasCloud ? quotaPct : computeTelemetryRingPct(calls);
+  const ringTitle = hasCloud
+    ? `${label}: ${quotaPct}% left${resetText ? ` (${resetText})` : ''}`
+    : `${label}: ${calls.toLocaleString()} local calls, ${formatCompactTokens(outputTokens)} output tokens`;
+
+  return (
+    <div className="flex items-start justify-between gap-2.5 py-0.5">
+      <div className="min-w-0">
+        <div className="text-[12px] leading-snug text-[var(--ink-secondary)]">{label}</div>
+        {subtext && (
+          <div className="text-[11px] leading-snug text-[var(--ink-muted)] tabular-nums">
+            {subtext}
+          </div>
+        )}
+      </div>
+      <div className="flex shrink-0 items-center gap-2 pt-0.5">
+        <span className="text-[12px] tabular-nums text-[var(--ink-secondary)]">{rightText}</span>
+        <QuotaRing pct={ringPct} size={18} title={ringTitle} />
+      </div>
+    </div>
+  );
+}
+
 function UsageCardBody({
   usageData,
   loading,
@@ -606,22 +691,16 @@ function UsageCardBody({
   usageInfo?: ComposerUsageInfo;
   onOpenModelsUsage?: () => void;
 }) {
-  const topModels = (usageData?.models ?? []).slice(0, 4);
-  const maxOut = Math.max(
-    1,
-    ...topModels.map((m) => (m.outputTokens5h > 0 ? m.outputTokens5h : m.outputTokens24h))
-  );
+  const tierName = usageData?.planName ?? usageInfo?.accountTierName ?? null;
+  const pools = usageData?.pools && usageData.pools.length > 0 ? usageData.pools : DEFAULT_POOLS;
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--ink-primary)]">
-          <Sparkles className="h-3.5 w-3.5 text-[#8ab4f8]" />
-          <span>{usageData?.planName ?? 'Antigravity Plan'}</span>
-        </span>
-        {usageData?.availableCredits != null && (
-          <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-[10.5px] tabular-nums text-[var(--ink-secondary)]">
-            {usageData.availableCredits} credits
+        <span className="text-[11.5px] font-medium text-[var(--ink-muted)]">Usage</span>
+        {tierName && (
+          <span className="truncate rounded-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--ink-secondary)]">
+            {tierName}
           </span>
         )}
       </div>
@@ -629,57 +708,40 @@ function UsageCardBody({
       {loading && !usageData ? (
         <div className="flex items-center gap-2 py-3 text-[11.5px] text-[var(--ink-muted)]">
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          <span>Đang tổng hợp mức dùng 5 giờ...</span>
+          <span>Đang đồng bộ mức dùng...</span>
         </div>
       ) : (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
-            <span>5h rolling window</span>
-            <span className="font-mono text-[var(--ink-secondary)]">
-              {usageData?.totalCalls5h ?? 0} calls · {formatCompactTokens(usageData?.totalOutput5h ?? 0)} out
-            </span>
-          </div>
-
-          {topModels.length > 0 ? (
-            <div className="space-y-1.5 rounded-lg bg-[var(--bg-canvas)]/75 p-2">
-              {topModels.map((m) => {
-                const calls = m.calls5h > 0 ? m.calls5h : m.calls24h;
-                const outTok = m.calls5h > 0 ? m.outputTokens5h : m.outputTokens24h;
-                const windowTag = m.calls5h > 0 ? '5h' : '24h';
-                const pct =
-                  m.cachedQuotaPct != null
-                    ? m.cachedQuotaPct
-                    : Math.max(8, Math.round((outTok / maxOut) * 100));
-                return (
-                  <div key={m.modelKey} className="space-y-0.5">
-                    <div className="flex items-center justify-between gap-2 text-[11px]">
-                      <span className="truncate font-medium text-[var(--ink-body)]">
-                        {m.displayName}
-                      </span>
-                      <span className="shrink-0 font-mono text-[10.5px] tabular-nums text-[var(--ink-muted)]">
-                        {calls}× · {formatCompactTokens(outTok)} ({windowTag})
-                      </span>
-                    </div>
-                    <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--bg-active)]">
-                      <div
-                        style={{ width: `${pct}%` }}
-                        className="h-full rounded-full bg-[#8ab4f8]/80"
-                      />
-                    </div>
-                  </div>
-                );
-              })}
+        <div className="space-y-3">
+          {pools.map((pool) => (
+            <div key={pool.poolId} data-usage-pool={pool.poolId} className="space-y-1.5">
+              <div className="text-[12.5px] font-semibold text-[var(--ink-primary)]">
+                {pool.label}
+              </div>
+              <div className="space-y-1.5">
+                <PoolLimitRow
+                  label="Weekly limit"
+                  quotaPct={pool.quotaPct7d}
+                  resetAt={pool.resetAt7d}
+                  calls={pool.calls7d}
+                  outputTokens={pool.outputTokens7d}
+                  windowShort="7d"
+                />
+                <PoolLimitRow
+                  label="5h limit"
+                  quotaPct={pool.quotaPct5h}
+                  resetAt={pool.resetAt5h}
+                  calls={pool.calls5h}
+                  outputTokens={pool.outputTokens5h}
+                  windowShort="5h"
+                />
+              </div>
             </div>
-          ) : (
-            <div className="rounded-lg bg-[var(--bg-canvas)]/75 px-2.5 py-2 text-[11px] text-[var(--ink-muted)]">
-              Chưa có lượt gọi model nào trong 24 giờ qua.
-            </div>
-          )}
+          ))}
         </div>
       )}
 
       {contextPct !== null && usageInfo?.contextUsed != null && usageInfo?.contextLimit && (
-        <div className="flex items-center justify-between text-[11px] tabular-nums text-[var(--ink-muted)]">
+        <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-2 text-[11px] tabular-nums text-[var(--ink-muted)]">
           <span>Context phiên này</span>
           <span className="font-mono text-[var(--ink-secondary)]">
             {formatCompactTokens(usageInfo.contextUsed)} / {formatCompactTokens(usageInfo.contextLimit)} ({contextPct}%)
@@ -687,16 +749,23 @@ function UsageCardBody({
         </div>
       )}
 
-      {onOpenModelsUsage && (
-        <button
-          type="button"
-          onClick={onOpenModelsUsage}
-          className="gh-pressable-subtle flex w-full items-center justify-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-hover)]/65 py-1.5 text-[11.5px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
-        >
-          <span>Models &amp; Usage</span>
-          <ChevronRight className="h-3.5 w-3.5" />
-        </button>
-      )}
+      <div className="space-y-2 border-t border-[var(--border-subtle)] pt-2">
+        {usageData && !usageData.cloudQuotaAvailable && (
+          <div className="text-[10.5px] leading-snug text-[var(--ink-muted)]">
+            Thống kê local 7d/5h · % cloud chỉ có trên Desktop / CLI <code className="font-mono">/usage</code>
+          </div>
+        )}
+        {onOpenModelsUsage && (
+          <button
+            type="button"
+            onClick={onOpenModelsUsage}
+            className="gh-pressable-subtle flex w-full items-center justify-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-hover)]/65 py-1.5 text-[11.5px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+          >
+            <span>Models &amp; Usage</span>
+            <ChevronRight className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </div>
     </div>
   );
 }

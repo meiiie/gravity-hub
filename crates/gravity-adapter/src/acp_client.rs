@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use gravity_protocol::{
-    ConfigOption, PromptImageAttachment, ProviderKind, SessionSummary, TokenUsage,
+    AvailableModelInfo, ConfigOption, PromptImageAttachment, ProviderKind, SessionSummary,
+    TokenUsage,
 };
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -17,8 +18,8 @@ use tracing::{debug, error, info, warn};
 use uuid::Uuid;
 
 use crate::acp_codec::{
-    extract_error_detail, parse_permission_request, parse_prompt_result, parse_session_handle_info,
-    parse_session_list, parse_session_update,
+    extract_error_detail, parse_cli_models_tsv, parse_permission_request, parse_prompt_result,
+    parse_session_handle_info, parse_session_list, parse_session_update,
 };
 pub use crate::acp_codec::parse_config_options;
 use crate::{AdapterError, AdapterEvent, AgentAdapter, SessionHandleInfo};
@@ -224,6 +225,25 @@ impl AgentAdapter for AntigravityAcpAdapter {
 
     async fn version(&self) -> Option<String> {
         self.ensure_running().await.ok().and_then(|(_, _, v)| v)
+    }
+
+    async fn fetch_available_models(&self) -> Result<Vec<AvailableModelInfo>, AdapterError> {
+        let mut cmd = Command::new(&self.binary_path);
+        cmd.arg("models")
+            .current_dir(&self.default_cwd)
+            .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+
+        let output = tokio::time::timeout(Duration::from_secs(15), cmd.output())
+            .await
+            .map_err(|_| AdapterError::Timeout("agy models".to_string()))?
+            .map_err(|err| AdapterError::SpawnFailed(format!("agy models failed: {err}")))?;
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        Ok(parse_cli_models_tsv(&stdout))
     }
 
     async fn list_sessions(&self) -> Result<Vec<SessionSummary>, AdapterError> {

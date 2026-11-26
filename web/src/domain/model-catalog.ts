@@ -1,17 +1,11 @@
-import type { ConfigChoice, ConfigOption } from '../types.ts';
-
-export type ModelBadgeKind = 'new' | 'leaving' | 'notice';
-
-export interface ModelBadgeMeta {
-  kind: ModelBadgeKind;
-  label: string;
-  tooltip: string;
-}
+import type { AvailableModelInfo, ConfigChoice, ConfigOption } from '../types.ts';
 
 export interface OrchestratorVariant {
   value: string;
   label: string;
   shortLabel: string;
+  supportedEfforts?: readonly string[];
+  defaultEffortLabel?: string;
 }
 
 export interface ModelMenuEntry {
@@ -19,147 +13,29 @@ export interface ModelMenuEntry {
   label: string;
   /** Underlying ACP model value activated if clicked directly. */
   value: string;
-  /** Whether this model accepts adjustable `thought_level` (Low/Medium/High/Extra High). */
+  /** Derived dynamically from live account `availableModels` (multiple effort variants). */
   supportsEffort: boolean;
-  /** Exact `thought_level` values supported by this model (`agy models` truth). */
+  /** Exact `thought_level` values supported by this model for the signed-in account. */
   supportedEfforts?: readonly string[];
-  /** Default effort preview label shown beside inactive effort-capable rows. */
+  /** Account's default effort preview label shown beside inactive effort-capable rows. */
   defaultEffortLabel?: string;
-  /** Present on the grouped `Orchestrator` row containing Neon/Carbon/Argon variants. */
+  /** Grouped multi-agent Orchestrator backends discovered from this account's ACP catalog. */
   orchestratorVariants?: OrchestratorVariant[];
-  badge?: ModelBadgeMeta;
 }
 
-interface ModelMetadata {
-  supportsEffort: boolean;
-  supportedEfforts?: readonly string[];
-  defaultEffortLabel?: string;
-  badge?: ModelBadgeMeta;
-  order: number;
-}
+const CANONICAL_EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh'] as const;
+const EFFORT_SUFFIXES: ReadonlyArray<readonly [string, (typeof CANONICAL_EFFORT_ORDER)[number]]> = [
+  ['-xhigh', 'xhigh'],
+  ['-high', 'high'],
+  ['-medium', 'medium'],
+  ['-low', 'low'],
+];
 
-const EFFORTS_4 = ['low', 'medium', 'high', 'xhigh'] as const;
-const EFFORTS_3 = ['low', 'medium', 'high'] as const;
-
-const MODEL_META: Record<string, ModelMetadata> = {
-  'gemini-4-neon': {
-    supportsEffort: true,
-    supportedEfforts: EFFORTS_4,
-    defaultEffortLabel: 'High',
-    badge: {
-      kind: 'new',
-      label: 'New',
-      tooltip: 'Flagship Gemini 4 model with adjustable thinking effort.',
-    },
-    order: 10,
-  },
-  'gemini-4-carbon': {
-    supportsEffort: true,
-    supportedEfforts: EFFORTS_3,
-    defaultEffortLabel: 'Medium',
-    badge: {
-      kind: 'new',
-      label: 'New',
-      tooltip: 'Balanced Gemini 4 model optimized for fast coding and reasoning.',
-    },
-    order: 20,
-  },
-  'gemini-4-argon': {
-    supportsEffort: true,
-    supportedEfforts: EFFORTS_3,
-    defaultEffortLabel: 'Medium',
-    badge: {
-      kind: 'leaving',
-      label: 'Leaving Soon',
-      tooltip: 'Previous Gemini 4 preview checkpoint scheduled for retirement.',
-    },
-    order: 30,
-  },
-  'gemini-4-hydrogen': {
-    supportsEffort: true,
-    supportedEfforts: EFFORTS_4,
-    defaultEffortLabel: 'Medium',
-    badge: {
-      kind: 'new',
-      label: 'New',
-      tooltip: 'High-throughput Gemini 4 model for responsive iterations.',
-    },
-    order: 40,
-  },
-  'gemini-pro-orchestrator-neon': {
-    supportsEffort: true,
-    supportedEfforts: EFFORTS_4,
-    defaultEffortLabel: 'High',
-    order: 50,
-  },
-  'gemini-pro-orchestrator': {
-    supportsEffort: true,
-    supportedEfforts: EFFORTS_3,
-    defaultEffortLabel: 'High',
-    order: 51,
-  },
-  'gemini-pro-orchestrator-argon': {
-    supportsEffort: true,
-    supportedEfforts: EFFORTS_3,
-    defaultEffortLabel: 'High',
-    order: 52,
-  },
-  'gemini-3.8-flash': {
-    supportsEffort: true,
-    supportedEfforts: EFFORTS_3,
-    defaultEffortLabel: 'Medium',
-    badge: {
-      kind: 'leaving',
-      label: 'Leaving Soon',
-      tooltip: 'Gemini 3.8 Flash preview scheduled to be replaced by Gemini 4.',
-    },
-    order: 60,
-  },
-  'claude-sonnet-4-6': {
-    supportsEffort: false,
-    badge: {
-      kind: 'notice',
-      label: 'Notice',
-      tooltip: 'Third-party Claude model with built-in adaptive thinking.',
-    },
-    order: 70,
-  },
-  'claude-opus-4-6-thinking': {
-    supportsEffort: false,
-    badge: {
-      kind: 'notice',
-      label: 'Notice',
-      tooltip: 'Third-party Claude Opus model with built-in extended thinking.',
-    },
-    order: 80,
-  },
-  'gpt-oss-120b-medium': {
-    supportsEffort: false,
-    badge: {
-      kind: 'notice',
-      label: 'Notice',
-      tooltip: 'Open-weight 120B model running at fixed medium reasoning effort.',
-    },
-    order: 90,
-  },
-};
-
-const ORCHESTRATOR_MAP: Record<string, { label: string; shortLabel: string }> = {
-  'gemini-pro-orchestrator-neon': { label: 'Gemini 4 Neon', shortLabel: 'Neon' },
-  'gemini-pro-orchestrator': { label: 'Gemini 4 Carbon', shortLabel: 'Carbon' },
-  'gemini-pro-orchestrator-argon': { label: 'Gemini 4 Argon', shortLabel: 'Argon' },
-};
-
-export function isOrchestratorModel(modelValue: string): boolean {
-  return modelValue.startsWith('gemini-pro-orchestrator');
-}
-
-export function modelSupportsThinkingEffort(modelValue: string): boolean {
-  const exact = MODEL_META[modelValue];
-  if (exact) return exact.supportsEffort;
-  const lower = modelValue.toLowerCase();
-  if (lower.startsWith('claude-') || lower.startsWith('gpt-oss')) return false;
-  return lower.startsWith('gemini-');
+export function isOrchestratorModel(modelValue: string, name?: string): boolean {
+  const lowerVal = modelValue.toLowerCase();
+  if (lowerVal.includes('orchestrator')) return true;
+  if (name && name.toLowerCase().startsWith('orchestrator')) return true;
+  return false;
 }
 
 export function formatEffortLabel(
@@ -176,88 +52,229 @@ export function formatEffortLabel(
   return effortValue;
 }
 
-/**
- * Organizes raw ACP `model` choices into Antigravity's clean 9-row menu hierarchy:
- * groups the 3 `Orchestrator` backends under one row with a nested backend + effort submenu,
- * preserves Antigravity's exact ordering/badges, and keeps any unknown future ACP models visible.
- */
-export function buildModelMenuEntries(modelOption: ConfigOption): ModelMenuEntry[] {
-  const orchestratorChoices: ConfigChoice[] = [];
-  const regular: Array<{ order: number; entry: ModelMenuEntry }> = [];
-
-  for (let i = 0; i < modelOption.options.length; i += 1) {
-    const choice = modelOption.options[i];
-    if (isOrchestratorModel(choice.value)) {
-      orchestratorChoices.push(choice);
-      continue;
+function stripEffortSuffix(modelId: string): { base: string; effort: string | null } {
+  const lower = modelId.toLowerCase();
+  for (const [suffix, lv] of EFFORT_SUFFIXES) {
+    if (lower.endsWith(suffix)) {
+      return { base: modelId.slice(0, modelId.length - suffix.length), effort: lv };
     }
-    const meta = MODEL_META[choice.value];
-    regular.push({
-      order: meta?.order ?? 100 + i,
-      entry: {
-        key: choice.value,
-        label: choice.name,
-        value: choice.value,
-        supportsEffort: modelSupportsThinkingEffort(choice.value),
-        supportedEfforts: meta?.supportedEfforts,
-        defaultEffortLabel: meta?.defaultEffortLabel,
-        badge: meta?.badge,
-      },
+  }
+  return { base: modelId, effort: null };
+}
+
+function extractOrchestratorShortLabel(choice: ConfigChoice): string {
+  const paren = /\(([^)]+)\)\s*$/.exec(choice.name);
+  if (paren?.[1]) return paren[1].trim();
+  const stripped = choice.name.replace(/^orchestrator\s*/i, '').trim();
+  return stripped || choice.name;
+}
+
+function resolveOrchestratorBackendChoice(
+  orchChoice: ConfigChoice,
+  regularChoices: readonly ConfigChoice[]
+): ConfigChoice | undefined {
+  const short = extractOrchestratorShortLabel(orchChoice).toLowerCase();
+  if (!short) return undefined;
+  return (
+    regularChoices.find((c) => c.name.toLowerCase().endsWith(` ${short}`)) ??
+    regularChoices.find((c) => c.value.toLowerCase().endsWith(`-${short}`)) ??
+    regularChoices.find((c) => c.name.toLowerCase().includes(short))
+  );
+}
+
+interface DynamicEffortInfo {
+  supportedEfforts: readonly string[];
+  defaultEffort: string;
+}
+
+/**
+ * Derives per-model supported thinking efforts and default effort 100% dynamically
+ * from the signed-in account's live `availableModels` (`agy acp` / `agy models`).
+ * Zero hardcoded model lists or effort tables.
+ */
+export function deriveDynamicEffortMap(
+  modelOption: ConfigOption,
+  availableModels?: readonly AvailableModelInfo[]
+): Map<string, DynamicEffortInfo> {
+  const result = new Map<string, DynamicEffortInfo>();
+  if (!availableModels || availableModels.length === 0) return result;
+
+  const optionValues = new Set(modelOption.options.map((c) => c.value));
+  const rawOrderByBase = new Map<string, string[]>();
+
+  for (const m of availableModels) {
+    // If the exact ID itself is a standalone fixed option (e.g. `gpt-oss-120b-medium`),
+    // it is a fixed-effort model rather than a stripped variant.
+    if (optionValues.has(m.modelId)) continue;
+    const { base, effort } = stripEffortSuffix(m.modelId);
+    if (!effort || !optionValues.has(base)) continue;
+    const list = rawOrderByBase.get(base) ?? [];
+    if (!list.includes(effort)) list.push(effort);
+    rawOrderByBase.set(base, list);
+  }
+
+  for (const [base, seenInOrder] of rawOrderByBase.entries()) {
+    if (seenInOrder.length < 2) continue;
+    const ordered = CANONICAL_EFFORT_ORDER.filter((lv) => seenInOrder.includes(lv));
+    result.set(base, {
+      supportedEfforts: ordered,
+      defaultEffort: seenInOrder[0],
     });
   }
 
-  if (orchestratorChoices.length > 0) {
-    const variants: OrchestratorVariant[] = orchestratorChoices.map((c) => ({
-      value: c.value,
-      label: ORCHESTRATOR_MAP[c.value]?.label ?? c.name,
-      shortLabel: ORCHESTRATOR_MAP[c.value]?.shortLabel ?? c.name,
-    }));
-    const activeVariant =
-      variants.find((v) => v.value === modelOption.currentValue) ?? variants[0];
-    regular.push({
-      order: 50,
-      entry: {
+  // Orchestrator models inherit the live effort capabilities of their matching backend model
+  // when ACP lists orchestrators as single entries without suffixed IDs.
+  const regularChoices = modelOption.options.filter((c) => !isOrchestratorModel(c.value, c.name));
+  for (const c of modelOption.options) {
+    if (!isOrchestratorModel(c.value, c.name) || result.has(c.value)) continue;
+    const backend = resolveOrchestratorBackendChoice(c, regularChoices);
+    if (backend && result.has(backend.value)) {
+      result.set(c.value, result.get(backend.value)!);
+    }
+  }
+
+  return result;
+}
+
+export function modelSupportsThinkingEffort(
+  modelValue: string,
+  availableModels?: readonly AvailableModelInfo[],
+  modelOption?: ConfigOption
+): boolean {
+  if (!modelValue) return false;
+
+  if (availableModels && availableModels.length > 0) {
+    if (modelOption) {
+      return deriveDynamicEffortMap(modelOption, availableModels).has(modelValue);
+    }
+    if (isOrchestratorModel(modelValue)) return true;
+    const prefix = `${modelValue.toLowerCase()}-`;
+    let count = 0;
+    for (const m of availableModels) {
+      const lower = m.modelId.toLowerCase();
+      if (
+        lower.startsWith(prefix) &&
+        EFFORT_SUFFIXES.some(([suf]) => lower.endsWith(suf) && lower.length === modelValue.length + suf.length)
+      ) {
+        count += 1;
+      }
+    }
+    return count >= 2;
+  }
+
+  // Fallback when `availableModels` hasn't arrived yet: infer purely from ID/name structure.
+  const lower = modelValue.toLowerCase();
+  if (
+    lower.endsWith('-thinking') ||
+    EFFORT_SUFFIXES.some(([suf]) => lower.endsWith(suf))
+  ) {
+    return false;
+  }
+  const choice = modelOption?.options.find((c) => c.value === modelValue);
+  if (choice && /\((thinking|low|medium|high|xhigh)\)\s*$/i.test(choice.name)) {
+    return false;
+  }
+  return isOrchestratorModel(modelValue, choice?.name) || !choice?.name.includes('(');
+}
+
+/**
+ * Organizes the signed-in account's live ACP `model` choices into Antigravity's menu hierarchy:
+ * preserves the account's exact live ordering, groups `Orchestrator` variants under one row,
+ * and computes per-model effort levels dynamically from `availableModels` (zero hardcoding).
+ */
+export function buildModelMenuEntries(
+  modelOption: ConfigOption,
+  availableModels?: readonly AvailableModelInfo[]
+): ModelMenuEntry[] {
+  const effortMap = deriveDynamicEffortMap(modelOption, availableModels);
+  const regularChoices = modelOption.options.filter((c) => !isOrchestratorModel(c.value, c.name));
+  const orchestratorChoices = modelOption.options.filter((c) =>
+    isOrchestratorModel(c.value, c.name)
+  );
+
+  const entries: ModelMenuEntry[] = [];
+  let orchestratorInserted = false;
+
+  for (const choice of modelOption.options) {
+    if (isOrchestratorModel(choice.value, choice.name)) {
+      if (orchestratorInserted) continue;
+      orchestratorInserted = true;
+
+      const variants: OrchestratorVariant[] = orchestratorChoices.map((oc) => {
+        const shortLabel = extractOrchestratorShortLabel(oc);
+        const backend = resolveOrchestratorBackendChoice(oc, regularChoices);
+        const info = effortMap.get(oc.value) ?? (backend ? effortMap.get(backend.value) : undefined);
+        return {
+          value: oc.value,
+          label: backend?.name ?? shortLabel,
+          shortLabel,
+          supportedEfforts: info?.supportedEfforts,
+          defaultEffortLabel: info ? (formatEffortLabel(info.defaultEffort) ?? undefined) : undefined,
+        };
+      });
+
+      const activeVariant =
+        variants.find((v) => v.value === modelOption.currentValue) ?? variants[0];
+      const activeDefaultEff = activeVariant.defaultEffortLabel ?? 'High';
+
+      entries.push({
         key: '__orchestrator__',
         label: 'Orchestrator',
         value: activeVariant.value,
         supportsEffort: true,
-        supportedEfforts: MODEL_META[activeVariant.value]?.supportedEfforts ?? EFFORTS_4,
-        defaultEffortLabel: `${activeVariant.label} High`,
+        supportedEfforts: activeVariant.supportedEfforts,
+        defaultEffortLabel: `${activeVariant.label} ${activeDefaultEff}`,
         orchestratorVariants: variants,
-        badge: {
-          kind: 'new',
-          label: 'New',
-          tooltip: 'Multi-agent orchestrator coordinating sub-tasks automatically.',
-        },
-      },
+      });
+      continue;
+    }
+
+    const dynEffort = effortMap.get(choice.value);
+    const supportsEffort = dynEffort
+      ? true
+      : modelSupportsThinkingEffort(choice.value, availableModels, modelOption);
+
+    entries.push({
+      key: choice.value,
+      label: choice.name,
+      value: choice.value,
+      supportsEffort,
+      supportedEfforts: dynEffort?.supportedEfforts,
+      defaultEffortLabel: dynEffort
+        ? (formatEffortLabel(dynEffort.defaultEffort) ?? undefined)
+        : undefined,
     });
   }
 
-  regular.sort((a, b) => a.order - b.order);
-  return regular.map((r) => r.entry);
+  return entries;
 }
 
-/** Computes the exact primary + secondary trigger pill labels matching Antigravity Real. */
+/** Computes the trigger pill labels dynamically from live account choices and active effort. */
 export function formatModelTriggerDisplay(
   modelOption: ConfigOption,
-  effortOption?: ConfigOption
+  effortOption?: ConfigOption,
+  availableModels?: readonly AvailableModelInfo[]
 ): { primary: string; secondary: string | null; compactSecondary: string | null } {
   const curVal = modelOption.currentValue;
-  const effortName = modelSupportsThinkingEffort(curVal)
+  const activeChoice = modelOption.options.find((c) => c.value === curVal);
+  const effortName = modelSupportsThinkingEffort(curVal, availableModels, modelOption)
     ? formatEffortLabel(effortOption?.currentValue, effortOption)
     : null;
 
-  if (isOrchestratorModel(curVal)) {
-    const backend = ORCHESTRATOR_MAP[curVal]?.label ?? 'Gemini 4 Neon';
-    const secondary = effortName ? `${backend} ${effortName}` : backend;
-    const shortBackend = ORCHESTRATOR_MAP[curVal]?.shortLabel ?? 'Neon';
+  if (isOrchestratorModel(curVal, activeChoice?.name)) {
+    const regularChoices = modelOption.options.filter((c) => !isOrchestratorModel(c.value, c.name));
+    const shortBackend = activeChoice ? extractOrchestratorShortLabel(activeChoice) : curVal;
+    const backendChoice = activeChoice
+      ? resolveOrchestratorBackendChoice(activeChoice, regularChoices)
+      : undefined;
+    const backendLabel = backendChoice?.name ?? shortBackend;
+    const secondary = effortName ? `${backendLabel} ${effortName}` : backendLabel;
     const compactEffort = effortName === 'Extra High' ? 'XHigh' : effortName;
     const compactSecondary = compactEffort ? `${shortBackend} ${compactEffort}` : shortBackend;
     return { primary: 'Orchestrator', secondary, compactSecondary };
   }
 
-  const label =
-    modelOption.options.find((c) => c.value === curVal)?.name ?? curVal;
+  const label = activeChoice?.name ?? curVal;
   const compactSecondary = effortName === 'Extra High' ? 'XHigh' : effortName;
   return {
     primary: label,
@@ -266,40 +283,7 @@ export function formatModelTriggerDisplay(
   };
 }
 
-/** Complete fallback catalog mirroring `agy acp 1.5.17` when health has not loaded yet. */
-export const FALLBACK_MODEL_OPTION: ConfigOption = {
-  id: 'model',
-  name: 'Model',
-  category: 'model',
-  currentValue: 'gemini-4-neon',
-  options: [
-    { value: 'gemini-4-neon', name: 'Gemini 4 Neon' },
-    { value: 'gemini-4-carbon', name: 'Gemini 4 Carbon' },
-    { value: 'gemini-4-argon', name: 'Gemini 4 Argon' },
-    { value: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen' },
-    { value: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' },
-    { value: 'gemini-pro-orchestrator', name: 'Orchestrator (Carbon)' },
-    { value: 'gemini-pro-orchestrator-argon', name: 'Orchestrator (Argon)' },
-    { value: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' },
-    { value: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6 (Thinking)' },
-    { value: 'claude-opus-4-6-thinking', name: 'Claude Opus 4.6 (Thinking)' },
-    { value: 'gpt-oss-120b-medium', name: 'GPT-OSS 120B (Medium)' },
-  ],
-};
-
-export const FALLBACK_EFFORT_OPTION: ConfigOption = {
-  id: 'thought_level',
-  name: 'Thinking Level',
-  category: 'thought_level',
-  currentValue: 'high',
-  options: [
-    { value: 'low', name: 'Low' },
-    { value: 'medium', name: 'Medium' },
-    { value: 'high', name: 'High' },
-    { value: 'xhigh', name: 'Extra High' },
-  ],
-};
-
+/** Local permission modes (protocol constants independent of account model catalog). */
 export const FALLBACK_MODE_OPTION: ConfigOption = {
   id: 'mode',
   name: 'Mode',

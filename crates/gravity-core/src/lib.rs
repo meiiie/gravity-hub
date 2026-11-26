@@ -12,10 +12,10 @@ use std::time::Instant;
 
 use gravity_adapter::{AdapterError, AdapterEvent, AgentAdapter};
 use gravity_protocol::{
-    ApprovalRequest, ConfigOption, CustomizationsResponse, HubEventPayload, HubHealthResponse,
-    HubSettings, ProjectGroup, RunStatus, SessionDetail, SessionOrigin, SessionSummary,
-    SlashCommandInfo, TimelineItem, UsageSummaryResponse, WorkspaceFileEntry, WorkspaceGitInfo,
-    normalize_workspace_path,
+    AccountTierInfo, ApprovalRequest, AvailableModelInfo, ConfigOption, CustomizationsResponse,
+    HubEventPayload, HubHealthResponse, HubSettings, ProjectGroup, RunStatus, SessionDetail,
+    SessionOrigin, SessionSummary, SlashCommandInfo, TimelineItem, UsageSummaryResponse,
+    WorkspaceFileEntry, WorkspaceGitInfo, normalize_workspace_path,
 };
 use gravity_vault::{
     RegisteredProject, VaultRoots, VaultWatcherHandle, collect_usage_summary,
@@ -28,7 +28,8 @@ use tokio::sync::{Mutex, RwLock, broadcast, mpsc};
 use tracing::{info, warn};
 
 use crate::config::{
-    augment_config_options, fallback_config_options, parse_transcript_model, resolve_workspace_dir,
+    augment_config_options, build_config_options_from_available_models,
+    parse_transcript_model_against, resolve_workspace_dir,
 };
 use crate::etag::compute_live_session_etag;
 
@@ -84,6 +85,8 @@ pub struct HubRuntime {
     pub(crate) settings: RwLock<HubSettings>,
     pub(crate) pinned_projects: RwLock<Vec<(String, String, String)>>,
     pub(crate) default_config_options: RwLock<Vec<ConfigOption>>,
+    pub(crate) available_models: RwLock<Vec<AvailableModelInfo>>,
+    pub(crate) account_tier: RwLock<Option<AccountTierInfo>>,
     registered_cache: Mutex<Option<(Instant, Vec<RegisteredProject>)>>,
     usage_cache: Mutex<Option<(Instant, UsageSummaryResponse)>>,
     pub(crate) sessions: RwLock<HashMap<String, SessionSummary>>,
@@ -113,6 +116,8 @@ impl HubRuntime {
             settings: RwLock::new(initial_settings),
             pinned_projects: RwLock::new(initial_pinned),
             default_config_options: RwLock::new(Vec::new()),
+            available_models: RwLock::new(Vec::new()),
+            account_tier: RwLock::new(None),
             registered_cache: Mutex::new(None),
             usage_cache: Mutex::new(None),
             sessions: RwLock::new(HashMap::new()),
@@ -153,6 +158,7 @@ impl HubRuntime {
             let rt = Arc::clone(&runtime);
             tokio::spawn(async move {
                 rt.sync_sessions_from_adapter().await;
+                rt.sync_account_catalog_from_adapter().await;
             });
         }
 
@@ -221,6 +227,8 @@ impl HubRuntime {
             .or_else(detect_user_display_name);
         let cli_project_path = Some(ensure_cli_project_dir().to_string_lossy().to_string());
         let catalog = self.default_catalog_options(&settings.default_mode).await;
+        let available_models = self.available_models.read().await.clone();
+        let account_tier = self.account_tier.read().await.clone();
 
         HubHealthResponse {
             status: "ok".to_string(),
@@ -233,22 +241,49 @@ impl HubRuntime {
             uptime_secs: self.started_at.elapsed().as_secs(),
             user_display_name,
             cli_project_path,
+            account_tier,
+            available_models,
             default_config_options: catalog,
         }
     }
 
     pub(crate) async fn default_catalog_options(&self, default_mode: &str) -> Vec<ConfigOption> {
         let cached = self.default_config_options.read().await;
-        if cached.is_empty() {
-            fallback_config_options(default_mode)
-        } else {
-            augment_config_options(&cached, Some(default_mode), None, None)
+        if !cached.is_empty() {
+            return augment_config_options(&cached, Some(default_mode), None, None);
         }
+        drop(cached);
+        let available = self.available_models.read().await;
+        if !available.is_empty() {
+            return build_config_options_from_available_models(&available, default_mode);
+        }
+        Vec::new()
     }
 
     pub(crate) async fn record_live_catalog(&self, options: &[ConfigOption]) {
         if options.iter().any(|o| o.id == "model" && !o.options.is_empty()) {
             *self.default_config_options.write().await = options.to_vec();
+        }
+    }
+
+    pub(crate) async fn record_live_session_metadata(
+        &self,
+        options: &[ConfigOption],
+        available: &[AvailableModelInfo],
+        tier: Option<&AccountTierInfo>,
+    ) {
+        self.record_live_catalog(options).await;
+        if !available.is_empty() {
+            *self.available_models.write().await = available.to_vec();
+        }
+        if let Some(t) = tier {
+            let mut guard = self.account_tier.write().await;
+            let changed = guard.as_ref().is_none_or(|old| old.id != t.id || old.name != t.name);
+            *guard = Some(t.clone());
+            drop(guard);
+            if changed {
+                *self.usage_cache.lock().await = None;
+            }
         }
     }
 
@@ -279,9 +314,12 @@ impl HubRuntime {
             }
         }
         let roots = self.vault_roots.clone();
-        let fresh = tokio::task::spawn_blocking(move || collect_usage_summary(roots.as_ref()))
-            .await
-            .unwrap_or_default();
+        let live_tier = self.account_tier.read().await.clone();
+        let fresh = tokio::task::spawn_blocking(move || {
+            collect_usage_summary(roots.as_ref(), live_tier.as_ref())
+        })
+        .await
+        .unwrap_or_default();
         *self.usage_cache.lock().await = Some((Instant::now(), fresh.clone()));
         fresh
     }
@@ -597,20 +635,27 @@ impl HubRuntime {
                 .custom_mode
                 .as_deref()
                 .or(Some(default_mode.as_str()));
-            let (parsed_model, parsed_tl) = entry
-                .cached_model
-                .as_deref()
-                .map_or((None, None), parse_transcript_model);
-            let inferred_model = (!entry.user_set_model).then_some(parsed_model).flatten();
-            let inferred_tl = (!entry.user_set_thought_level)
-                .then_some(parsed_tl)
-                .flatten();
             let base_opts = if entry.config_options.is_empty() {
                 &catalog_fallback
             } else {
                 &entry.config_options
             };
-            let opts = augment_config_options(base_opts, eff_mode, inferred_model, inferred_tl);
+            let (parsed_model, parsed_tl) = entry
+                .cached_model
+                .as_deref()
+                .map_or((None, None), |raw| {
+                    parse_transcript_model_against(raw, base_opts)
+                });
+            let inferred_model = (!entry.user_set_model).then_some(parsed_model).flatten();
+            let inferred_tl = (!entry.user_set_thought_level)
+                .then_some(parsed_tl)
+                .flatten();
+            let opts = augment_config_options(
+                base_opts,
+                eff_mode,
+                inferred_model.as_deref(),
+                inferred_tl,
+            );
             (items, opts, entry.slash_commands.clone())
         } else {
             (Vec::new(), catalog_fallback, Vec::new())

@@ -113,15 +113,15 @@ export default function App() {
           mode: string;
         }>;
         return {
-          model: parsed.model || 'gemini-4-neon',
-          thoughtLevel: parsed.thoughtLevel || 'xhigh',
+          model: parsed.model || '',
+          thoughtLevel: parsed.thoughtLevel || '',
           mode: parsed.mode || 'turbo',
         };
       }
     } catch {
       // ignore
     }
-    return { model: 'gemini-4-neon', thoughtLevel: 'xhigh', mode: 'turbo' };
+    return { model: '', thoughtLevel: '', mode: 'turbo' };
   });
 
   const updateDraftConfig = useCallback(
@@ -344,6 +344,71 @@ export default function App() {
       })
       .catch(() => undefined);
   }, [authenticated, refreshProjects, refreshCustomizations, setTheme]);
+
+  // If the daemon just started and is finishing its background ACP account catalog probe,
+  // re-poll `/api/health` cleanly until live account models & tier are populated.
+  useEffect(() => {
+    if (!authenticated) return;
+    const hasCatalog = Boolean(
+      health?.defaultConfigOptions?.some((o) => o.id === 'model' && o.options.length > 0) &&
+        health?.availableModels &&
+        health.availableModels.length > 0
+    );
+    if (hasCatalog) return;
+    let tries = 0;
+    const timer = window.setInterval(() => {
+      tries += 1;
+      if (tries > 6) {
+        window.clearInterval(timer);
+        return;
+      }
+      api
+        .health()
+        .then((h) => {
+          setHealth(h);
+          if (
+            h.defaultConfigOptions?.some((o) => o.id === 'model' && o.options.length > 0) &&
+            h.availableModels &&
+            h.availableModels.length > 0
+          ) {
+            window.clearInterval(timer);
+          }
+        })
+        .catch(() => undefined);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [authenticated, health?.defaultConfigOptions, health?.availableModels]);
+
+  // Reconcile stored `draftConfig` against the signed-in account's live model catalog so
+  // switching Antigravity accounts never leaves a stale model ID selected.
+  useEffect(() => {
+    const liveOpts = health?.defaultConfigOptions;
+    if (!liveOpts || liveOpts.length === 0) return;
+    const liveModel = liveOpts.find((o) => o.id === 'model');
+    const liveEffort = liveOpts.find((o) => o.id === 'thought_level');
+    if (!liveModel || liveModel.options.length === 0) return;
+
+    setDraftConfig((prev) => {
+      const nextModel =
+        prev.model && liveModel.options.some((c) => c.value === prev.model)
+          ? prev.model
+          : liveModel.currentValue || liveModel.options[0].value;
+      const nextEffort =
+        liveEffort && liveEffort.options.length > 0
+          ? prev.thoughtLevel && liveEffort.options.some((c) => c.value === prev.thoughtLevel)
+            ? prev.thoughtLevel
+            : liveEffort.currentValue || liveEffort.options[0].value
+          : prev.thoughtLevel;
+      if (nextModel === prev.model && nextEffort === prev.thoughtLevel) return prev;
+      const next = { ...prev, model: nextModel, thoughtLevel: nextEffort };
+      try {
+        window.localStorage.setItem('gh_draft_config_v1', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, [health?.defaultConfigOptions]);
 
   const {
     wsConnected,
@@ -600,13 +665,18 @@ export default function App() {
     setImages([]);
     setSending(true);
     try {
+      const liveModelOpt = health?.defaultConfigOptions?.find((o) => o.id === 'model');
+      const resolvedModel =
+        draftConfig.model || liveModelOpt?.currentValue || liveModelOpt?.options[0]?.value || undefined;
       const { session } = await api.createSession({
         cwd,
         initialPrompt: text,
-        model: draftConfig.model,
-        thoughtLevel: modelSupportsThinkingEffort(draftConfig.model)
-          ? draftConfig.thoughtLevel
-          : undefined,
+        model: resolvedModel,
+        thoughtLevel:
+          resolvedModel &&
+          modelSupportsThinkingEffort(resolvedModel, health?.availableModels, liveModelOpt)
+            ? draftConfig.thoughtLevel || undefined
+            : undefined,
         mode: draftConfig.mode,
         images: attached,
       });
@@ -640,7 +710,11 @@ export default function App() {
     try {
       const res = await api.sync();
       setProjects(res.projects);
-      showToast('Đã đồng bộ toàn bộ phiên', 'info');
+      api
+        .health()
+        .then((h) => setHealth(h))
+        .catch(() => undefined);
+      showToast('Đã đồng bộ toàn bộ phiên & catalog', 'info');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Đồng bộ thất bại');
     }
@@ -1071,12 +1145,14 @@ export default function App() {
             onAddImages={handleAddImages}
             onRemoveImage={(idx) => setImages((prev) => prev.filter((_, i) => i !== idx))}
             configOptions={detail?.configOptions ?? []}
+            availableModels={health?.availableModels}
             slashCommands={mergedSlashCommands}
             contextPct={contextPct}
             usageInfo={{
               contextUsed: detail?.summary.contextUsed,
               contextLimit: detail?.summary.contextLimit,
               agyVersion: health?.agyVersion,
+              accountTierName: health?.accountTier?.name,
               activeSessions: health?.activeSessions,
               totalSessions: health?.totalSessions,
             }}

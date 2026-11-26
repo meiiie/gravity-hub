@@ -2,7 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, AudioLines, Mic, MicOff, Plus, Square, X } from 'lucide-react';
 import { api } from '../api';
 import { useVoiceDictation } from '../hooks/useVoiceDictation';
-import type { ConfigOption, SlashCommandInfo, WorkspaceFileEntry } from '../types';
+import type {
+  AvailableModelInfo,
+  ConfigOption,
+  SlashCommandInfo,
+  WorkspaceFileEntry,
+} from '../types';
 import {
   ContextRing,
   ModelAndEffortPopover,
@@ -35,6 +40,7 @@ export function Composer({
   onAddImages,
   onRemoveImage,
   configOptions,
+  availableModels,
   slashCommands,
   contextPct,
   usageInfo,
@@ -57,6 +63,7 @@ export function Composer({
   onAddImages: (files: File[]) => void;
   onRemoveImage: (index: number) => void;
   configOptions: ConfigOption[];
+  availableModels?: AvailableModelInfo[];
   slashCommands: SlashCommandInfo[];
   contextPct: number | null;
   usageInfo?: ComposerUsageInfo;
@@ -447,10 +454,11 @@ export function Composer({
               <Plus className="h-4 w-4" />
             </button>
 
-            {modelOption && (
+            {modelOption ? (
               <ModelAndEffortPopover
                 modelOption={modelOption}
                 effortOption={effortOption}
+                availableModels={availableModels}
                 usageInfo={usageInfo}
                 onSelectModel={(val) => onConfigChange(modelOption, val)}
                 onSelectEffort={
@@ -459,6 +467,10 @@ export function Composer({
                 onSelectModelAndEffort={onSelectModelAndEffort}
                 onOpenUsageInspector={onOpenUsageInspector}
               />
+            ) : (
+              <span className="inline-flex min-h-[28px] items-center rounded-full px-2.5 text-[12px] text-[var(--ink-muted)] animate-pulse">
+                Đang tải model...
+              </span>
             )}
           </div>
 

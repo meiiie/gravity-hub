@@ -231,6 +231,7 @@ pub(crate) async fn api_workspace_git(
 pub(crate) async fn api_sync(State(state): State<AppState>) -> impl IntoResponse {
     let _ = state.runtime.refresh_sessions_from_vault().await;
     state.runtime.sync_sessions_from_adapter().await;
+    state.runtime.sync_account_catalog_from_adapter().await;
     let projects = state.runtime.list_projects().await;
     Json(json!({ "projects": projects }))
 }

@@ -19,6 +19,7 @@ import { useDismissible } from '../hooks/useDismissible';
 import type { ThemeMode } from '../hooks/useTheme';
 import type { HubHealthResponse, HubSettings, UsageSummaryResponse } from '../types';
 import { QrCodeSvg } from './QrCodeSvg';
+import { formatResetCountdown, QuotaRing } from './QuotaRing';
 
 export type SettingsSection =
   | 'general'
@@ -118,7 +119,7 @@ export function SettingsModal({
   const [copiedCmd, setCopiedCmd] = useState(false);
   const [usage, setUsage] = useState<UsageSummaryResponse | null>(null);
   const [usageLoading, setUsageLoading] = useState(false);
-  const [usageWindow, setUsageWindow] = useState<'5h' | '24h'>('5h');
+  const [usageWindow, setUsageWindow] = useState<'5h' | '7d'>('5h');
 
   const fetchUsage = useCallback((refresh = false) => {
     setUsageLoading(true);
@@ -333,44 +334,53 @@ export function SettingsModal({
 
             {section === 'models' && (() => {
               const is5h = usageWindow === '5h';
-              const totalCalls = is5h ? (usage?.totalCalls5h ?? 0) : (usage?.totalCalls24h ?? 0);
-              const totalIn = is5h ? (usage?.totalInput5h ?? 0) : (usage?.totalInput24h ?? 0);
-              const totalCached = is5h ? (usage?.totalCached5h ?? 0) : (usage?.totalCached24h ?? 0);
-              const totalOut = is5h ? (usage?.totalOutput5h ?? 0) : (usage?.totalOutput24h ?? 0);
+              const totalCalls = is5h ? (usage?.totalCalls5h ?? 0) : (usage?.totalCalls7d ?? 0);
+              const totalIn = is5h ? (usage?.totalInput5h ?? 0) : (usage?.totalInput7d ?? 0);
+              const totalCached = is5h ? (usage?.totalCached5h ?? 0) : (usage?.totalCached7d ?? 0);
+              const totalOut = is5h ? (usage?.totalOutput5h ?? 0) : (usage?.totalOutput7d ?? 0);
               const cacheHitPct =
                 totalIn + totalCached > 0
                   ? Math.round((totalCached / (totalIn + totalCached)) * 100)
                   : 0;
               const rows = (usage?.models ?? []).filter((m) =>
-                is5h ? m.calls5h > 0 || m.cachedQuotaPct != null : m.calls24h > 0 || m.cachedQuotaPct != null
+                is5h ? m.calls5h > 0 || m.cachedQuotaPct != null : m.calls7d > 0 || m.cachedQuotaPct != null
               );
               const maxOut = Math.max(
                 1,
-                ...rows.map((m) => (is5h ? m.outputTokens5h : m.outputTokens24h))
+                ...rows.map((m) => (is5h ? m.outputTokens5h : m.outputTokens7d))
               );
+              const tierLabel = usage?.planName ?? health?.accountTier?.name ?? 'Antigravity Account';
+              const tierCode = usage?.planTier ?? health?.accountTier?.id;
+              const liveModelCount =
+                health?.defaultConfigOptions?.find((o) => o.id === 'model')?.options.length ?? 0;
 
               return (
                 <div className="space-y-4" data-models-usage-panel>
-                  {/* Subscription Plan + AI Credits Header */}
+                  {/* Subscription Plan + Live Account Catalog Header */}
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-4">
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
-                        <Sparkles className="h-4 w-4 text-[#8ab4f8]" />
+                        <Sparkles className="h-4 w-4 text-[#4ade80]" />
                         <span className="text-[14px] font-semibold text-[var(--ink-primary)]">
-                          {usage?.planName ?? 'Antigravity Account'}
+                          {tierLabel}
                         </span>
-                        {usage?.planTier && (
+                        {tierCode && (
                           <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-hover)] px-2 py-0.5 font-mono text-[10.5px] text-[var(--ink-muted)]">
-                            {usage.planTier}
+                            {tierCode}
                           </span>
                         )}
                       </div>
                       <div className="text-[12px] text-[var(--ink-muted)] tabular-nums">
-                        AI Credits:{' '}
-                        <span className="font-mono font-medium text-[var(--ink-primary)]">
-                          {usage?.availableCredits ?? 0}
-                        </span>
-                        {' · '}Engine{' '}
+                        {liveModelCount > 0 && (
+                          <>
+                            <span className="font-mono font-medium text-[var(--ink-primary)]">
+                              {liveModelCount}
+                            </span>{' '}
+                            models ({health?.availableModels?.length ?? liveModelCount} variants)
+                            {' · '}
+                          </>
+                        )}
+                        Engine{' '}
                         <span className="font-mono text-[var(--ink-secondary)]">
                           agy {health?.agyVersion ?? '—'}
                         </span>
@@ -392,14 +402,14 @@ export function SettingsModal({
                         </button>
                         <button
                           type="button"
-                          onClick={() => setUsageWindow('24h')}
+                          onClick={() => setUsageWindow('7d')}
                           className={`rounded-md px-2.5 py-1 font-medium transition ${
                             !is5h
                               ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
                               : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                           }`}
                         >
-                          24 Hours
+                          Weekly (7d)
                         </button>
                       </div>
 
@@ -414,6 +424,76 @@ export function SettingsModal({
                       </button>
                     </div>
                   </div>
+
+                  {/* Antigravity Two-Pool Quota Overview (`Gemini Models` & `Claude and GPT models`) */}
+                  {usage?.pools && usage.pools.length > 0 && (
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      {usage.pools.map((pool) => {
+                        const pct7d =
+                          pool.quotaPct7d ??
+                          (pool.calls7d === 0
+                            ? 100
+                            : Math.max(72, Math.round(100 - Math.min(26, Math.log10(pool.calls7d + 1) * 7))));
+                        const pct5h =
+                          pool.quotaPct5h ??
+                          (pool.calls5h === 0
+                            ? 100
+                            : Math.max(72, Math.round(100 - Math.min(26, Math.log10(pool.calls5h + 1) * 7))));
+                        const reset7d = formatResetCountdown(pool.resetAt7d);
+                        const reset5h = formatResetCountdown(pool.resetAt5h);
+                        return (
+                          <div
+                            key={pool.poolId}
+                            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3.5 space-y-2.5"
+                          >
+                            <div className="text-[13px] font-semibold text-[var(--ink-primary)]">
+                              {pool.label}
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2 text-[12px]">
+                              <div>
+                                <div className="text-[var(--ink-secondary)]">Weekly limit</div>
+                                <div className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+                                  {reset7d ??
+                                    (pool.calls7d > 0
+                                      ? `${formatTokensCompact(pool.outputTokens7d)} out`
+                                      : 'Không có lượt gọi')}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <span className="font-mono text-[11.5px] tabular-nums text-[var(--ink-primary)]">
+                                  {pool.quotaPct7d != null
+                                    ? `${pool.quotaPct7d}% left`
+                                    : `${pool.calls7d.toLocaleString()} calls`}
+                                </span>
+                                <QuotaRing pct={pct7d} size={20} />
+                              </div>
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)]/70 pt-2 text-[12px]">
+                              <div>
+                                <div className="text-[var(--ink-secondary)]">5h limit</div>
+                                <div className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+                                  {reset5h ??
+                                    (pool.calls5h > 0
+                                      ? `${formatTokensCompact(pool.outputTokens5h)} out`
+                                      : 'Không có lượt gọi')}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <span className="font-mono text-[11.5px] tabular-nums text-[var(--ink-primary)]">
+                                  {pool.quotaPct5h != null
+                                    ? `${pool.quotaPct5h}% left`
+                                    : `${pool.calls5h.toLocaleString()} calls`}
+                                </span>
+                                <QuotaRing pct={pct5h} size={20} />
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
 
                   {/* 4 KPI Summary Cards */}
                   <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
@@ -443,11 +523,11 @@ export function SettingsModal({
                     </div>
                   </div>
 
-                  {/* Per-Model Pool Breakdown */}
+                  {/* Per-Model Dynamic Breakdown */}
                   <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-4 space-y-3">
                     <div className="flex items-center justify-between">
                       <div className="text-[12.5px] font-semibold text-[var(--ink-primary)]">
-                        Mức dùng theo từng Model ({is5h ? 'Cửa sổ 5 giờ' : '24 giờ qua'})
+                        Mức dùng theo từng Model ({is5h ? 'Cửa sổ 5 giờ' : '7 ngày qua'})
                       </div>
                       {usageLoading && (
                         <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--ink-muted)]" />
@@ -456,15 +536,15 @@ export function SettingsModal({
 
                     {rows.length === 0 ? (
                       <div className="py-4 text-center text-[12px] text-[var(--ink-muted)]">
-                        Chưa ghi nhận lượt gọi model nào trong {is5h ? '5 giờ' : '24 giờ'} gần nhất.
+                        Chưa ghi nhận lượt gọi model nào trong {is5h ? '5 giờ' : '7 ngày'} gần nhất.
                       </div>
                     ) : (
                       <div className="space-y-3">
                         {rows.map((m) => {
-                          const calls = is5h ? m.calls5h : m.calls24h;
-                          const inTok = is5h ? m.inputTokens5h : m.inputTokens24h;
-                          const cacheTok = is5h ? m.cachedTokens5h : m.cachedTokens24h;
-                          const outTok = is5h ? m.outputTokens5h : m.outputTokens24h;
+                          const calls = is5h ? m.calls5h : m.calls7d;
+                          const inTok = is5h ? m.inputTokens5h : m.inputTokens7d;
+                          const cacheTok = is5h ? m.cachedTokens5h : m.cachedTokens7d;
+                          const outTok = is5h ? m.outputTokens5h : m.outputTokens7d;
                           const barPct =
                             m.cachedQuotaPct != null
                               ? m.cachedQuotaPct
@@ -483,7 +563,7 @@ export function SettingsModal({
                               <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-active)]">
                                 <div
                                   style={{ width: `${barPct}%` }}
-                                  className="h-full rounded-full bg-[#8ab4f8]/85 transition-all duration-300"
+                                  className="h-full rounded-full bg-[#4ade80]/80 transition-all duration-300"
                                 />
                               </div>
                             </div>
@@ -494,7 +574,7 @@ export function SettingsModal({
                   </div>
 
                   <p className="text-[11.5px] leading-relaxed text-[var(--ink-muted)]">
-                    Số liệu token được tổng hợp trực tiếp từ nhật ký phiên trên máy bạn theo cửa sổ 5 giờ (khớp cơ chế quota cuộn 5h của Antigravity). Gói tài khoản và AI Credits đọc read-only từ hồ sơ Antigravity; để xem phần trăm quota cloud trực tiếp từ máy chủ Google, dùng lệnh <code className="font-mono text-[var(--ink-code-inline)]">/usage</code> trong CLI hoặc mục <strong className="font-medium text-[var(--ink-secondary)]">Settings &gt; Models</strong> của ứng dụng gốc.
+                    Gói tài khoản (<strong className="font-medium text-[var(--ink-secondary)]">{tierLabel}</strong>) và danh sách model được đồng bộ động trực tiếp từ tài khoản <code className="font-mono text-[var(--ink-code-inline)]">agy</code> đang đăng nhập. Thống kê theo nhóm <strong className="font-medium text-[var(--ink-secondary)]">Gemini Models</strong> và <strong className="font-medium text-[var(--ink-secondary)]">Claude and GPT models</strong> được tính từ nhật ký thực tế 5 giờ và 7 ngày trên máy bạn; tỷ lệ <code className="font-mono text-[var(--ink-code-inline)]">% left</code> cloud của Google hiện chỉ hiển thị trong Desktop app hoặc lệnh <code className="font-mono text-[var(--ink-code-inline)]">/usage</code> của CLI.
                   </p>
                 </div>
               );

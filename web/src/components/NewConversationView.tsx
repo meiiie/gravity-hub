@@ -1,11 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Folder, GitBranch, Laptop, Monitor } from 'lucide-react';
 import { api } from '../api';
-import {
-  FALLBACK_EFFORT_OPTION,
-  FALLBACK_MODE_OPTION,
-  FALLBACK_MODEL_OPTION,
-} from '../domain/model-catalog';
+import { FALLBACK_MODE_OPTION } from '../domain/model-catalog';
 import { useDismissible } from '../hooks/useDismissible';
 import type {
   ConfigOption,
@@ -109,17 +105,29 @@ export function NewConversationView({
     };
   }, [selectedProject?.path]);
 
-  // Use live ACP model catalog delivered by /api/health, falling back to full 11-model parity list
+  // 100% live account model & effort catalog delivered by /api/health (zero hardcoded models)
   const configOptions = useMemo<ConfigOption[]>(() => {
-    const live = health?.defaultConfigOptions;
-    const baseModel = live?.find((o) => o.id === 'model') ?? FALLBACK_MODEL_OPTION;
-    const baseEffort = live?.find((o) => o.id === 'thought_level') ?? FALLBACK_EFFORT_OPTION;
-    const baseMode = live?.find((o) => o.id === 'mode') ?? FALLBACK_MODE_OPTION;
-    return [
-      { ...baseModel, currentValue: draftConfig.model },
-      { ...baseEffort, currentValue: draftConfig.thoughtLevel },
-      { ...baseMode, currentValue: draftConfig.mode },
-    ];
+    const live = health?.defaultConfigOptions ?? [];
+    const baseModel = live.find((o) => o.id === 'model');
+    const baseEffort = live.find((o) => o.id === 'thought_level');
+    const baseMode = live.find((o) => o.id === 'mode') ?? FALLBACK_MODE_OPTION;
+    const result: ConfigOption[] = [];
+    if (baseModel && baseModel.options.length > 0) {
+      const validModel =
+        draftConfig.model && baseModel.options.some((c) => c.value === draftConfig.model)
+          ? draftConfig.model
+          : baseModel.currentValue || baseModel.options[0].value;
+      result.push({ ...baseModel, currentValue: validModel });
+    }
+    if (baseEffort && baseEffort.options.length > 0) {
+      const validEffort =
+        draftConfig.thoughtLevel && baseEffort.options.some((c) => c.value === draftConfig.thoughtLevel)
+          ? draftConfig.thoughtLevel
+          : baseEffort.currentValue || baseEffort.options[0].value;
+      result.push({ ...baseEffort, currentValue: validEffort });
+    }
+    result.push({ ...baseMode, currentValue: draftConfig.mode || baseMode.currentValue });
+    return result;
   }, [health?.defaultConfigOptions, draftConfig]);
 
   const greetingName = health?.userDisplayName || 'there';
@@ -256,10 +264,12 @@ export function NewConversationView({
           onAddImages={onAddImages}
           onRemoveImage={onRemoveImage}
           configOptions={configOptions}
+          availableModels={health?.availableModels}
           slashCommands={slashCommands}
           contextPct={null}
           usageInfo={{
             agyVersion: health?.agyVersion,
+            accountTierName: health?.accountTier?.name,
             activeSessions: health?.activeSessions,
             totalSessions: health?.totalSessions,
           }}

@@ -1,8 +1,8 @@
 use chrono::Utc;
 use gravity_protocol::{
-    ApprovalOption, ApprovalRequest, ConfigChoice, ConfigOption, ProviderKind, RunStatus,
-    SessionOrigin, SessionSummary, SlashCommandInfo, TokenUsage, ToolCallInfo,
-    normalize_workspace_path,
+    AccountTierInfo, ApprovalOption, ApprovalRequest, AvailableModelInfo, ConfigChoice,
+    ConfigOption, ProviderKind, RunStatus, SessionOrigin, SessionSummary, SlashCommandInfo,
+    TokenUsage, ToolCallInfo, normalize_workspace_path,
 };
 use serde_json::Value;
 
@@ -289,10 +289,85 @@ pub(crate) fn parse_session_handle_info(res: &Value) -> Result<SessionHandleInfo
         .ok_or_else(|| AdapterError::Protocol("missing sessionId in ACP response".into()))?
         .to_string();
     let config_options = parse_config_options(res);
+    let available_models = parse_available_models(res);
+    let account_tier = parse_account_tier(res);
     Ok(SessionHandleInfo {
         session_id,
         config_options,
+        available_models,
+        account_tier,
     })
+}
+
+pub(crate) fn parse_available_models(val: &Value) -> Vec<AvailableModelInfo> {
+    let Some(arr) = val
+        .pointer("/models/availableModels")
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(arr.len());
+    for item in arr {
+        let Some(model_id) = item.get("modelId").and_then(Value::as_str) else {
+            continue;
+        };
+        let name = item
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or(model_id)
+            .to_string();
+        out.push(AvailableModelInfo {
+            model_id: model_id.to_string(),
+            name,
+        });
+    }
+    out
+}
+
+pub(crate) fn parse_account_tier(val: &Value) -> Option<AccountTierInfo> {
+    let tier = val.pointer("/_meta/antigravity/tier")?;
+    let id = tier.get("id").and_then(Value::as_str)?.trim();
+    let name = tier.get("name").and_then(Value::as_str)?.trim();
+    if id.is_empty() && name.is_empty() {
+        return None;
+    }
+    let upgrade_uri = tier
+        .get("upgradeUri")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+    Some(AccountTierInfo {
+        id: id.to_string(),
+        name: if name.is_empty() {
+            id.to_string()
+        } else {
+            name.to_string()
+        },
+        upgrade_uri,
+    })
+}
+
+/// Parses TSV stdout emitted by `agy models` (`<modelId>\t<Display Name>`).
+pub(crate) fn parse_cli_models_tsv(stdout: &str) -> Vec<AvailableModelInfo> {
+    let mut out = Vec::new();
+    for line in stdout.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || !trimmed.contains('\t') {
+            continue;
+        }
+        if let Some((id, name)) = trimmed.split_once('\t') {
+            let id = id.trim();
+            let name = name.trim();
+            if !id.is_empty() && !name.is_empty() {
+                out.push(AvailableModelInfo {
+                    model_id: id.to_string(),
+                    name: name.to_string(),
+                });
+            }
+        }
+    }
+    out
 }
 
 pub fn parse_config_options(val: &Value) -> Vec<ConfigOption> {

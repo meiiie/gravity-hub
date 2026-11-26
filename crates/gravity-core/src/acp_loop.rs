@@ -12,7 +12,7 @@ use tokio::sync::mpsc;
 use tracing::{debug, warn};
 
 use crate::config::{
-    augment_config_options, extract_selected_options, parse_transcript_model,
+    augment_config_options, extract_selected_options, parse_transcript_model_against,
     resolve_session_workspace, select_turbo_allow_option,
 };
 use crate::{CoreError, HubRuntime};
@@ -62,7 +62,12 @@ impl HubRuntime {
             .await
             .insert(summary.id.clone(), summary.clone());
 
-        self.record_live_catalog(&handle.config_options).await;
+        self.record_live_session_metadata(
+            &handle.config_options,
+            &handle.available_models,
+            handle.account_tier.as_ref(),
+        )
+        .await;
         {
             let mut live_map = self.live.write().await;
             let state = live_map.entry(summary.id.clone()).or_default();
@@ -132,7 +137,9 @@ impl HubRuntime {
                 let (parsed_model, parsed_tl) = state
                     .cached_model
                     .as_deref()
-                    .map_or((None, None), parse_transcript_model);
+                    .map_or((None, None), |raw| {
+                        parse_transcript_model_against(raw, &state.config_options)
+                    });
                 let inferred_model = (!state.user_set_model).then_some(parsed_model).flatten();
                 let inferred_tl = (!state.user_set_thought_level)
                     .then_some(parsed_tl)
@@ -140,7 +147,7 @@ impl HubRuntime {
                 return Ok(augment_config_options(
                     &state.config_options,
                     eff_mode,
-                    inferred_model,
+                    inferred_model.as_deref(),
                     inferred_tl,
                 ));
             }
@@ -166,7 +173,12 @@ impl HubRuntime {
         };
 
         let handle = adapter.resume_session(session_id, &cwd_path).await?;
-        self.record_live_catalog(&handle.config_options).await;
+        self.record_live_session_metadata(
+            &handle.config_options,
+            &handle.available_models,
+            handle.account_tier.as_ref(),
+        )
+        .await;
         let (custom_mode, inferred_model, inferred_tl) = {
             let mut live_map = self.live.write().await;
             let state = live_map.entry(session_id.to_string()).or_default();
@@ -178,7 +190,9 @@ impl HubRuntime {
             let (pm, pt) = state
                 .cached_model
                 .as_deref()
-                .map_or((None, None), parse_transcript_model);
+                .map_or((None, None), |raw| {
+                    parse_transcript_model_against(raw, &handle.config_options)
+                });
             let m = (!state.user_set_model).then_some(pm).flatten();
             let tl = (!state.user_set_thought_level).then_some(pt).flatten();
             (state.custom_mode.clone(), m, tl)
@@ -187,7 +201,7 @@ impl HubRuntime {
         let augmented = augment_config_options(
             &handle.config_options,
             custom_mode.as_deref(),
-            inferred_model,
+            inferred_model.as_deref(),
             inferred_tl,
         );
         self.apply_selected_options_to_summary(session_id, &augmented, true)
@@ -459,14 +473,20 @@ impl HubRuntime {
             let (pm, pt) = state
                 .cached_model
                 .as_deref()
-                .map_or((None, None), parse_transcript_model);
+                .map_or((None, None), |raw| {
+                    parse_transcript_model_against(raw, &options)
+                });
             let m = (!state.user_set_model).then_some(pm).flatten();
             let tl = (!state.user_set_thought_level).then_some(pt).flatten();
             (state.custom_mode.clone(), m, tl)
         };
 
-        let augmented =
-            augment_config_options(&options, custom_mode.as_deref(), inferred_model, inferred_tl);
+        let augmented = augment_config_options(
+            &options,
+            custom_mode.as_deref(),
+            inferred_model.as_deref(),
+            inferred_tl,
+        );
         self.apply_selected_options_to_summary(session_id, &augmented, false)
             .await;
         self.event_bus
@@ -638,7 +658,9 @@ impl HubRuntime {
                         let (pm, pt) = entry
                             .cached_model
                             .as_deref()
-                            .map_or((None, None), parse_transcript_model);
+                            .map_or((None, None), |raw| {
+                                parse_transcript_model_against(raw, &options)
+                            });
                         let m = (!entry.user_set_model).then_some(pm).flatten();
                         let tl = (!entry.user_set_thought_level).then_some(pt).flatten();
                         (entry.custom_mode.clone(), m, tl)
@@ -646,7 +668,7 @@ impl HubRuntime {
                     let augmented = augment_config_options(
                         &options,
                         custom_mode.as_deref(),
-                        inferred_model,
+                        inferred_model.as_deref(),
                         inferred_tl,
                     );
                     self.apply_selected_options_to_summary(&session_id, &augmented, false)

@@ -5,7 +5,9 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, Utc};
-use gravity_protocol::{ModelUsageBucket, UsageSummaryResponse};
+use gravity_protocol::{
+    AccountTierInfo, ModelUsageBucket, UsagePoolSummary, UsageSummaryResponse,
+};
 use memchr::memmem;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
@@ -13,21 +15,34 @@ use serde_json::Value;
 use crate::db::VaultRoots;
 
 const WINDOW_5H_SECS: i64 = 5 * 3600;
-const WINDOW_24H_SECS: i64 = 24 * 3600;
+const WINDOW_7D_SECS: i64 = 7 * 24 * 3600;
 
-/// Computes real local Antigravity usage telemetry across the 5-hour rolling quota window
-/// and 24-hour window from local transcripts, combined with read-only plan tier and AI credits
-/// from Antigravity's local `state.vscdb` (never reading any credential or token fields).
-pub fn collect_usage_summary(roots: Option<&VaultRoots>) -> UsageSummaryResponse {
+/// Computes live Antigravity usage telemetry across Antigravity's two quota pools
+/// (`Gemini Models` and `Claude and GPT models`) and two windows (`5h` rolling + `Weekly` 7-day).
+/// Prefers the live `AccountTierInfo` from ACP (`_meta.antigravity.tier`) over any cached local value.
+pub fn collect_usage_summary(
+    roots: Option<&VaultRoots>,
+    live_tier: Option<&AccountTierInfo>,
+) -> UsageSummaryResponse {
     let now = Utc::now();
-    let cutoff_5h = now.timestamp() - WINDOW_5H_SECS;
-    let cutoff_24h = now.timestamp() - WINDOW_24H_SECS;
+    let cutoff_rolling_5h = now.timestamp() - WINDOW_5H_SECS;
+    let cutoff_weekly_7d = now.timestamp() - WINDOW_7D_SECS;
 
     let mut resp = UsageSummaryResponse {
         computed_at: now.to_rfc3339(),
         ..UsageSummaryResponse::default()
     };
 
+    let mut gemini_pool = UsagePoolSummary {
+        pool_id: "gemini".to_string(),
+        label: "Gemini Models".to_string(),
+        ..UsagePoolSummary::default()
+    };
+    let mut claude_gpt_pool = UsagePoolSummary {
+        pool_id: "claude_gpt".to_string(),
+        label: "Claude and GPT models".to_string(),
+        ..UsagePoolSummary::default()
+    };
     let mut buckets: BTreeMap<String, ModelUsageBucket> = BTreeMap::new();
 
     if let Some(plan) = read_antigravity_plan_and_credits(now.timestamp()) {
@@ -35,22 +50,40 @@ pub fn collect_usage_summary(roots: Option<&VaultRoots>) -> UsageSummaryResponse
         resp.plan_tier = plan.plan_tier;
         resp.available_credits = plan.available_credits;
         for q in plan.fresh_quotas {
-            let (key, display) = canonical_model_family(&q.label);
+            resp.cloud_quota_available = true;
+            let (key, display, pool_id) = classify_model_family(&q.label);
             let entry = buckets
-                .entry(key.to_string())
+                .entry(key.clone())
                 .or_insert_with(|| ModelUsageBucket {
-                    model_key: key.to_string(),
-                    display_name: display.to_string(),
+                    model_key: key,
+                    display_name: display,
+                    pool_id: pool_id.to_string(),
                     ..ModelUsageBucket::default()
                 });
             entry.cached_quota_pct = Some(q.pct);
-            entry.quota_reset_at = q.reset_at;
+            entry.quota_reset_at.clone_from(&q.reset_at);
+
+            let target_pool = if pool_id == "claude_gpt" {
+                &mut claude_gpt_pool
+            } else {
+                &mut gemini_pool
+            };
+            if target_pool.quota_pct_5h.is_none() {
+                target_pool.quota_pct_5h = Some(q.pct);
+                target_pool.reset_at_5h = q.reset_at;
+            }
         }
+    }
+
+    // Live ACP `_meta.antigravity.tier` always supersedes stale local IDE cache.
+    if let Some(tier) = live_tier {
+        resp.plan_name = Some(tier.name.clone());
+        resp.plan_tier = Some(tier.id.clone());
     }
 
     if let Some(r) = roots {
         for root in [&r.app_root, &r.cli_root] {
-            scan_brain_transcripts(root, cutoff_5h, cutoff_24h, &mut buckets);
+            scan_brain_transcripts(root, cutoff_rolling_5h, cutoff_weekly_7d, &mut buckets);
         }
     }
 
@@ -59,7 +92,7 @@ pub fn collect_usage_summary(roots: Option<&VaultRoots>) -> UsageSummaryResponse
         b.calls_5h
             .cmp(&a.calls_5h)
             .then_with(|| b.output_tokens_5h.cmp(&a.output_tokens_5h))
-            .then_with(|| b.calls_24h.cmp(&a.calls_24h))
+            .then_with(|| b.calls_7d.cmp(&a.calls_7d))
             .then_with(|| a.display_name.cmp(&b.display_name))
     });
 
@@ -68,19 +101,35 @@ pub fn collect_usage_summary(roots: Option<&VaultRoots>) -> UsageSummaryResponse
         resp.total_input_5h += m.input_tokens_5h;
         resp.total_cached_5h += m.cached_tokens_5h;
         resp.total_output_5h += m.output_tokens_5h;
-        resp.total_calls_24h += m.calls_24h;
-        resp.total_input_24h += m.input_tokens_24h;
-        resp.total_cached_24h += m.cached_tokens_24h;
-        resp.total_output_24h += m.output_tokens_24h;
+        resp.total_calls_7d += m.calls_7d;
+        resp.total_input_7d += m.input_tokens_7d;
+        resp.total_cached_7d += m.cached_tokens_7d;
+        resp.total_output_7d += m.output_tokens_7d;
+
+        let target = if m.pool_id == "claude_gpt" {
+            &mut claude_gpt_pool
+        } else {
+            &mut gemini_pool
+        };
+        target.calls_5h += m.calls_5h;
+        target.input_tokens_5h += m.input_tokens_5h;
+        target.cached_tokens_5h += m.cached_tokens_5h;
+        target.output_tokens_5h += m.output_tokens_5h;
+        target.calls_7d += m.calls_7d;
+        target.input_tokens_7d += m.input_tokens_7d;
+        target.cached_tokens_7d += m.cached_tokens_7d;
+        target.output_tokens_7d += m.output_tokens_7d;
     }
+
+    resp.pools = vec![gemini_pool, claude_gpt_pool];
     resp.models = models;
     resp
 }
 
 fn scan_brain_transcripts(
     root: &Path,
-    cutoff_5h: i64,
-    cutoff_24h: i64,
+    cutoff_rolling_5h: i64,
+    cutoff_weekly_7d: i64,
     buckets: &mut BTreeMap<String, ModelUsageBucket>,
 ) {
     let brain_dir = root.join("brain");
@@ -88,7 +137,7 @@ fn scan_brain_transcripts(
         return;
     };
     let mtime_cutoff = SystemTime::now()
-        .checked_sub(Duration::from_hours(25))
+        .checked_sub(Duration::from_hours(7 * 24 + 2))
         .unwrap_or(SystemTime::UNIX_EPOCH);
     let model_finder = memmem::Finder::new(b"\"model\"");
     let mut line_buf = Vec::with_capacity(8 * 1024);
@@ -134,7 +183,7 @@ fn scan_brain_transcripts(
             let Some(ts_sec) = ts else {
                 continue;
             };
-            if ts_sec < cutoff_24h {
+            if ts_sec < cutoff_weekly_7d {
                 continue;
             }
 
@@ -145,20 +194,21 @@ fn scan_brain_transcripts(
                 .unwrap_or(0);
             let out_tok = val.get("output_tokens").and_then(Value::as_u64).unwrap_or(0);
 
-            let (key, display) = canonical_model_family(model_raw);
+            let (key, display, pool_id) = classify_model_family(model_raw);
             let bucket = buckets
-                .entry(key.to_string())
+                .entry(key.clone())
                 .or_insert_with(|| ModelUsageBucket {
-                    model_key: key.to_string(),
-                    display_name: display.to_string(),
+                    model_key: key,
+                    display_name: display,
+                    pool_id: pool_id.to_string(),
                     ..ModelUsageBucket::default()
                 });
-            bucket.calls_24h += 1;
-            bucket.input_tokens_24h += in_tok;
-            bucket.cached_tokens_24h += cache_tok;
-            bucket.output_tokens_24h += out_tok;
+            bucket.calls_7d += 1;
+            bucket.input_tokens_7d += in_tok;
+            bucket.cached_tokens_7d += cache_tok;
+            bucket.output_tokens_7d += out_tok;
 
-            if ts_sec >= cutoff_5h {
+            if ts_sec >= cutoff_rolling_5h {
                 bucket.calls_5h += 1;
                 bucket.input_tokens_5h += in_tok;
                 bucket.cached_tokens_5h += cache_tok;
@@ -168,36 +218,65 @@ fn scan_brain_transcripts(
     }
 }
 
-pub(crate) fn canonical_model_family(raw: &str) -> (&'static str, &'static str) {
-    let lower = raw.trim().to_ascii_lowercase();
-    if lower.starts_with("gemini-pro-orchestrator-neon") {
-        ("gemini-pro-orchestrator-neon", "Orchestrator (Neon)")
-    } else if lower.starts_with("gemini-pro-orchestrator-argon") {
-        ("gemini-pro-orchestrator-argon", "Orchestrator (Argon)")
-    } else if lower.starts_with("gemini-pro-orchestrator") {
-        ("gemini-pro-orchestrator", "Orchestrator (Carbon)")
-    } else if lower.starts_with("gemini-4-neon") || lower.contains("gemini 4 neon") {
-        ("gemini-4-neon", "Gemini 4 Neon")
-    } else if lower.starts_with("gemini-4-carbon") || lower.contains("gemini 4 carbon") {
-        ("gemini-4-carbon", "Gemini 4 Carbon")
-    } else if lower.starts_with("gemini-4-argon") || lower.contains("gemini 4 argon") {
-        ("gemini-4-argon", "Gemini 4 Argon")
-    } else if lower.starts_with("gemini-4-hydrogen") || lower.contains("gemini 4 hydrogen") {
-        ("gemini-4-hydrogen", "Gemini 4 Hydrogen")
-    } else if lower.starts_with("gemini-3.8-flash")
-        || lower.starts_with("gemini-3-8-flash")
-        || lower.contains("gemini 3.8 flash")
-    {
-        ("gemini-3.8-flash", "Gemini 3.8 Flash")
-    } else if lower.contains("claude") && lower.contains("opus") {
-        ("claude-opus-4-6-thinking", "Claude Opus 4.6 (Thinking)")
-    } else if lower.contains("claude") && lower.contains("sonnet") {
-        ("claude-sonnet-4-6", "Claude Sonnet 4.6 (Thinking)")
-    } else if lower.contains("gpt-oss") {
-        ("gpt-oss-120b-medium", "GPT-OSS 120B (Medium)")
+/// Dynamically strips effort/tiered suffixes from ANY raw transcript model identifier
+/// into `(base_key, human_display_name, pool_id)` without hardcoding specific model names.
+pub(crate) fn classify_model_family(raw: &str) -> (String, String, &'static str) {
+    let trimmed = raw.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let pool_id = if lower.contains("claude") || lower.contains("gpt") || lower.contains("openai") {
+        "claude_gpt"
     } else {
-        ("other", "Other Models")
+        "gemini"
+    };
+
+    // Strip common effort/tiered suffixes generically for Gemini/dynamic model slugs.
+    let mut base = lower.as_str();
+    if pool_id == "gemini" {
+        for suffix in [
+            "-tiered-xhigh",
+            "-tiered-high",
+            "-tiered-medium",
+            "-tiered-low",
+            "-xhigh",
+            "-high",
+            "-medium",
+            "-low",
+        ] {
+            if let Some(stripped) = base.strip_suffix(suffix) {
+                base = stripped;
+                break;
+            }
+        }
     }
+
+    let display = prettify_model_slug(base, trimmed);
+    (base.to_string(), display, pool_id)
+}
+
+fn prettify_model_slug(base: &str, original: &str) -> String {
+    if original.contains(' ') {
+        return original.to_string();
+    }
+    base.split('-')
+        .filter(|part| !part.is_empty())
+        .map(|part| match part {
+            "gpt" => "GPT".to_string(),
+            "oss" => "OSS".to_string(),
+            "120b" => "120B".to_string(),
+            other => {
+                let mut chars = other.chars();
+                match chars.next() {
+                    Some(first) => {
+                        let mut s = first.to_uppercase().to_string();
+                        s.push_str(chars.as_str());
+                        s
+                    }
+                    None => String::new(),
+                }
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 struct CachedQuotaRow {
@@ -336,7 +415,6 @@ fn parse_quota_entry(entry_bytes: &[u8], now_sec: i64) -> Option<CachedQuotaRow>
 
     let label = label?;
     let reset_sec = reset_ts?;
-    // Only trust cached quota percentages when the reset window is still in the future.
     if reset_sec <= now_sec {
         return None;
     }
@@ -496,20 +574,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn maps_model_families_and_decodes_b64_varint() {
+    fn classifies_any_dynamic_model_into_antigravity_pools() {
         assert_eq!(
-            canonical_model_family("gemini-4-neon-xhigh"),
-            ("gemini-4-neon", "Gemini 4 Neon")
+            classify_model_family("gemini-4-neon-xhigh"),
+            ("gemini-4-neon".into(), "Gemini 4 Neon".into(), "gemini")
         );
         assert_eq!(
-            canonical_model_family("gemini-4-hydrogen-tiered-high"),
-            ("gemini-4-hydrogen", "Gemini 4 Hydrogen")
+            classify_model_family("gemini-5-quantum-tiered-high"),
+            ("gemini-5-quantum".into(), "Gemini 5 Quantum".into(), "gemini")
         );
         assert_eq!(
-            canonical_model_family("Claude Opus 5.5 (Low)"),
-            ("claude-opus-4-6-thinking", "Claude Opus 4.6 (Thinking)")
+            classify_model_family("claude-opus-4-6-thinking"),
+            (
+                "claude-opus-4-6-thinking".into(),
+                "Claude Opus 4 6 Thinking".into(),
+                "claude_gpt"
+            )
         );
-        // `EDI=` is protobuf field 2 varint 50 (`0x10 0x32`).
         let bytes = b64_decode("EDI=").unwrap();
         let fields = parse_pb_fields(&bytes);
         assert_eq!(fields.len(), 1);

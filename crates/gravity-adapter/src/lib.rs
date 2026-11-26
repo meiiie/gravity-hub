@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use gravity_protocol::{
-    ApprovalRequest, ConfigOption, PromptImageAttachment, ProviderKind, SessionSummary,
-    SlashCommandInfo, TokenUsage, ToolCallInfo,
+    AccountTierInfo, ApprovalRequest, AvailableModelInfo, ConfigOption, PromptImageAttachment,
+    ProviderKind, SessionSummary, SlashCommandInfo, TokenUsage, ToolCallInfo,
 };
 use thiserror::Error;
 
@@ -32,6 +32,8 @@ pub enum AdapterError {
 pub struct SessionHandleInfo {
     pub session_id: String,
     pub config_options: Vec<ConfigOption>,
+    pub available_models: Vec<AvailableModelInfo>,
+    pub account_tier: Option<AccountTierInfo>,
 }
 
 #[derive(Debug, Clone)]
@@ -71,6 +73,7 @@ pub enum AdapterEvent {
 pub trait AgentAdapter: Send + Sync {
     fn provider(&self) -> ProviderKind;
     async fn version(&self) -> Option<String>;
+    async fn fetch_available_models(&self) -> Result<Vec<AvailableModelInfo>, AdapterError>;
     async fn list_sessions(&self) -> Result<Vec<SessionSummary>, AdapterError>;
     async fn create_session(&self, cwd: &Path) -> Result<SessionHandleInfo, AdapterError>;
     async fn resume_session(

@@ -118,6 +118,17 @@ export interface SessionDetail {
   latestSeq: number;
 }
 
+export interface AvailableModelInfo {
+  modelId: string;
+  name: string;
+}
+
+export interface AccountTierInfo {
+  id: string;
+  name: string;
+  upgradeUri?: string;
+}
+
 export interface HubHealthResponse {
   status: string;
   version: string;
@@ -129,6 +140,8 @@ export interface HubHealthResponse {
   uptimeSecs: number;
   userDisplayName?: string;
   cliProjectPath?: string;
+  accountTier?: AccountTierInfo;
+  availableModels?: AvailableModelInfo[];
   defaultConfigOptions?: ConfigOption[];
 }
 
@@ -181,17 +194,35 @@ export interface CustomizationsResponse {
   globalRulesLines: number;
 }
 
-export interface ModelUsageBucket {
-  modelKey: string;
-  displayName: string;
+export interface UsagePoolSummary {
+  poolId: string;
+  label: string;
   calls5h: number;
   inputTokens5h: number;
   cachedTokens5h: number;
   outputTokens5h: number;
-  calls24h: number;
-  inputTokens24h: number;
-  cachedTokens24h: number;
-  outputTokens24h: number;
+  calls7d: number;
+  inputTokens7d: number;
+  cachedTokens7d: number;
+  outputTokens7d: number;
+  quotaPct5h?: number;
+  resetAt5h?: string;
+  quotaPct7d?: number;
+  resetAt7d?: string;
+}
+
+export interface ModelUsageBucket {
+  modelKey: string;
+  displayName: string;
+  poolId: string;
+  calls5h: number;
+  inputTokens5h: number;
+  cachedTokens5h: number;
+  outputTokens5h: number;
+  calls7d: number;
+  inputTokens7d: number;
+  cachedTokens7d: number;
+  outputTokens7d: number;
   cachedQuotaPct?: number;
   quotaResetAt?: string;
 }
@@ -200,14 +231,16 @@ export interface UsageSummaryResponse {
   planName?: string;
   planTier?: string;
   availableCredits?: number;
+  cloudQuotaAvailable: boolean;
   totalCalls5h: number;
   totalInput5h: number;
   totalCached5h: number;
   totalOutput5h: number;
-  totalCalls24h: number;
-  totalInput24h: number;
-  totalCached24h: number;
-  totalOutput24h: number;
+  totalCalls7d: number;
+  totalInput7d: number;
+  totalCached7d: number;
+  totalOutput7d: number;
+  pools: UsagePoolSummary[];
   models: ModelUsageBucket[];
   computedAt: string;
 }
