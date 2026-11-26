@@ -59,7 +59,17 @@ struct RawTranscriptLine<'a> {
     #[serde(default)]
     tool_calls: Vec<RawToolCall<'a>>,
     #[serde(default)]
+    media: Vec<RawMediaItem<'a>>,
+    #[serde(default)]
     truncated_fields: Vec<Cow<'a, str>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawMediaItem<'a> {
+    #[serde(default, borrow)]
+    uri: Option<Cow<'a, str>>,
+    #[serde(default, borrow)]
+    mime_type: Option<Cow<'a, str>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -118,6 +128,7 @@ pub fn parse_transcript_from_offset(
     let mut items = Vec::with_capacity((data.len() / 2048).max(16));
     let mut truncated_diff_steps = HashSet::new();
     let mut truncated_user_steps = HashSet::new();
+    let session_id = extract_session_id_from_path(path);
 
     let mut pos = 0usize;
     for nl in memchr_iter(b'\n', &data) {
@@ -127,6 +138,7 @@ pub fn parse_transcript_from_offset(
         process_line_slice(
             line_slice,
             consumed,
+            session_id.as_deref(),
             &mut stats,
             &mut items,
             &mut truncated_diff_steps,
@@ -141,6 +153,7 @@ pub fn parse_transcript_from_offset(
         process_line_slice(
             line_slice,
             consumed,
+            session_id.as_deref(),
             &mut stats,
             &mut items,
             &mut truncated_diff_steps,
@@ -165,9 +178,54 @@ pub fn parse_transcript_from_offset(
     Ok(TranscriptChunk { items, stats })
 }
 
+fn extract_session_id_from_path(path: &Path) -> Option<String> {
+    let logs = path.parent()?;
+    if logs.file_name()?.to_string_lossy() != "logs" {
+        return None;
+    }
+    let sys = logs.parent()?;
+    if sys.file_name()?.to_string_lossy() != ".system_generated" {
+        return None;
+    }
+    let session_dir = sys.parent()?;
+    let id = session_dir.file_name()?.to_string_lossy().to_string();
+    if id.is_empty() || id.contains(['/', '\\']) || id.contains("..") {
+        None
+    } else {
+        Some(id)
+    }
+}
+
+fn extract_media_urls(session_id: Option<&str>, media: &[RawMediaItem<'_>]) -> Vec<String> {
+    let Some(sid) = session_id else {
+        return Vec::new();
+    };
+    let mut urls = Vec::new();
+    for item in media {
+        let Some(uri) = item.uri.as_deref() else {
+            continue;
+        };
+        if let Some(mime) = item.mime_type.as_deref()
+            && !mime.is_empty()
+            && !mime.starts_with("image/")
+        {
+            continue;
+        }
+        let normalized = uri.replace('\\', "/");
+        if let Some((_, file)) = normalized.rsplit_once("/.user_uploaded/") {
+            let fname = file.trim();
+            if !fname.is_empty() && !fname.contains(['/', '\\', '\0']) && !fname.contains("..") {
+                urls.push(format!("/api/sessions/{sid}/media/{fname}"));
+            }
+        }
+    }
+    urls
+}
+
 fn process_line_slice(
     raw_line: &[u8],
     consumed: u64,
+    session_id: Option<&str>,
     stats: &mut TranscriptParseStats,
     items: &mut Vec<TimelineItem>,
     truncated_diff_steps: &mut HashSet<u64>,
@@ -196,7 +254,13 @@ fn process_line_slice(
                     stats.latest_model = Some(mt.to_string());
                 }
             }
-            convert_record(raw, items, truncated_diff_steps, truncated_user_steps);
+            convert_record(
+                raw,
+                session_id,
+                items,
+                truncated_diff_steps,
+                truncated_user_steps,
+            );
         }
         Err(_) => {
             stats.parse_errors += 1;
@@ -424,7 +488,7 @@ fn enrich_truncated_from_full(
                     tool.diff_stats = Some(*ds);
                 }
             }
-            TimelineItemKind::UserMessage { text } => {
+            TimelineItemKind::UserMessage { text, .. } => {
                 if let Some(full) = exact_user_text.get(&item.step_index) {
                     text.clone_from(full);
                 }
@@ -436,6 +500,7 @@ fn enrich_truncated_from_full(
 
 fn convert_record(
     raw: RawTranscriptLine<'_>,
+    session_id: Option<&str>,
     out: &mut Vec<TimelineItem>,
     truncated_diff_steps: &mut HashSet<u64>,
     truncated_user_steps: &mut HashSet<u64>,
@@ -447,7 +512,10 @@ fn convert_record(
     if (source == "USER_EXPLICIT" || source == "USER")
         && (record_type == "USER_INPUT" || record_type == "REQUEST")
     {
-        if let Some(text) = raw.content.as_deref().and_then(extract_user_request) {
+        let images = extract_media_urls(session_id, &raw.media);
+        let text_opt = raw.content.as_deref().and_then(extract_user_request);
+        if text_opt.is_some() || !images.is_empty() {
+            let text = text_opt.unwrap_or_default();
             if raw.truncated_fields.iter().any(|f| f.as_ref() == "content")
                 || text.contains("<truncated ")
             {
@@ -457,7 +525,7 @@ fn convert_record(
                 id: format!("step-{step}-user"),
                 step_index: step,
                 timestamp: raw.created_at.into_owned(),
-                payload: TimelineItemKind::UserMessage { text },
+                payload: TimelineItemKind::UserMessage { text, images },
             });
         }
         return;
@@ -653,7 +721,10 @@ mod tests {
         assert_eq!(delta.stats.lines_parsed, 1);
         assert_eq!(delta.items.len(), 1);
         match &delta.items[0].payload {
-            TimelineItemKind::UserMessage { text } => assert_eq!(text, "next turn"),
+            TimelineItemKind::UserMessage { text, images } => {
+                assert_eq!(text, "next turn");
+                assert!(images.is_empty());
+            }
             other => panic!("unexpected payload: {other:?}"),
         }
     }

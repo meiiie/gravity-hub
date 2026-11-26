@@ -54,6 +54,30 @@ impl VaultRoots {
         }
         None
     }
+
+    /// Resolves a user-uploaded media file strictly inside `<root>/brain/<session_id>/.user_uploaded/<filename>`.
+    pub fn media_path(&self, session_id: &str, filename: &str) -> Option<PathBuf> {
+        if session_id.is_empty()
+            || session_id.contains(['/', '\\', '\0'])
+            || session_id.contains("..")
+            || filename.is_empty()
+            || filename.contains(['/', '\\', '\0'])
+            || filename.contains("..")
+        {
+            return None;
+        }
+        for root in [&self.app_root, &self.cli_root] {
+            let candidate = root
+                .join("brain")
+                .join(session_id)
+                .join(".user_uploaded")
+                .join(filename);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+        None
+    }
 }
 
 /// Reads session summaries from an Antigravity `conversation_summaries.db` in strict read-only mode.
@@ -178,6 +202,7 @@ pub fn read_summaries_db(
         };
 
         let status = map_cascade_status(&status_str, not_fully_idle != 0);
+        let has_background_tasks = not_fully_idle != 0 && status == RunStatus::Idle;
         let updated_at = normalize_timestamp(&last_modified);
 
         out.push(SessionSummary {
@@ -199,6 +224,7 @@ pub fn read_summaries_db(
             context_limit: None,
             resumable: true,
             is_live_attached: false,
+            has_background_tasks,
         });
     }
 

@@ -134,6 +134,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
+  const wsConnectedOnceRef = useRef(false);
   const lastSeqRef = useRef<number>(0);
   const activeIdRef = useRef<string | null>(null);
   const soundEnabledRef = useRef(false);
@@ -306,14 +307,35 @@ export default function App() {
 
       ws.onopen = () => {
         setWsConnected(true);
+        const reconnected = wsConnectedOnceRef.current;
+        wsConnectedOnceRef.current = true;
         if (activeIdRef.current) {
           ws.send(
             JSON.stringify({
               type: 'subscribe',
               session_id: activeIdRef.current,
-              after_seq: lastSeqRef.current,
+              after_seq: reconnected ? 0 : lastSeqRef.current,
             })
           );
+          if (reconnected) {
+            const sid = activeIdRef.current;
+            void refreshProjects();
+            api
+              .getSession(sid)
+              .then((fresh) => {
+                if (activeIdRef.current === sid) {
+                  setDetail((cur) =>
+                    cur
+                      ? { ...fresh, configOptions: fresh.configOptions.length ? fresh.configOptions : cur.configOptions }
+                      : fresh
+                  );
+                  lastSeqRef.current = fresh.latestSeq;
+                }
+              })
+              .catch(() => undefined);
+          }
+        } else if (reconnected) {
+          void refreshProjects();
         }
       };
 
@@ -327,6 +349,41 @@ export default function App() {
 
           if (payload.type === 'sessions_updated') {
             setProjects(payload.projects);
+            const openId = activeIdRef.current;
+            if (openId) {
+              for (const grp of payload.projects) {
+                const found = grp.sessions.find((s) => s.id === openId);
+                if (found) {
+                  setDetail((cur) => {
+                    if (!cur || cur.summary.id !== openId) return cur;
+                    if (
+                      cur.summary.status === found.status &&
+                      cur.summary.title === found.title &&
+                      cur.summary.updatedAt === found.updatedAt &&
+                      cur.summary.hasBackgroundTasks === found.hasBackgroundTasks
+                    ) {
+                      return cur;
+                    }
+                    return {
+                      ...cur,
+                      summary: {
+                        ...cur.summary,
+                        status: found.status,
+                        title: found.title,
+                        updatedAt: found.updatedAt,
+                        hasBackgroundTasks: found.hasBackgroundTasks,
+                      },
+                    };
+                  });
+                  if (found.status === 'idle') {
+                    setSending(false);
+                    setLiveTools({});
+                    resetStreamBuffers();
+                  }
+                  break;
+                }
+              }
+            }
             return;
           }
 
@@ -457,7 +514,7 @@ export default function App() {
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
       wsRef.current?.close();
     };
-  }, [authenticated, showToast, scheduleStreamFlush, resetStreamBuffers, followIfPinned]);
+  }, [authenticated, refreshProjects, showToast, scheduleStreamFlush, resetStreamBuffers, followIfPinned]);
 
   // 3. Open session + background ACP attach
   const openSession = useCallback(
@@ -993,6 +1050,7 @@ export default function App() {
                 streamThought={streamThought}
                 streamText={streamText}
                 isRunning={isRunning}
+                hasBackgroundTasks={Boolean(detail?.summary.hasBackgroundTasks)}
                 autoExpandActive={settings.autoExpandActive}
                 showThoughtsByDefault={settings.showThoughtsByDefault}
                 revealTurnIndex={revealTurnIndex}

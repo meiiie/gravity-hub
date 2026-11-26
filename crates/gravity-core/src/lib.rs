@@ -66,6 +66,7 @@ pub struct HubRuntime {
     state_db: Mutex<StateDb>,
     sessions: RwLock<HashMap<String, SessionSummary>>,
     live: RwLock<HashMap<String, LiveSessionState>>,
+    active_subscribers: RwLock<HashMap<String, usize>>,
     pending_approvals: RwLock<HashMap<String, ApprovalRequest>>,
     event_bus: Arc<EventBus>,
     watcher: Mutex<Option<VaultWatcherHandle>>,
@@ -87,13 +88,14 @@ impl HubRuntime {
             state_db: Mutex::new(state_db),
             sessions: RwLock::new(HashMap::new()),
             live: RwLock::new(HashMap::new()),
+            active_subscribers: RwLock::new(HashMap::new()),
             pending_approvals: RwLock::new(HashMap::new()),
             event_bus: Arc::new(EventBus::new()),
             watcher: Mutex::new(None),
         });
 
         // Initial instant cold-start catalog load from local Vault SQLite
-        runtime.refresh_sessions_from_vault().await;
+        let _ = runtime.refresh_sessions_from_vault().await;
 
         // Wire adapter streaming event consumer
         if let Some(rx) = adapter_rx {
@@ -138,6 +140,28 @@ impl HubRuntime {
 
     pub async fn replay_events(&self, session_id: &str, after_seq: u64) -> Vec<PublishedEvent> {
         self.event_bus.replay_since(session_id, after_seq).await
+    }
+
+    pub async fn register_subscriber(&self, session_id: &str) {
+        let mut subs = self.active_subscribers.write().await;
+        *subs.entry(session_id.to_string()).or_insert(0) += 1;
+    }
+
+    pub async fn unregister_subscriber(&self, session_id: &str) {
+        let mut subs = self.active_subscribers.write().await;
+        if let Some(count) = subs.get_mut(session_id) {
+            if *count <= 1 {
+                subs.remove(session_id);
+            } else {
+                *count -= 1;
+            }
+        }
+    }
+
+    pub fn resolve_session_media(&self, session_id: &str, filename: &str) -> Option<PathBuf> {
+        self.vault_roots
+            .as_ref()
+            .and_then(|roots| roots.media_path(session_id, filename))
     }
 
     pub async fn shutdown(&self) {
@@ -295,11 +319,25 @@ impl HubRuntime {
             .collect();
 
         list.sort_by(|a, b| {
-            let a_ts = a.sessions.first().map_or("", |s| s.updated_at.as_str());
-            let b_ts = b.sessions.first().map_or("", |s| s.updated_at.as_str());
-            b.active_count
-                .cmp(&a.active_count)
-                .then_with(|| b_ts.cmp(a_ts))
+            let a_app_ts = a
+                .sessions
+                .iter()
+                .find(|s| s.origin != SessionOrigin::AntigravityCli)
+                .map_or("", |s| s.updated_at.as_str());
+            let b_app_ts = b
+                .sessions
+                .iter()
+                .find(|s| s.origin != SessionOrigin::AntigravityCli)
+                .map_or("", |s| s.updated_at.as_str());
+            let a_any_ts = a.sessions.first().map_or("", |s| s.updated_at.as_str());
+            let b_any_ts = b.sessions.first().map_or("", |s| s.updated_at.as_str());
+            let a_has_app = !a_app_ts.is_empty();
+            let b_has_app = !b_app_ts.is_empty();
+            b_has_app
+                .cmp(&a_has_app)
+                .then_with(|| b.active_count.cmp(&a.active_count))
+                .then_with(|| b_app_ts.cmp(a_app_ts))
+                .then_with(|| b_any_ts.cmp(a_any_ts))
                 .then_with(|| a.name.cmp(&b.name))
         });
 
@@ -476,6 +514,7 @@ impl HubRuntime {
             context_limit: Some(1_048_576),
             resumable: true,
             is_live_attached: true,
+            has_background_tasks: false,
         };
 
         self.sessions
@@ -660,11 +699,18 @@ impl HubRuntime {
             state.next_step_index += 1;
             state.stream_text_buf.clear();
             state.stream_thought_buf.clear();
+            let image_urls: Vec<String> = images
+                .iter()
+                .map(|img| format!("data:{};base64,{}", img.mime_type, img.data_base64))
+                .collect();
             let item = TimelineItem {
                 id: format!("live-{step}-user"),
                 step_index: step,
                 timestamp: Utc::now().to_rfc3339(),
-                payload: TimelineItemKind::UserMessage { text: text.clone() },
+                payload: TimelineItemKind::UserMessage {
+                    text: text.clone(),
+                    images: image_urls,
+                },
             };
             state.live_items.push(item.clone());
             item
@@ -963,52 +1009,99 @@ impl HubRuntime {
         Ok(())
     }
 
-    pub async fn refresh_sessions_from_vault(&self) {
+    pub async fn refresh_sessions_from_vault(&self) -> bool {
         let Some(ref roots) = self.vault_roots else {
-            return;
+            return false;
         };
         let roots_clone = roots.clone();
         let Ok(Ok(found)) =
             tokio::task::spawn_blocking(move || scan_all_sessions(&roots_clone)).await
         else {
-            return;
+            return false;
         };
 
-        let live_map = self.live.read().await;
-        let mut sessions = self.sessions.write().await;
-        for mut incoming in found {
-            if let Some(existing) = sessions.get(&incoming.id) {
-                incoming.is_live_attached = existing.is_live_attached;
-                if title_quality_score_str(&existing.title, &existing.preview)
-                    > title_quality_score_str(&incoming.title, &incoming.preview)
-                {
-                    incoming.title.clone_from(&existing.title);
+        let mut any_changed = false;
+        let mut status_events: Vec<(String, RunStatus, Option<String>, bool)> = Vec::new();
+        {
+            let live_map = self.live.read().await;
+            let mut sessions = self.sessions.write().await;
+            for mut incoming in found {
+                let mut became_idle = false;
+                if let Some(existing) = sessions.get(&incoming.id) {
+                    incoming.is_live_attached = existing.is_live_attached;
+                    if title_quality_score_str(&existing.title, &existing.preview)
+                        > title_quality_score_str(&incoming.title, &incoming.preview)
+                    {
+                        incoming.title.clone_from(&existing.title);
+                    }
+                    // Only preserve Running/NeedsApproval when GravityHub itself has an active
+                    // in-flight ACP turn; otherwise trust Antigravity's real DB idle/running state.
+                    let hub_in_flight = live_map
+                        .get(&incoming.id)
+                        .is_some_and(|st| st.in_flight_acp_turn);
+                    if hub_in_flight
+                        && matches!(
+                            existing.status,
+                            RunStatus::Running | RunStatus::NeedsApproval
+                        )
+                    {
+                        incoming.status = existing.status;
+                    }
+                    if incoming.model.is_none() {
+                        incoming.model.clone_from(&existing.model);
+                    }
+                    if incoming.mode.is_none() {
+                        incoming.mode.clone_from(&existing.mode);
+                    }
+                    if incoming.thought_level.is_none() {
+                        incoming.thought_level.clone_from(&existing.thought_level);
+                    }
+
+                    let status_changed = existing.status != incoming.status;
+                    let title_changed = existing.title != incoming.title;
+                    let bg_changed = existing.has_background_tasks != incoming.has_background_tasks;
+                    let ts_changed = existing.updated_at != incoming.updated_at;
+                    if status_changed || title_changed || bg_changed || ts_changed {
+                        any_changed = true;
+                    }
+                    if status_changed || title_changed {
+                        became_idle = existing.status != RunStatus::Idle
+                            && incoming.status == RunStatus::Idle;
+                        status_events.push((
+                            incoming.id.clone(),
+                            incoming.status,
+                            title_changed.then(|| incoming.title.clone()),
+                            became_idle,
+                        ));
+                    }
+                } else {
+                    any_changed = true;
                 }
-                // Only preserve Running/NeedsApproval when GravityHub itself has an active
-                // in-flight ACP turn; otherwise trust Antigravity's real DB idle/running state.
-                let hub_in_flight = live_map
-                    .get(&incoming.id)
-                    .is_some_and(|st| st.in_flight_acp_turn);
-                if hub_in_flight
-                    && matches!(
-                        existing.status,
-                        RunStatus::Running | RunStatus::NeedsApproval
-                    )
-                {
-                    incoming.status = existing.status;
-                }
-                if incoming.model.is_none() {
-                    incoming.model.clone_from(&existing.model);
-                }
-                if incoming.mode.is_none() {
-                    incoming.mode.clone_from(&existing.mode);
-                }
-                if incoming.thought_level.is_none() {
-                    incoming.thought_level.clone_from(&existing.thought_level);
-                }
+                let _ = became_idle;
+                sessions.insert(incoming.id.clone(), incoming);
             }
-            sessions.insert(incoming.id.clone(), incoming);
         }
+
+        // Flush trailing transcript deltas right before announcing Running -> Idle
+        // so the final assistant reply and diff stats arrive before the turn closes.
+        for (sid, status, title, became_idle) in status_events {
+            if became_idle
+                && let Some(path) = self
+                    .vault_roots
+                    .as_ref()
+                    .and_then(|r| r.transcript_path(&sid))
+            {
+                self.handle_transcript_delta(sid.clone(), path).await;
+            }
+            self.event_bus
+                .emit(
+                    Some(sid),
+                    HubEventPayload::SessionStatusChanged { status, title },
+                )
+                .await;
+        }
+
+        any_changed
     }
 
     pub async fn sync_sessions_from_adapter(&self) {
@@ -1252,10 +1345,19 @@ impl HubRuntime {
     }
 
     async fn run_vault_watch_loop(self: Arc<Self>, mut rx: mpsc::Receiver<VaultWatchEvent>) {
-        // Coalesce bursty SQLite WAL write events over a 75 ms trailing window
-        // so high-frequency Antigravity App updates never trigger scan storms.
+        // Hybrid OS-watcher + 350 ms active-subscriber `stat()` safety net:
+        // Windows `ReadDirectoryChangesW` occasionally delays modify events on open
+        // append-only JSONL/WAL handles; checking `metadata().len()` on subscribed sessions
+        // guarantees sub-350 ms live parity for Desktop prompts, images, and idle transitions.
         let mut summaries_dirty = false;
         let mut flush_timer = Box::pin(tokio::time::sleep(std::time::Duration::from_hours(1)));
+        let mut stat_tick = tokio::time::interval(std::time::Duration::from_millis(350));
+        stat_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut last_db_sig = self
+            .vault_roots
+            .as_ref()
+            .map(compute_summaries_db_signature)
+            .unwrap_or_default();
 
         loop {
             tokio::select! {
@@ -1267,7 +1369,7 @@ impl HubRuntime {
                                 summaries_dirty = true;
                                 flush_timer.as_mut().reset(
                                     tokio::time::Instant::now()
-                                        + std::time::Duration::from_millis(75),
+                                        + std::time::Duration::from_millis(60),
                                 );
                             }
                         }
@@ -1278,11 +1380,50 @@ impl HubRuntime {
                 }
                 () = &mut flush_timer, if summaries_dirty => {
                     summaries_dirty = false;
-                    self.refresh_sessions_from_vault().await;
+                    let _ = self.refresh_sessions_from_vault().await;
                     let projects = self.list_projects().await;
                     self.event_bus
                         .emit(None, HubEventPayload::SessionsUpdated { projects })
                         .await;
+                }
+                _ = stat_tick.tick() => {
+                    // 1. Check actively viewed WebSocket sessions for new appended transcript bytes
+                    let watched_ids: Vec<String> = {
+                        let subs = self.active_subscribers.read().await;
+                        subs.keys().cloned().collect()
+                    };
+                    if let Some(ref roots) = self.vault_roots {
+                        for sid in watched_ids {
+                            let Some(path) = roots.transcript_path(&sid) else {
+                                continue;
+                            };
+                            let (offset, in_flight) = {
+                                let live_map = self.live.read().await;
+                                live_map
+                                    .get(&sid)
+                                    .map_or((0, false), |s| (s.transcript_offset, s.in_flight_acp_turn))
+                            };
+                            if in_flight {
+                                continue;
+                            }
+                            let file_len = std::fs::metadata(&path).map_or(0, |m| m.len());
+                            if file_len != offset {
+                                self.handle_transcript_delta(sid, path).await;
+                            }
+                        }
+
+                        // 2. Check SQLite DB + WAL file signatures for fast Desktop status transitions
+                        let sig = compute_summaries_db_signature(roots);
+                        if sig != last_db_sig {
+                            last_db_sig = sig;
+                            if self.refresh_sessions_from_vault().await {
+                                let projects = self.list_projects().await;
+                                self.event_bus
+                                    .emit(None, HubEventPayload::SessionsUpdated { projects })
+                                    .await;
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1338,6 +1479,27 @@ impl HubRuntime {
             }
         }
     }
+}
+
+fn compute_summaries_db_signature(roots: &VaultRoots) -> [(u64, u128); 4] {
+    let paths = [
+        roots.app_root.join("conversation_summaries.db"),
+        roots.app_root.join("conversation_summaries.db-wal"),
+        roots.cli_root.join("conversation_summaries.db"),
+        roots.cli_root.join("conversation_summaries.db-wal"),
+    ];
+    let mut sig = [(0u64, 0u128); 4];
+    for (slot, p) in sig.iter_mut().zip(paths.iter()) {
+        if let Ok(meta) = std::fs::metadata(p) {
+            let mtime = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_nanos());
+            *slot = (meta.len(), mtime);
+        }
+    }
+    sig
 }
 
 fn is_placeholder_title(title: &str) -> bool {

@@ -106,6 +106,7 @@ export interface ConversationTurn {
   userMessage?: {
     id: string;
     text: string;
+    images?: string[];
     timestamp: string;
   };
   segments: TurnSegment[];
@@ -482,6 +483,7 @@ export function groupTimelineIntoTurns(items: TimelineItem[]): ConversationTurn[
         userMessage: {
           id: item.id,
           text: payload.text,
+          images: payload.images,
           timestamp: item.timestamp,
         },
         segments: [],
@@ -649,7 +651,7 @@ export function formatRelativeTime(iso: string): string {
   const ts = Date.parse(iso);
   if (Number.isNaN(ts)) return '';
   const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-  if (diffSec < 45) return 'now';
+  if (diffSec < 60) return 'now';
   if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m`;
   if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h`;
   return `${Math.floor(diffSec / 86400)}d`;

@@ -360,6 +360,7 @@ impl AgentAdapter for AntigravityAcpAdapter {
                 context_limit: None,
                 resumable: true,
                 is_live_attached: false,
+                has_background_tasks: false,
             });
         }
         Ok(out)

@@ -54,6 +54,8 @@ pub struct SessionSummary {
     pub context_limit: Option<u64>,
     pub resumable: bool,
     pub is_live_attached: bool,
+    #[serde(default)]
+    pub has_background_tasks: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -109,6 +111,8 @@ pub struct ToolCallInfo {
 pub enum TimelineItemKind {
     UserMessage {
         text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<String>,
     },
     AssistantMessage {
         text: String,

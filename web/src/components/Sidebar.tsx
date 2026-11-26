@@ -16,6 +16,7 @@ import {
   Search,
   Settings,
   SlidersHorizontal,
+  Terminal,
   Trash2,
 } from 'lucide-react';
 import { formatRelativeTime } from '../domain/turn-grouping';
@@ -66,7 +67,7 @@ export function Sidebar({
   onOpenSettings: () => void;
   onOpenPairModal: () => void;
 }) {
-  const [filterMode, setFilterMode] = useState<'all' | 'app' | 'active' | 'cli'>('all');
+  const [filterMode, setFilterMode] = useState<'app' | 'all' | 'active' | 'cli'>('app');
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [showPinForm, setShowPinForm] = useState(false);
@@ -139,14 +140,16 @@ export function Sidebar({
       return projects
         .map((g) => ({
           ...g,
-          sessions: g.sessions.filter((s) => s.origin === 'antigravity_app'),
+          sessions: g.sessions.filter(
+            (s) => s.origin === 'antigravity_app' || s.origin === 'antigravity_acp'
+          ),
         }))
         .filter((g) => g.sessions.length > 0 || g.name === 'CLI Project');
     }
     return projects
       .map((g) => ({
         ...g,
-        sessions: g.sessions.filter((s) => s.origin !== 'antigravity_app'),
+        sessions: g.sessions.filter((s) => s.origin === 'antigravity_cli'),
       }))
       .filter((g) => g.sessions.length > 0);
   }, [projects, filterMode]);
@@ -297,16 +300,16 @@ export function Sidebar({
             <button
               type="button"
               onClick={() => setFilterMenuOpen((v) => !v)}
-              title="Lọc nguồn phiên (All / Antigravity App / Running / CLI)"
+              title="Lọc nguồn phiên (Antigravity / Tất cả / Đang chạy / CLI)"
               aria-expanded={filterMenuOpen}
               className={`inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] tabular-nums transition ${
-                filterMode !== 'all'
+                filterMode !== 'app'
                   ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
                   : 'text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
               }`}
             >
               <ListFilter className="h-3 w-3" />
-              {filterMode === 'app' && <span>App</span>}
+              {filterMode === 'all' && <span>All</span>}
               {filterMode === 'cli' && <span>CLI</span>}
               {filterMode === 'active' && <span>{counts.active}</span>}
             </button>
@@ -315,10 +318,10 @@ export function Sidebar({
               <div className="gh-popover-in absolute right-0 top-full mt-1 z-30 w-44 rounded-xl bg-[var(--bg-elevated)] p-1 shadow-[var(--shadow-popover)] text-[12px]">
                 {(
                   [
+                    ['app', 'Antigravity (Mặc định)'],
                     ['all', 'Tất cả (App + CLI)'],
-                    ['app', 'Antigravity App'],
                     ['active', `Đang chạy (${counts.active})`],
-                    ['cli', 'CLI / GravityHub'],
+                    ['cli', 'CLI History'],
                   ] as const
                 ).map(([id, label]) => (
                   <button
@@ -490,6 +493,13 @@ export function Sidebar({
                             <span className="min-w-0 flex-1 truncate">{s.title}</span>
                             {isActive ? (
                               <StatusGlyph status={s.status} />
+                            ) : s.hasBackgroundTasks ? (
+                              <span
+                                title="Tác vụ nền đang chạy"
+                                className="inline-flex shrink-0 items-center text-[var(--ink-muted)]"
+                              >
+                                <Terminal className="h-3 w-3" />
+                              </span>
                             ) : (
                               <span className="shrink-0 font-mono text-[11px] tabular-nums text-[var(--ink-muted)]">
                                 {formatRelativeTime(s.updatedAt)}

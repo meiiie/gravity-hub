@@ -114,6 +114,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/sync", post(api_sync))
         .route("/api/sessions", post(api_create_session))
         .route("/api/sessions/{id}", get(api_get_session))
+        .route(
+            "/api/sessions/{id}/media/{filename}",
+            get(api_get_session_media),
+        )
         .route("/api/sessions/{id}/attach", post(api_attach_session))
         .route("/api/sessions/{id}/prompt", post(api_send_prompt))
         .route("/api/sessions/{id}/cancel", post(api_cancel_turn))
@@ -306,7 +310,7 @@ async fn api_sync(State(state): State<AppState>, headers: HeaderMap) -> Response
     if let Some(r) = require_auth(&state, &headers, None) {
         return r;
     }
-    state.runtime.refresh_sessions_from_vault().await;
+    let _ = state.runtime.refresh_sessions_from_vault().await;
     state.runtime.sync_sessions_from_adapter().await;
     let projects = state.runtime.list_projects().await;
     Json(json!({ "projects": projects })).into_response()
@@ -344,6 +348,64 @@ async fn api_get_session(
     match state.runtime.get_session_detail(&id).await {
         Ok(detail) => Json(detail).into_response(),
         Err(err) => map_core_error(&err),
+    }
+}
+
+async fn api_get_session_media(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((id, filename)): Path<(String, String)>,
+) -> Response {
+    if let Some(r) = require_auth(&state, &headers, None) {
+        return r;
+    }
+    let Some(path) = state.runtime.resolve_session_media(&id, &filename) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Ok(bytes) = tokio::fs::read(&path).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let mime = sniff_image_mime(&filename, &bytes);
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, HeaderValue::from_static(mime)),
+            (
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("private, max-age=3600"),
+            ),
+            (
+                header::X_CONTENT_TYPE_OPTIONS,
+                HeaderValue::from_static("nosniff"),
+            ),
+        ],
+        bytes,
+    )
+        .into_response()
+}
+
+fn sniff_image_mime(filename: &str, bytes: &[u8]) -> &'static str {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return "image/png";
+    }
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return "image/jpeg";
+    }
+    if bytes.starts_with(b"GIF8") {
+        return "image/gif";
+    }
+    if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return "image/webp";
+    }
+    let ext = std::path::Path::new(filename)
+        .extension()
+        .and_then(|e| e.to_str());
+    match ext {
+        Some(e) if e.eq_ignore_ascii_case("png") => "image/png",
+        Some(e) if e.eq_ignore_ascii_case("jpg") || e.eq_ignore_ascii_case("jpeg") => "image/jpeg",
+        Some(e) if e.eq_ignore_ascii_case("webp") => "image/webp",
+        Some(e) if e.eq_ignore_ascii_case("gif") => "image/gif",
+        _ => "application/octet-stream",
     }
 }
 
@@ -499,7 +561,10 @@ async fn handle_ws_socket(socket: WebSocket, state: AppState) {
                 session_id,
                 after_seq,
             } => {
-                subscribed.write().await.insert(session_id.clone());
+                let inserted = subscribed.write().await.insert(session_id.clone());
+                if inserted {
+                    state.runtime.register_subscriber(&session_id).await;
+                }
                 if after_seq > 0 {
                     let missed = state.runtime.replay_events(&session_id, after_seq).await;
                     for ev in missed {
@@ -510,7 +575,9 @@ async fn handle_ws_socket(socket: WebSocket, state: AppState) {
                 }
             }
             ClientWsMessage::Unsubscribe { session_id } => {
-                subscribed.write().await.remove(&session_id);
+                if subscribed.write().await.remove(&session_id) {
+                    state.runtime.unregister_subscriber(&session_id).await;
+                }
             }
             ClientWsMessage::SendPrompt {
                 session_id,
@@ -579,5 +646,9 @@ async fn handle_ws_socket(socket: WebSocket, state: AppState) {
         }
     }
 
+    let remaining: Vec<String> = subscribed.write().await.drain().collect();
+    for sid in remaining {
+        state.runtime.unregister_subscriber(&sid).await;
+    }
     writer.abort();
 }

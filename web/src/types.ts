@@ -21,6 +21,7 @@ export interface SessionSummary {
   contextLimit?: number;
   resumable: boolean;
   isLiveAttached: boolean;
+  hasBackgroundTasks?: boolean;
 }
 
 export interface ProjectGroup {
@@ -57,7 +58,7 @@ export interface ToolCallInfo {
 }
 
 export type TimelineItemKind =
-  | { kind: 'user_message'; text: string }
+  | { kind: 'user_message'; text: string; images?: string[] }
   | { kind: 'assistant_message'; text: string; model?: string; usage?: TokenUsage }
   | { kind: 'thinking'; text: string }
   | { kind: 'tool_call'; tool: ToolCallInfo }
