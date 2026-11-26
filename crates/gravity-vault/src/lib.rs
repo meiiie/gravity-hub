@@ -16,7 +16,25 @@ pub use registry::{
 pub use transcript::{TranscriptChunk, TranscriptParseStats, parse_transcript_from_offset};
 pub use watcher::{VaultWatchEvent, VaultWatcherHandle, start_vault_watcher};
 
-/// Loads and deduplicates all known Antigravity App and CLI sessions from disk.
+fn title_quality_score(s: &SessionSummary) -> u8 {
+    let t = s.title.trim();
+    if t.is_empty() || t.starts_with("Session ") || t.starts_with("Conversation ") {
+        return 0;
+    }
+    // Raw prompt previews (e.g. `Read @[C:\...`, `Reply with...`, or title copied verbatim from preview)
+    // rank lower than concise LLM-generated session titles stored in the sibling SQLite DB.
+    if t.contains("@[") || t.starts_with("Use edit_file") || (!s.preview.is_empty() && t == s.preview)
+    {
+        return 1;
+    }
+    if t.len() <= 64 {
+        return 3;
+    }
+    2
+}
+
+/// Loads and deduplicates all known Antigravity App and CLI sessions from disk,
+/// preserving generated concise titles and exact App vs CLI provenance across both `SQLite` databases.
 pub fn scan_all_sessions(roots: &VaultRoots) -> Result<Vec<SessionSummary>, VaultError> {
     let mut by_id: HashMap<String, SessionSummary> = HashMap::new();
 
@@ -27,13 +45,34 @@ pub fn scan_all_sessions(roots: &VaultRoots) -> Result<Vec<SessionSummary>, Vaul
         let db_path = root.join("conversation_summaries.db");
         match read_summaries_db(&db_path, origin) {
             Ok(list) => {
-                for s in list {
-                    match by_id.get(&s.id) {
-                        Some(existing) if existing.updated_at > s.updated_at => {}
-                        _ => {
-                            by_id.insert(s.id.clone(), s);
+                for mut incoming in list {
+                    if let Some(existing) = by_id.get(&incoming.id) {
+                        let merged_origin = if existing.origin == SessionOrigin::AntigravityCli
+                            || incoming.origin == SessionOrigin::AntigravityCli
+                        {
+                            SessionOrigin::AntigravityCli
+                        } else {
+                            SessionOrigin::AntigravityApp
+                        };
+                        let keep_existing_title =
+                            title_quality_score(existing) > title_quality_score(&incoming);
+                        if existing.updated_at > incoming.updated_at {
+                            let mut merged = existing.clone();
+                            merged.origin = merged_origin;
+                            if !keep_existing_title
+                                && title_quality_score(&incoming) > title_quality_score(existing)
+                            {
+                                merged.title = incoming.title;
+                            }
+                            by_id.insert(merged.id.clone(), merged);
+                            continue;
+                        }
+                        incoming.origin = merged_origin;
+                        if keep_existing_title {
+                            incoming.title.clone_from(&existing.title);
                         }
                     }
+                    by_id.insert(incoming.id.clone(), incoming);
                 }
             }
             Err(err) => {

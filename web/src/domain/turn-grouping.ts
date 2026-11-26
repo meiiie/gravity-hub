@@ -626,10 +626,10 @@ export function formatRelativeTime(iso: string): string {
   const ts = Date.parse(iso);
   if (Number.isNaN(ts)) return '';
   const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-  if (diffSec < 45) return 'vừa xong';
-  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}p`;
-  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}g`;
-  return `${Math.floor(diffSec / 86400)}ng`;
+  if (diffSec < 45) return 'now';
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h`;
+  return `${Math.floor(diffSec / 86400)}d`;
 }
 
 export function formatClockTime(iso: string): string {

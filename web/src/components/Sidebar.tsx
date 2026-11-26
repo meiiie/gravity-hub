@@ -66,7 +66,8 @@ export function Sidebar({
   onOpenSettings: () => void;
   onOpenPairModal: () => void;
 }) {
-  const [activeOnly, setActiveOnly] = useState(false);
+  const [filterMode, setFilterMode] = useState<'all' | 'app' | 'active' | 'cli'>('all');
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [showPinForm, setShowPinForm] = useState(false);
   const [pinPath, setPinPath] = useState('');
@@ -74,12 +75,16 @@ export function Sidebar({
   const [hostMenuOpen, setHostMenuOpen] = useState(false);
   const [openProjectMenu, setOpenProjectMenu] = useState<string | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const filterRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!hostMenuOpen && !openProjectMenu) return;
+    if (!hostMenuOpen && !openProjectMenu && !filterMenuOpen) return;
     const onDoc = (e: MouseEvent) => {
       if (hostRef.current && !hostRef.current.contains(e.target as Node)) {
         setHostMenuOpen(false);
+      }
+      if (filterRef.current && !filterRef.current.contains(e.target as Node)) {
+        setFilterMenuOpen(false);
       }
       if (openProjectMenu) {
         const target = e.target as HTMLElement | null;
@@ -92,6 +97,7 @@ export function Sidebar({
       if (e.key === 'Escape') {
         setHostMenuOpen(false);
         setOpenProjectMenu(null);
+        setFilterMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', onDoc);
@@ -100,7 +106,7 @@ export function Sidebar({
       document.removeEventListener('mousedown', onDoc);
       document.removeEventListener('keydown', onKey);
     };
-  }, [hostMenuOpen, openProjectMenu]);
+  }, [hostMenuOpen, openProjectMenu, filterMenuOpen]);
 
   const counts = useMemo(() => {
     let total = 0;
@@ -115,19 +121,35 @@ export function Sidebar({
   }, [projects]);
 
   const visibleProjects = useMemo(() => {
-    if (!activeOnly) return projects;
+    if (filterMode === 'all') return projects;
+    if (filterMode === 'active') {
+      return projects
+        .map((g) => ({
+          ...g,
+          sessions: g.sessions.filter(
+            (s) =>
+              s.status === 'running' ||
+              s.status === 'needs_approval' ||
+              s.status === 'cancelling'
+          ),
+        }))
+        .filter((g) => g.sessions.length > 0);
+    }
+    if (filterMode === 'app') {
+      return projects
+        .map((g) => ({
+          ...g,
+          sessions: g.sessions.filter((s) => s.origin === 'antigravity_app'),
+        }))
+        .filter((g) => g.sessions.length > 0 || g.name === 'CLI Project');
+    }
     return projects
       .map((g) => ({
         ...g,
-        sessions: g.sessions.filter(
-          (s) =>
-            s.status === 'running' ||
-            s.status === 'needs_approval' ||
-            s.status === 'cancelling'
-        ),
+        sessions: g.sessions.filter((s) => s.origin !== 'antigravity_app'),
       }))
       .filter((g) => g.sessions.length > 0);
-  }, [projects, activeOnly]);
+  }, [projects, filterMode]);
 
   const handleSyncClick = async () => {
     setSyncing(true);
@@ -271,20 +293,54 @@ export function Sidebar({
       <div className="flex items-center justify-between px-3 pt-2 pb-1 text-[11.5px] font-medium text-[var(--ink-muted)]">
         <span>Projects</span>
         <div className="flex items-center gap-0.5">
-          <button
-            type="button"
-            onClick={() => setActiveOnly((v) => !v)}
-            title={activeOnly ? 'Hiện tất cả phiên' : 'Chỉ hiện phiên đang chạy'}
-            aria-pressed={activeOnly}
-            className={`inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] tabular-nums transition ${
-              activeOnly
-                ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
-                : 'text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
-            }`}
-          >
-            <ListFilter className="h-3 w-3" />
-            {counts.active > 0 && <span>{counts.active}</span>}
-          </button>
+          <div ref={filterRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setFilterMenuOpen((v) => !v)}
+              title="Lọc nguồn phiên (All / Antigravity App / Running / CLI)"
+              aria-expanded={filterMenuOpen}
+              className={`inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] tabular-nums transition ${
+                filterMode !== 'all'
+                  ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                  : 'text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              <ListFilter className="h-3 w-3" />
+              {filterMode === 'app' && <span>App</span>}
+              {filterMode === 'cli' && <span>CLI</span>}
+              {filterMode === 'active' && <span>{counts.active}</span>}
+            </button>
+
+            {filterMenuOpen && (
+              <div className="gh-popover-in absolute right-0 top-full mt-1 z-30 w-44 rounded-xl bg-[var(--bg-elevated)] p-1 shadow-[var(--shadow-popover)] text-[12px]">
+                {(
+                  [
+                    ['all', 'Tất cả (App + CLI)'],
+                    ['app', 'Antigravity App'],
+                    ['active', `Đang chạy (${counts.active})`],
+                    ['cli', 'CLI / GravityHub'],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => {
+                      setFilterMode(id);
+                      setFilterMenuOpen(false);
+                    }}
+                    className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left transition ${
+                      filterMode === id
+                        ? 'bg-[var(--bg-active)] font-medium text-[var(--ink-primary)]'
+                        : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    <span>{label}</span>
+                    {filterMode === id && <span className="h-1.5 w-1.5 rounded-full bg-[var(--ink-primary)]" />}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           <button
             type="button"
             onClick={() => setShowPinForm((v) => !v)}
@@ -307,10 +363,10 @@ export function Sidebar({
       </div>
 
       {/* Projects & Sessions Tree */}
-      <div className="flex-1 overflow-y-auto px-2 pb-3 space-y-2">
+      <div className="flex-1 overflow-y-auto px-2 pb-3 space-y-2.5">
         {visibleProjects.length === 0 ? (
           <div className="px-3 py-8 text-center text-[12px] text-[var(--ink-muted)]">
-            {activeOnly ? 'Hiện không có phiên nào đang chạy.' : 'Chưa có phiên nào.'}
+            {filterMode === 'active' ? 'Hiện không có phiên nào đang chạy.' : 'Chưa có phiên nào.'}
           </div>
         ) : (
           visibleProjects.map((group) => {
@@ -318,9 +374,10 @@ export function Sidebar({
             const menuOpen = openProjectMenu === group.key;
             return (
               <div key={group.key} className="space-y-0.5">
+                {/* Quiet project row matching Official Antigravity (no heavy hover box) */}
                 <div
                   data-project-menu
-                  className="group relative flex items-center gap-0.5 rounded-md px-1.5 py-1 text-[12.5px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]"
+                  className="group relative flex items-center gap-0.5 rounded-md px-1.5 py-1 text-[12.5px] text-[var(--ink-muted)] transition-colors hover:text-[var(--ink-secondary)]"
                 >
                   <button
                     type="button"
@@ -330,7 +387,7 @@ export function Sidebar({
                     className="flex min-w-0 flex-1 items-center gap-2 text-left"
                   >
                     <Folder className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
-                    <span className="truncate font-medium text-[var(--ink-secondary)] group-hover:text-[var(--ink-primary)]">
+                    <span className="truncate font-normal text-[var(--ink-secondary)] group-hover:text-[var(--ink-primary)]">
                       {group.name}
                     </span>
                     {isCollapsed && (
@@ -344,7 +401,7 @@ export function Sidebar({
                         type="button"
                         onClick={() => setOpenProjectMenu(menuOpen ? null : group.key)}
                         aria-label={`Tùy chọn ${group.name}`}
-                        className="inline-flex h-5 w-5 items-center justify-center rounded text-[var(--ink-muted)] transition hover:bg-[var(--bg-active)] hover:text-[var(--ink-primary)]"
+                        className="inline-flex h-5 w-5 items-center justify-center rounded text-[var(--ink-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
                       >
                         <MoreVertical className="h-3 w-3" />
                       </button>
@@ -353,7 +410,7 @@ export function Sidebar({
                         onClick={() => onOpenNewConversation(group.key)}
                         title={`Tạo phiên mới trong ${group.name}`}
                         aria-label={`Tạo phiên mới trong ${group.name}`}
-                        className="inline-flex h-5 w-5 items-center justify-center rounded text-[var(--ink-muted)] transition hover:bg-[var(--bg-active)] hover:text-[var(--ink-primary)]"
+                        className="inline-flex h-5 w-5 items-center justify-center rounded text-[var(--ink-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
                       >
                         <Plus className="h-3.5 w-3.5" />
                       </button>
@@ -402,12 +459,12 @@ export function Sidebar({
                 </div>
 
                 {!isCollapsed && (
-                  <div className="space-y-0.5 pl-1">
+                  <div className="space-y-0.5">
                     {group.sessions.length === 0 ? (
                       <button
                         type="button"
                         onClick={() => onOpenNewConversation(group.key)}
-                        className="w-full rounded-lg px-2.5 py-1.5 text-left text-[12px] text-[var(--ink-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-secondary)]"
+                        className="w-full rounded-lg pl-7 pr-2.5 py-1.5 text-left text-[12px] text-[var(--ink-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-secondary)]"
                       >
                         No conversations yet
                       </button>
@@ -424,10 +481,10 @@ export function Sidebar({
                             key={s.id}
                             type="button"
                             onClick={() => onSelectSession(s.id)}
-                            className={`flex min-h-[36px] sm:min-h-[30px] w-full items-center gap-2 rounded-lg px-2.5 py-1 text-left text-[12.5px] transition ${
+                            className={`flex min-h-[34px] sm:min-h-[30px] w-full items-center gap-2 rounded-lg pl-[calc(1.75rem-1px)] pr-2.5 py-1 text-left text-[12.5px] transition ${
                               selected
-                                ? 'border border-[var(--border-subtle)] bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
-                                : 'border border-transparent text-[var(--ink-body)]/85 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+                                ? 'border border-[var(--border-strong)] bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
+                                : 'border border-transparent text-[var(--ink-body)]/90 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
                             }`}
                           >
                             <span className="min-w-0 flex-1 truncate">{s.title}</span>

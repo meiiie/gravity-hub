@@ -77,7 +77,7 @@ pub fn read_summaries_db(
 
     let mut stmt = conn.prepare(
         "SELECT conversation_id, title, preview, step_count, last_modified_time, \
-         workspace_uris, status, source, parent_conversation_id, not_fully_idle \
+         workspace_uris, status, source, parent_conversation_id, not_fully_idle, project_id \
          FROM conversation_summaries \
          ORDER BY last_modified_time DESC",
     )?;
@@ -93,6 +93,7 @@ pub fn read_summaries_db(
         let source_str: String = row.get(7).unwrap_or_default();
         let parent_id: String = row.get(8).unwrap_or_default();
         let not_fully_idle: i64 = row.get(9).unwrap_or(0);
+        let project_id: String = row.get(10).unwrap_or_default();
         Ok((
             id,
             title,
@@ -104,6 +105,7 @@ pub fn read_summaries_db(
             source_str,
             parent_id,
             not_fully_idle,
+            project_id,
         ))
     })?;
 
@@ -120,6 +122,7 @@ pub fn read_summaries_db(
             source_str,
             parent_id,
             not_fully_idle,
+            project_id,
         )) = item
         else {
             continue;
@@ -134,8 +137,11 @@ pub fn read_summaries_db(
             continue;
         }
 
-        let origin = if source_str.contains("CLI") {
+        let trimmed_proj_id = project_id.trim();
+        let origin = if source_str.contains("CLI") || trimmed_proj_id == "default-cli-project" {
             SessionOrigin::AntigravityCli
+        } else if !trimmed_proj_id.is_empty() {
+            SessionOrigin::AntigravityApp
         } else {
             default_origin
         };
@@ -250,8 +256,8 @@ fn truncate_chars(s: &str, max_chars: usize) -> String {
     out
 }
 
-/// Fast 4 KiB head-peek of `transcript.jsonl` to recover the first user prompt title
-/// when `conversation_summaries.db` has an empty `title` and `preview` on an active session.
+/// Fast 64 KiB head-peek of `transcript.jsonl` to recover a readable title from the
+/// first `<USER_REQUEST>` when `conversation_summaries.db` has an empty `title` and `preview`.
 fn peek_first_user_title(root: &Path, session_id: &str) -> Option<String> {
     use std::io::Read;
     if session_id.is_empty() || session_id.contains(['/', '\\']) || session_id.contains("..") {
@@ -264,18 +270,26 @@ fn peek_first_user_title(root: &Path, session_id: &str) -> Option<String> {
         .join("logs")
         .join("transcript.jsonl");
     let mut file = std::fs::File::open(path).ok()?;
-    let mut buf = vec![0u8; 4096];
+    let mut buf = vec![0u8; 65_536];
     let n = file.read(&mut buf).ok()?;
     buf.truncate(n);
     let head = String::from_utf8_lossy(&buf);
-    for line in head.lines().take(5) {
+    for line in head.lines().take(12) {
         if !line.contains("USER_INPUT") && !line.contains("USER_EXPLICIT") {
             continue;
         }
-        let val: serde_json::Value = serde_json::from_str(line).ok()?;
-        let content = val.get("content")?.as_str()?;
+        let Ok(val) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        let Some(content) = val.get("content").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
         if let Some(req) = crate::transcript::extract_user_request(content) {
-            let first_line = req.lines().next().unwrap_or("").trim();
+            let first_line = req
+                .lines()
+                .map(|l| l.trim().trim_start_matches('#').trim())
+                .find(|l| !l.is_empty())
+                .unwrap_or("");
             if !first_line.is_empty() {
                 return Some(first_line.to_string());
             }

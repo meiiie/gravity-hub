@@ -922,6 +922,7 @@ impl HubRuntime {
             return;
         };
 
+        let live_map = self.live.read().await;
         let mut sessions = self.sessions.write().await;
         for mut incoming in found {
             if let Some(existing) = sessions.get(&incoming.id) {
@@ -929,7 +930,12 @@ impl HubRuntime {
                 if is_placeholder_title(&incoming.title) && !is_placeholder_title(&existing.title) {
                     incoming.title.clone_from(&existing.title);
                 }
-                if existing.is_live_attached
+                // Only preserve Running/NeedsApproval when GravityHub itself has an active
+                // in-flight ACP turn; otherwise trust Antigravity's real DB idle/running state.
+                let hub_in_flight = live_map
+                    .get(&incoming.id)
+                    .is_some_and(|st| st.in_flight_acp_turn);
+                if hub_in_flight
                     && matches!(
                         existing.status,
                         RunStatus::Running | RunStatus::NeedsApproval
