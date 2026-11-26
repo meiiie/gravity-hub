@@ -50,7 +50,8 @@
 /* SOTA CSS layout containment for off-screen historical turns (1,000+ turns at 60/120fps) */
 .gh-turn-section {
   content-visibility: auto;
-  contain-intrinsic-size: auto 180px;
+  contain-intrinsic-size: auto 240px;
+  contain: layout style;
 }
 
 /* Smooth GPU-composited popover & bottom-sheet entrance */

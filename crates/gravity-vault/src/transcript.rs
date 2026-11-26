@@ -73,17 +73,19 @@ struct RawToolCall<'a> {
 }
 
 #[derive(Debug, Deserialize)]
-struct FullToolCallsLine<'a> {
+struct FullStepLine<'a> {
     #[serde(default)]
     step_index: u64,
+    #[serde(default, borrow)]
+    content: Option<Cow<'a, str>>,
     #[serde(default, borrow)]
     tool_calls: Vec<RawToolCall<'a>>,
 }
 
 /// Parses an Antigravity `transcript.jsonl` starting at `start_offset` using
 /// single-read buffering, SIMD `memchr` newline scanning, and borrowed zero-copy JSON slices.
-/// When compact `transcript.jsonl` truncates large `write_file`/`edit_file` args,
-/// computes exact `+N -M` line stats from sibling `transcript_full.jsonl` via byte-prefix filtering.
+/// When compact `transcript.jsonl` truncates large `write_file`/`edit_file` args or long user
+/// messages, enriches exact `+N -M` diff stats and full user text from sibling `transcript_full.jsonl`.
 pub fn parse_transcript_from_offset(
     path: &Path,
     start_offset: u64,
@@ -115,6 +117,7 @@ pub fn parse_transcript_from_offset(
 
     let mut items = Vec::with_capacity((data.len() / 2048).max(16));
     let mut truncated_diff_steps = HashSet::new();
+    let mut truncated_user_steps = HashSet::new();
 
     let mut pos = 0usize;
     for nl in memchr_iter(b'\n', &data) {
@@ -127,6 +130,7 @@ pub fn parse_transcript_from_offset(
             &mut stats,
             &mut items,
             &mut truncated_diff_steps,
+            &mut truncated_user_steps,
         );
     }
 
@@ -140,15 +144,21 @@ pub fn parse_transcript_from_offset(
             &mut stats,
             &mut items,
             &mut truncated_diff_steps,
+            &mut truncated_user_steps,
         );
     }
 
-    if !truncated_diff_steps.is_empty()
+    if (!truncated_diff_steps.is_empty() || !truncated_user_steps.is_empty())
         && let Some(parent) = path.parent()
     {
         let full_path = parent.join("transcript_full.jsonl");
         if full_path.is_file() {
-            enrich_truncated_diffs_from_full(&full_path, &truncated_diff_steps, &mut items);
+            enrich_truncated_from_full(
+                &full_path,
+                &truncated_diff_steps,
+                &truncated_user_steps,
+                &mut items,
+            );
         }
     }
 
@@ -161,6 +171,7 @@ fn process_line_slice(
     stats: &mut TranscriptParseStats,
     items: &mut Vec<TimelineItem>,
     truncated_diff_steps: &mut HashSet<u64>,
+    truncated_user_steps: &mut HashSet<u64>,
 ) {
     stats.next_offset += consumed;
     stats.bytes_read += consumed;
@@ -185,7 +196,7 @@ fn process_line_slice(
                     stats.latest_model = Some(mt.to_string());
                 }
             }
-            convert_record(raw, items, truncated_diff_steps);
+            convert_record(raw, items, truncated_diff_steps, truncated_user_steps);
         }
         Err(_) => {
             stats.parse_errors += 1;
@@ -344,9 +355,10 @@ fn extract_step_index_fast(line: &[u8]) -> Option<u64> {
     (digits > 0).then_some(num)
 }
 
-fn enrich_truncated_diffs_from_full(
+fn enrich_truncated_from_full(
     full_path: &Path,
-    wanted_steps: &HashSet<u64>,
+    wanted_diff_steps: &HashSet<u64>,
+    wanted_user_steps: &HashSet<u64>,
     items: &mut [TimelineItem],
 ) {
     let Ok(mut file) = File::open(full_path) else {
@@ -364,8 +376,9 @@ fn enrich_truncated_diffs_from_full(
         return;
     }
 
-    // Map (step_index, tool_idx) -> exact DiffStats
+    // Map (step_index, tool_idx) -> exact DiffStats and step_index -> full user text
     let mut exact_stats: HashMap<(u64, usize), DiffStats> = HashMap::new();
+    let mut exact_user_text: HashMap<u64, String> = HashMap::new();
     let mut pos = 0usize;
     for nl in memchr_iter(b'\n', &data) {
         let line = &data[pos..nl];
@@ -373,33 +386,50 @@ fn enrich_truncated_diffs_from_full(
         let Some(step) = extract_step_index_fast(line) else {
             continue;
         };
-        if !wanted_steps.contains(&step) {
+        let need_diff = wanted_diff_steps.contains(&step);
+        let need_user = wanted_user_steps.contains(&step);
+        if !need_diff && !need_user {
             continue;
         }
         if let Ok(parsed) =
-            serde_json::from_slice::<FullToolCallsLine<'_>>(trim_ascii_whitespace(line))
+            serde_json::from_slice::<FullStepLine<'_>>(trim_ascii_whitespace(line))
         {
-            for (idx, tc) in parsed.tool_calls.iter().enumerate() {
-                if let Some(ds) = compute_diff_stats(tc.name.as_ref(), tc.args.as_ref()) {
-                    exact_stats.insert((parsed.step_index, idx), ds);
+            if need_diff {
+                for (idx, tc) in parsed.tool_calls.iter().enumerate() {
+                    if let Some(ds) = compute_diff_stats(tc.name.as_ref(), tc.args.as_ref()) {
+                        exact_stats.insert((parsed.step_index, idx), ds);
+                    }
                 }
+            }
+            if need_user
+                && let Some(full_text) = parsed.content.as_deref().and_then(extract_user_request)
+            {
+                exact_user_text.insert(parsed.step_index, full_text);
             }
         }
     }
 
-    if exact_stats.is_empty() {
+    if exact_stats.is_empty() && exact_user_text.is_empty() {
         return;
     }
 
     let mut per_step_counter: HashMap<u64, usize> = HashMap::new();
     for item in items.iter_mut() {
-        if let TimelineItemKind::ToolCall { tool } = &mut item.payload {
-            let entry = per_step_counter.entry(item.step_index).or_insert(0);
-            let idx = *entry;
-            *entry += 1;
-            if let Some(ds) = exact_stats.get(&(item.step_index, idx)) {
-                tool.diff_stats = Some(*ds);
+        match &mut item.payload {
+            TimelineItemKind::ToolCall { tool } => {
+                let entry = per_step_counter.entry(item.step_index).or_insert(0);
+                let idx = *entry;
+                *entry += 1;
+                if let Some(ds) = exact_stats.get(&(item.step_index, idx)) {
+                    tool.diff_stats = Some(*ds);
+                }
             }
+            TimelineItemKind::UserMessage { text } => {
+                if let Some(full) = exact_user_text.get(&item.step_index) {
+                    text.clone_from(full);
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -408,6 +438,7 @@ fn convert_record(
     raw: RawTranscriptLine<'_>,
     out: &mut Vec<TimelineItem>,
     truncated_diff_steps: &mut HashSet<u64>,
+    truncated_user_steps: &mut HashSet<u64>,
 ) {
     let step = raw.step_index;
     let source = raw.source.as_ref();
@@ -417,6 +448,11 @@ fn convert_record(
         && (record_type == "USER_INPUT" || record_type == "REQUEST")
     {
         if let Some(text) = raw.content.as_deref().and_then(extract_user_request) {
+            if raw.truncated_fields.iter().any(|f| f.as_ref() == "content")
+                || text.contains("<truncated ")
+            {
+                truncated_user_steps.insert(step);
+            }
             out.push(TimelineItem {
                 id: format!("step-{step}-user"),
                 step_index: step,

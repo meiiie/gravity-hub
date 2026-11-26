@@ -18,6 +18,7 @@ use gravity_vault::{
     VaultRoots, VaultWatchEvent, VaultWatcherHandle, detect_user_display_name,
     discover_registered_projects, ensure_cli_project_dir, inspect_git_info, load_customizations,
     read_transcript_file, scan_all_sessions, search_workspace_files, start_vault_watcher,
+    title_quality_score_str,
 };
 use thiserror::Error;
 use tokio::sync::{Mutex, RwLock, broadcast, mpsc};
@@ -45,6 +46,7 @@ struct LiveSessionState {
     attached_in_acp: bool,
     in_flight_acp_turn: bool,
     custom_mode: Option<String>,
+    user_set_thought_level: bool,
     config_options: Vec<ConfigOption>,
     slash_commands: Vec<SlashCommandInfo>,
     disk_cache_loaded: bool,
@@ -387,6 +389,7 @@ impl HubRuntime {
             }
         }
 
+        let default_mode = self.state_db.lock().await.get_settings().default_mode;
         let (items, config_options, slash_commands) = {
             let mut live_map = self.live.write().await;
             let entry = live_map.entry(session_id.to_string()).or_default();
@@ -405,7 +408,16 @@ impl HubRuntime {
                     }
                 }
             }
-            let opts = augment_config_options(&entry.config_options, entry.custom_mode.as_deref());
+            let eff_mode = entry
+                .custom_mode
+                .as_deref()
+                .or(Some(default_mode.as_str()));
+            let inferred_tl = if entry.user_set_thought_level {
+                None
+            } else {
+                entry.cached_model.as_deref().and_then(infer_thought_level_from_model)
+            };
+            let opts = augment_config_options(&entry.config_options, eff_mode, inferred_tl);
             (items, opts, entry.slash_commands.clone())
         };
 
@@ -527,14 +539,28 @@ impl HubRuntime {
     }
 
     pub async fn ensure_attached(&self, session_id: &str) -> Result<Vec<ConfigOption>, CoreError> {
+        let default_mode = self.state_db.lock().await.get_settings().default_mode;
         {
             let live_map = self.live.read().await;
             if let Some(state) = live_map.get(session_id)
                 && state.attached_in_acp
             {
+                let eff_mode = state
+                    .custom_mode
+                    .as_deref()
+                    .or(Some(default_mode.as_str()));
+                let inferred_tl = if state.user_set_thought_level {
+                    None
+                } else {
+                    state
+                        .cached_model
+                        .as_deref()
+                        .and_then(infer_thought_level_from_model)
+                };
                 return Ok(augment_config_options(
                     &state.config_options,
-                    state.custom_mode.as_deref(),
+                    eff_mode,
+                    inferred_tl,
                 ));
             }
         }
@@ -559,15 +585,30 @@ impl HubRuntime {
         };
 
         let handle = adapter.resume_session(session_id, &cwd_path).await?;
-        let custom_mode = {
+        let (custom_mode, inferred_tl) = {
             let mut live_map = self.live.write().await;
             let state = live_map.entry(session_id.to_string()).or_default();
             state.attached_in_acp = true;
             state.config_options.clone_from(&handle.config_options);
-            state.custom_mode.clone()
+            if state.custom_mode.is_none() && !default_mode.trim().is_empty() {
+                state.custom_mode = Some(default_mode.clone());
+            }
+            let tl = if state.user_set_thought_level {
+                None
+            } else {
+                state
+                    .cached_model
+                    .as_deref()
+                    .and_then(infer_thought_level_from_model)
+            };
+            (state.custom_mode.clone(), tl)
         };
 
-        let augmented = augment_config_options(&handle.config_options, custom_mode.as_deref());
+        let augmented = augment_config_options(
+            &handle.config_options,
+            custom_mode.as_deref(),
+            inferred_tl,
+        );
         let (model, mode, thought_level) = extract_selected_options(&augmented);
 
         {
@@ -830,17 +871,28 @@ impl HubRuntime {
             .set_config_option(session_id, config_id, acp_value)
             .await?;
 
-        let custom_mode = {
+        let (custom_mode, inferred_tl) = {
             let mut live_map = self.live.write().await;
             let state = live_map.entry(session_id.to_string()).or_default();
             if let Some((_, cm)) = custom_mode_choice {
                 state.custom_mode = cm;
             }
+            if config_id == "thought_level" {
+                state.user_set_thought_level = true;
+            }
             state.config_options.clone_from(&options);
-            state.custom_mode.clone()
+            let tl = if state.user_set_thought_level {
+                None
+            } else {
+                state
+                    .cached_model
+                    .as_deref()
+                    .and_then(infer_thought_level_from_model)
+            };
+            (state.custom_mode.clone(), tl)
         };
 
-        let augmented = augment_config_options(&options, custom_mode.as_deref());
+        let augmented = augment_config_options(&options, custom_mode.as_deref(), inferred_tl);
         let (model, mode, thought_level) = extract_selected_options(&augmented);
         {
             let mut sessions = self.sessions.write().await;
@@ -927,7 +979,9 @@ impl HubRuntime {
         for mut incoming in found {
             if let Some(existing) = sessions.get(&incoming.id) {
                 incoming.is_live_attached = existing.is_live_attached;
-                if is_placeholder_title(&incoming.title) && !is_placeholder_title(&existing.title) {
+                if title_quality_score_str(&existing.title, &existing.preview)
+                    > title_quality_score_str(&incoming.title, &incoming.preview)
+                {
                     incoming.title.clone_from(&existing.title);
                 }
                 // Only preserve Running/NeedsApproval when GravityHub itself has an active
@@ -1048,28 +1102,36 @@ impl HubRuntime {
                         .await;
                 }
                 AdapterEvent::TitleUpdated { session_id, title } => {
-                    let current_status = {
+                    let (current_status, accepted_title) = {
                         let mut sessions = self.sessions.write().await;
                         if let Some(s) = sessions.get_mut(&session_id) {
-                            s.title.clone_from(&title);
-                            s.status
+                            let cur_score = title_quality_score_str(&s.title, &s.preview);
+                            let new_score = title_quality_score_str(&title, &s.preview);
+                            if new_score >= cur_score {
+                                s.title.clone_from(&title);
+                                (s.status, Some(title))
+                            } else {
+                                (s.status, None)
+                            }
                         } else {
-                            RunStatus::Idle
+                            (RunStatus::Idle, None)
                         }
                     };
-                    self.event_bus
-                        .emit(
-                            Some(session_id),
-                            HubEventPayload::SessionStatusChanged {
-                                status: current_status,
-                                title: Some(title),
-                            },
-                        )
-                        .await;
-                    let projects = self.list_projects().await;
-                    self.event_bus
-                        .emit(None, HubEventPayload::SessionsUpdated { projects })
-                        .await;
+                    if let Some(accepted) = accepted_title {
+                        self.event_bus
+                            .emit(
+                                Some(session_id),
+                                HubEventPayload::SessionStatusChanged {
+                                    status: current_status,
+                                    title: Some(accepted),
+                                },
+                            )
+                            .await;
+                        let projects = self.list_projects().await;
+                        self.event_bus
+                            .emit(None, HubEventPayload::SessionsUpdated { projects })
+                            .await;
+                    }
                 }
                 AdapterEvent::SlashCommandsUpdated {
                     session_id,
@@ -1094,13 +1156,22 @@ impl HubRuntime {
                     session_id,
                     options,
                 } => {
-                    let custom_mode = {
+                    let (custom_mode, inferred_tl) = {
                         let mut live_map = self.live.write().await;
                         let entry = live_map.entry(session_id.clone()).or_default();
                         entry.config_options.clone_from(&options);
-                        entry.custom_mode.clone()
+                        let tl = if entry.user_set_thought_level {
+                            None
+                        } else {
+                            entry
+                                .cached_model
+                                .as_deref()
+                                .and_then(infer_thought_level_from_model)
+                        };
+                        (entry.custom_mode.clone(), tl)
                     };
-                    let augmented = augment_config_options(&options, custom_mode.as_deref());
+                    let augmented =
+                        augment_config_options(&options, custom_mode.as_deref(), inferred_tl);
                     let (model, mode, thought_level) = extract_selected_options(&augmented);
                     {
                         let mut sessions = self.sessions.write().await;
@@ -1322,13 +1393,43 @@ fn resolve_session_workspace(
     Ok((cwd_path, norm))
 }
 
+fn infer_thought_level_from_model(model: &str) -> Option<&'static str> {
+    let lower = model.trim().to_ascii_lowercase();
+    if lower.ends_with("-xhigh") || lower.contains("extra-high") || lower.contains("extra_high") {
+        Some("xhigh")
+    } else if lower.ends_with("-high") {
+        Some("high")
+    } else if lower.ends_with("-medium") {
+        Some("medium")
+    } else if lower.ends_with("-low") {
+        Some("low")
+    } else {
+        None
+    }
+}
+
 fn augment_config_options(
     options: &[ConfigOption],
     custom_mode: Option<&str>,
+    inferred_thought_level: Option<&str>,
 ) -> Vec<ConfigOption> {
     options
         .iter()
         .map(|opt| {
+            if opt.id == "thought_level" {
+                let mut cloned = opt.clone();
+                for c in &mut cloned.options {
+                    if c.value == "xhigh" && c.name.eq_ignore_ascii_case("extra") {
+                        c.name = "Extra High".to_string();
+                    }
+                }
+                if let Some(tl) = inferred_thought_level
+                    && cloned.options.iter().any(|c| c.value == tl)
+                {
+                    cloned.current_value = tl.to_string();
+                }
+                return cloned;
+            }
             if opt.id != "mode" {
                 return opt.clone();
             }

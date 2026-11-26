@@ -148,9 +148,19 @@ pub fn read_summaries_db(
 
         let first_uri = parse_first_workspace_uri(&workspace_uris);
         let normalized = first_uri.as_deref().and_then(normalize_workspace_path);
+        let cli_dir_key =
+            normalize_workspace_path(&crate::registry::ensure_cli_project_dir().to_string_lossy())
+                .map(|n| n.group_key);
 
         let (project_path, project_key, project_name) = match normalized {
-            Some(n) => (Some(n.display_path), n.group_key, n.project_name),
+            Some(n) => {
+                let display_name = if cli_dir_key.as_deref() == Some(n.group_key.as_str()) {
+                    "CLI Project".to_string()
+                } else {
+                    n.project_name
+                };
+                (Some(n.display_path), n.group_key, display_name)
+            }
             None => (None, "__unassigned__".to_string(), "General".to_string()),
         };
 

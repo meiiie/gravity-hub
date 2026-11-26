@@ -111,6 +111,9 @@ export interface ConversationTurn {
   segments: TurnSegment[];
   latestFocus?: string;
   latestPlanSteps: PlanStep[];
+  fileChanges: SessionFileChange[];
+  totalAdded: number;
+  totalRemoved: number;
   lastTimestamp: string;
   model?: string;
   usage?: TokenUsage;
@@ -417,6 +420,9 @@ export function groupTimelineIntoTurns(items: TimelineItem[]): ConversationTurn[
         index: turns.length + 1,
         segments: [],
         latestPlanSteps: [],
+        fileChanges: [],
+        totalAdded: 0,
+        totalRemoved: 0,
         lastTimestamp: ts,
       };
       turns.push(current);
@@ -480,6 +486,9 @@ export function groupTimelineIntoTurns(items: TimelineItem[]): ConversationTurn[
         },
         segments: [],
         latestPlanSteps: [],
+        fileChanges: [],
+        totalAdded: 0,
+        totalRemoved: 0,
         lastTimestamp: item.timestamp,
       };
       turns.push(current);
@@ -618,6 +627,20 @@ export function groupTimelineIntoTurns(items: TimelineItem[]): ConversationTurn[
   }
 
   flushCluster();
+
+  for (const turn of turns) {
+    const changes = extractTurnFileChanges(turn);
+    turn.fileChanges = changes;
+    let added = 0;
+    let removed = 0;
+    for (const c of changes) {
+      added += c.added;
+      removed += c.removed;
+    }
+    turn.totalAdded = added;
+    turn.totalRemoved = removed;
+  }
+
   return turns;
 }
 
@@ -650,50 +673,61 @@ export interface SessionFileChange {
   latestDiff?: EditDiffInfo;
 }
 
-/** Aggregates every file created or edited across all turns for the Header Changes panel. */
-export function extractSessionFileChanges(turns: ConversationTurn[]): SessionFileChange[] {
-  const byPath = new Map<string, SessionFileChange>();
+function collectFileChangesIntoMap(
+  turn: ConversationTurn,
+  byPath: Map<string, SessionFileChange>
+): void {
+  for (const seg of turn.segments) {
+    if (seg.kind !== 'activity') continue;
+    for (const step of seg.actionSteps) {
+      if (step.verb !== 'Created' && step.verb !== 'Edited') continue;
+      const rawPath =
+        step.editDiff?.filePath ||
+        (typeof step.unwrappedInput?.Path === 'string'
+          ? step.unwrappedInput.Path
+          : typeof step.unwrappedInput?.path === 'string'
+            ? step.unwrappedInput.path
+            : step.fileName || '');
+      if (!rawPath) continue;
+      const key = rawPath.replace(/\\/g, '/').toLowerCase();
+      const existing = byPath.get(key);
+      const add = step.linesAdded ?? 0;
+      const rem = step.linesRemoved ?? 0;
 
-  for (const turn of turns) {
-    for (const seg of turn.segments) {
-      if (seg.kind !== 'activity') continue;
-      for (const step of seg.actionSteps) {
-        if (step.verb !== 'Created' && step.verb !== 'Edited') continue;
-        const rawPath =
-          step.editDiff?.filePath ||
-          (typeof step.unwrappedInput?.Path === 'string'
-            ? step.unwrappedInput.Path
-            : typeof step.unwrappedInput?.path === 'string'
-              ? step.unwrappedInput.path
-              : step.fileName || '');
-        if (!rawPath) continue;
-        const key = rawPath.replace(/\\/g, '/').toLowerCase();
-        const existing = byPath.get(key);
-        const add = step.linesAdded ?? 0;
-        const rem = step.linesRemoved ?? 0;
-
-        if (!existing) {
-          byPath.set(key, {
-            filePath: rawPath,
-            fileName: step.fileName || basename(rawPath),
-            verb: step.verb,
-            added: add,
-            removed: rem,
-            touches: 1,
-            latestDiff: step.editDiff,
-          });
-        } else {
-          existing.added += add;
-          existing.removed += rem;
-          existing.touches += 1;
-          if (step.editDiff) {
-            existing.latestDiff = step.editDiff;
-          }
+      if (!existing) {
+        byPath.set(key, {
+          filePath: rawPath,
+          fileName: step.fileName || basename(rawPath),
+          verb: step.verb,
+          added: add,
+          removed: rem,
+          touches: 1,
+          latestDiff: step.editDiff,
+        });
+      } else {
+        existing.added += add;
+        existing.removed += rem;
+        existing.touches += 1;
+        if (step.editDiff) {
+          existing.latestDiff = step.editDiff;
         }
       }
     }
   }
+}
 
+export function extractTurnFileChanges(turn: ConversationTurn): SessionFileChange[] {
+  const byPath = new Map<string, SessionFileChange>();
+  collectFileChangesIntoMap(turn, byPath);
+  return Array.from(byPath.values());
+}
+
+/** Aggregates every file created or edited across all turns for the Header Changes panel. */
+export function extractSessionFileChanges(turns: ConversationTurn[]): SessionFileChange[] {
+  const byPath = new Map<string, SessionFileChange>();
+  for (const turn of turns) {
+    collectFileChangesIntoMap(turn, byPath);
+  }
   return Array.from(byPath.values());
 }
 

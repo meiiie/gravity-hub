@@ -118,9 +118,10 @@ export default function App() {
   const [sending, setSending] = useState(false);
   const [draftConfig, setDraftConfig] = useState({
     model: 'gemini-4-neon',
-    thoughtLevel: 'high',
+    thoughtLevel: 'xhigh',
     mode: 'turbo',
   });
+  const [revealTurnIndex, setRevealTurnIndex] = useState<number | null>(null);
 
   const [wsConnected, setWsConnected] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -746,18 +747,24 @@ export default function App() {
     }
   };
 
-  const handleApproval = async (
-    requestId: string,
-    optionId: string | null,
-    cancelled: boolean
-  ) => {
-    try {
-      await api.respondApproval(requestId, optionId, cancelled);
-      setApprovals((prev) => prev.filter((a) => a.requestId !== requestId));
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Phản hồi thất bại');
-    }
-  };
+  const handleApproval = useCallback(
+    async (requestId: string, optionId: string | null, cancelled: boolean) => {
+      try {
+        await api.respondApproval(requestId, optionId, cancelled);
+        setApprovals((prev) => prev.filter((a) => a.requestId !== requestId));
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Phản hồi thất bại');
+      }
+    },
+    [showToast]
+  );
+
+  const handleOpenChangesDrawer = useCallback(() => {
+    setInspectorTab('changes');
+    setInspectorOpen(true);
+  }, []);
+
+  const liveToolsList = useMemo(() => Object.values(liveTools), [liveTools]);
 
   const handleExportMarkdown = () => {
     if (!detail) return;
@@ -771,9 +778,12 @@ export default function App() {
     URL.revokeObjectURL(url);
   };
 
-  const handleJumpToTurn = (turnIndex: number) => {
-    document.getElementById(`turn-${turnIndex}`)?.scrollIntoView({ behavior: 'smooth' });
-  };
+  const handleJumpToTurn = useCallback((turnIndex: number) => {
+    setRevealTurnIndex(turnIndex);
+    window.requestAnimationFrame(() => {
+      document.getElementById(`turn-${turnIndex}`)?.scrollIntoView({ behavior: 'smooth' });
+    });
+  }, []);
 
   if (!authReady) {
     return (
@@ -977,15 +987,18 @@ export default function App() {
           ) : (
             <>
               <TurnTimeline
+                sessionId={activeSessionId}
                 turns={turns}
-                liveTools={Object.values(liveTools)}
+                liveTools={liveToolsList}
                 streamThought={streamThought}
                 streamText={streamText}
                 isRunning={isRunning}
                 autoExpandActive={settings.autoExpandActive}
                 showThoughtsByDefault={settings.showThoughtsByDefault}
+                revealTurnIndex={revealTurnIndex}
                 approvals={approvals}
                 onRespondApproval={handleApproval}
+                onOpenChanges={handleOpenChangesDrawer}
               />
               <div className="gh-scroll-anchor-none h-px" />
             </>

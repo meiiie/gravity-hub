@@ -393,6 +393,8 @@ export function Composer({
   const [slashIdx, setSlashIdx] = useState(0);
   const [mentionIdx, setMentionIdx] = useState(0);
   const [mentionFiles, setMentionFiles] = useState<WorkspaceFileEntry[]>([]);
+  const [mentionLoading, setMentionLoading] = useState(false);
+  const [mentionDismissed, setMentionDismissed] = useState(false);
   const [caretPos, setCaretPos] = useState(0);
   const [listening, setListening] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -424,10 +426,13 @@ export function Composer({
   const activeMention = useMemo(() => findActiveAtMention(prompt, caretPos), [prompt, caretPos]);
 
   useEffect(() => {
+    setMentionDismissed(false);
     if (!activeMention || !activeCwd) {
       setMentionFiles([]);
+      setMentionLoading(false);
       return;
     }
+    setMentionLoading(true);
     const ctrl = new AbortController();
     const timer = window.setTimeout(() => {
       api
@@ -435,9 +440,12 @@ export function Composer({
         .then((res) => {
           setMentionFiles(res.files.slice(0, 8));
           setMentionIdx(0);
+          setMentionLoading(false);
         })
-        .catch(() => undefined);
-    }, 75);
+        .catch(() => {
+          setMentionLoading(false);
+        });
+    }, 65);
     return () => {
       window.clearTimeout(timer);
       ctrl.abort();
@@ -531,7 +539,7 @@ export function Composer({
   const formNode = (
     <div className="relative w-full">
       {/* `@` File Mention Autocomplete Popover */}
-      {mentionFiles.length > 0 && activeMention && (
+      {activeMention && activeCwd && !mentionDismissed && (
         <div
           role="listbox"
           aria-label="Workspace files"
@@ -540,32 +548,40 @@ export function Composer({
           <div className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
             Mention file
           </div>
-          {mentionFiles.map((file, idx) => (
-            <button
-              key={file.path}
-              type="button"
-              role="option"
-              aria-selected={idx === mentionIdx}
-              onMouseEnter={() => setMentionIdx(idx)}
-              onClick={() => insertMention(file)}
-              className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12.5px] transition ${
-                idx === mentionIdx
-                  ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
-                  : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]'
-              }`}
-            >
-              <FileTypeBadge fileName={file.name} isDir={file.isDir} />
-              <span className="shrink-0 font-medium text-[var(--ink-primary)]">{file.name}</span>
-              <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-[var(--ink-muted)]">
-                {file.relativePath}
-              </span>
-            </button>
-          ))}
+          {mentionFiles.length > 0 ? (
+            mentionFiles.map((file, idx) => (
+              <button
+                key={file.path}
+                type="button"
+                role="option"
+                aria-selected={idx === mentionIdx}
+                onMouseEnter={() => setMentionIdx(idx)}
+                onClick={() => insertMention(file)}
+                className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12.5px] transition ${
+                  idx === mentionIdx
+                    ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                    : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]'
+                }`}
+              >
+                <FileTypeBadge fileName={file.name} isDir={file.isDir} />
+                <span className="shrink-0 font-medium text-[var(--ink-primary)]">{file.name}</span>
+                <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-[var(--ink-muted)]">
+                  {file.relativePath}
+                </span>
+              </button>
+            ))
+          ) : (
+            <div className="px-2.5 py-2 text-[12px] text-[var(--ink-muted)]">
+              {mentionLoading
+                ? 'Đang tìm tệp trong dự án...'
+                : `Không có tệp khớp "@${activeMention.query}" trong thư mục hiện tại`}
+            </div>
+          )}
         </div>
       )}
 
       {/* `/` Slash Commands & Skills Popover */}
-      {matchingSlash.length > 0 && mentionFiles.length === 0 && (
+      {matchingSlash.length > 0 && !(activeMention && activeCwd && !mentionDismissed) && (
         <div
           role="listbox"
           aria-label="Slash commands"
@@ -680,6 +696,7 @@ export function Composer({
               if (e.key === 'Escape') {
                 e.preventDefault();
                 setMentionFiles([]);
+                setMentionDismissed(true);
                 return;
               }
             }
@@ -779,15 +796,28 @@ export function Composer({
             )}
 
             {isRunning ? (
-              <button
-                type="button"
-                onClick={onCancel}
-                title="Dừng lượt hiện tại"
-                aria-label="Dừng lượt hiện tại"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#dc2626] text-white transition hover:bg-[#ef4444]"
-              >
-                <Square className="h-2.5 w-2.5 fill-current" />
-              </button>
+              <div className="inline-flex items-center gap-1.5">
+                {hasSpeech && (
+                  <button
+                    type="button"
+                    onClick={toggleVoice}
+                    title="Chế độ giọng nói"
+                    aria-label="Chế độ giọng nói"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--cta-fill)] text-[var(--cta-ink)] transition hover:bg-[var(--cta-fill-hover)]"
+                  >
+                    <AudioLines className="h-3.5 w-3.5" strokeWidth={2.1} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onCancel}
+                  title="Dừng lượt hiện tại"
+                  aria-label="Dừng lượt hiện tại"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#dc2626] text-white transition hover:bg-[#ef4444]"
+                >
+                  <Square className="h-2.5 w-2.5 fill-current" />
+                </button>
+              </div>
             ) : canSend ? (
               <button
                 type="submit"

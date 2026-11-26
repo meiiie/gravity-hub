@@ -16,14 +16,16 @@ pub use registry::{
 pub use transcript::{TranscriptChunk, TranscriptParseStats, parse_transcript_from_offset};
 pub use watcher::{VaultWatchEvent, VaultWatcherHandle, start_vault_watcher};
 
-fn title_quality_score(s: &SessionSummary) -> u8 {
-    let t = s.title.trim();
+/// Scores session title quality so concise generated titles always beat placeholders
+/// or raw prompt previews (`Read @[C:\...`, `Use edit_file...`) across App/CLI/ACP sync.
+pub fn title_quality_score_str(title: &str, preview: &str) -> u8 {
+    let t = title.trim();
     if t.is_empty() || t.starts_with("Session ") || t.starts_with("Conversation ") {
         return 0;
     }
-    // Raw prompt previews (e.g. `Read @[C:\...`, `Reply with...`, or title copied verbatim from preview)
-    // rank lower than concise LLM-generated session titles stored in the sibling SQLite DB.
-    if t.contains("@[") || t.starts_with("Use edit_file") || (!s.preview.is_empty() && t == s.preview)
+    if t.contains("@[")
+        || t.starts_with("Use edit_file")
+        || (!preview.is_empty() && t == preview.trim())
     {
         return 1;
     }
@@ -31,6 +33,10 @@ fn title_quality_score(s: &SessionSummary) -> u8 {
         return 3;
     }
     2
+}
+
+fn title_quality_score(s: &SessionSummary) -> u8 {
+    title_quality_score_str(&s.title, &s.preview)
 }
 
 /// Loads and deduplicates all known Antigravity App and CLI sessions from disk,

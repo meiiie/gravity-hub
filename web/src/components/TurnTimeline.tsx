@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Brain,
@@ -9,8 +9,10 @@ import {
   Circle,
   Copy,
   Cpu,
+  FileDiff,
   FileText,
   Globe,
+  History,
   Terminal,
   ThumbsDown,
   ThumbsUp,
@@ -23,6 +25,7 @@ import type {
   ConversationTurn,
   EditDiffInfo,
   PlanStep,
+  SessionFileChange,
   SubagentSegment,
 } from '../domain/turn-grouping';
 import {
@@ -46,42 +49,59 @@ function StepIcon({ step }: { step: ActivityToolStep }) {
   return <Wrench className={cls} />;
 }
 
-function UserMessageBubble({ text }: { text: string }) {
-  const parts = parseUserMessageParts(text);
+const UserMessageBubble = memo(function UserMessageBubble({ text }: { text: string }) {
+  const parts = useMemo(() => parseUserMessageParts(text), [text]);
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
+  const lineCount = useMemo(() => text.split('\n').length, [text]);
+  const isLong = text.length > 720 || lineCount > 11;
+  const [expanded, setExpanded] = useState(false);
 
   return (
     <div className="flex justify-end">
-      <div className="max-w-[88%] sm:max-w-[78%] rounded-2xl rounded-tr-md border border-[var(--border-subtle)] bg-[var(--bg-user-bubble)] px-3.5 py-2.5 text-[13.5px] leading-relaxed whitespace-pre-wrap text-[var(--ink-primary)]">
-        {parts.map((part, idx) =>
-          part.kind === 'file' ? (
-            <button
-              key={`${part.path}-${idx}`}
-              type="button"
-              title={`Sao chép đường dẫn: ${part.path}`}
-              onClick={() => {
-                void navigator.clipboard?.writeText(part.path).then(() => {
-                  setCopiedPath(part.path);
-                  window.setTimeout(() => setCopiedPath(null), 1300);
-                });
-              }}
-              className="mx-0.5 inline-flex items-center gap-1 rounded-md bg-[var(--bg-file-chip)] px-1.5 py-0.5 align-baseline font-mono text-[12px] text-[var(--ink-code-inline)] transition hover:opacity-85"
-            >
-              {copiedPath === part.path ? (
-                <Check className="h-3 w-3 shrink-0 text-[var(--status-success)]" />
-              ) : (
-                <FileText className="h-3 w-3 shrink-0 opacity-80" />
-              )}
-              <span>{part.name}</span>
-            </button>
-          ) : (
-            <span key={idx}>{part.value}</span>
-          )
+      <div className="max-w-[88%] sm:max-w-[78%] rounded-2xl bg-[var(--bg-user-bubble)] px-4 py-2.5 text-[13.5px] leading-relaxed whitespace-pre-wrap text-[var(--ink-primary)]">
+        <div className={isLong && !expanded ? 'relative max-h-[14.5rem] overflow-hidden' : ''}>
+          {parts.map((part, idx) =>
+            part.kind === 'file' ? (
+              <button
+                key={`${part.path}-${idx}`}
+                type="button"
+                title={`Sao chép đường dẫn: ${part.path}`}
+                onClick={() => {
+                  void navigator.clipboard?.writeText(part.path).then(() => {
+                    setCopiedPath(part.path);
+                    window.setTimeout(() => setCopiedPath(null), 1300);
+                  });
+                }}
+                className="mx-0.5 inline-flex items-center gap-1 rounded-md bg-[var(--bg-file-chip)] px-1.5 py-0.5 align-baseline font-mono text-[12px] text-[var(--ink-code-inline)] transition hover:opacity-85"
+              >
+                {copiedPath === part.path ? (
+                  <Check className="h-3 w-3 shrink-0 text-[var(--status-success)]" />
+                ) : (
+                  <FileText className="h-3 w-3 shrink-0 opacity-80" />
+                )}
+                <span>{part.name}</span>
+              </button>
+            ) : (
+              <span key={idx}>{part.value}</span>
+            )
+          )}
+          {isLong && !expanded && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[var(--bg-user-bubble)] to-transparent" />
+          )}
+        </div>
+        {isLong && (
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            className="mt-1.5 inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--ink-secondary)] transition hover:text-[var(--ink-primary)]"
+          >
+            <span>{expanded ? 'Thu gọn' : `Xem đầy đủ (${lineCount} dòng)`}</span>
+          </button>
         )}
       </div>
     </div>
   );
-}
+});
 
 function UnifiedDiffView({ diff }: { diff: EditDiffInfo }) {
   const removed = diff.target ? diff.target.split('\n').slice(0, 60) : [];
@@ -120,15 +140,15 @@ function UnifiedDiffView({ diff }: { diff: EditDiffInfo }) {
   );
 }
 
-function StepsChecklist({ steps }: { steps: PlanStep[] }) {
+const StepsChecklist = memo(function StepsChecklist({ steps }: { steps: PlanStep[] }) {
   return (
-    <div className="mt-1.5 mb-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-code-block)]/70 px-3 py-2 space-y-1.5">
+    <div className="my-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/75 px-3.5 py-2.5 space-y-2">
       {steps.map((st, idx) => (
-        <div key={`${st.title}-${idx}`} className="flex items-center gap-2 text-[12px]">
+        <div key={`${st.title}-${idx}`} className="flex items-center gap-2.5 text-[12.5px]">
           {st.status === 'done' ? (
             <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[var(--status-success)]" />
           ) : st.status === 'in_progress' ? (
-            <MatrixSpinner className="h-3 w-3" />
+            <MatrixSpinner className="h-3 w-3 shrink-0" />
           ) : st.status === 'failed' ? (
             <XCircle className="h-3.5 w-3.5 shrink-0 text-[var(--status-error)]" />
           ) : (
@@ -139,7 +159,7 @@ function StepsChecklist({ steps }: { steps: PlanStep[] }) {
               st.status === 'done'
                 ? 'text-[var(--ink-muted)] line-through decoration-[var(--border-strong)]'
                 : st.status === 'in_progress'
-                  ? 'font-medium gh-shine'
+                  ? 'font-medium text-[var(--ink-primary)]'
                   : 'text-[var(--ink-secondary)]'
             }
           >
@@ -149,7 +169,79 @@ function StepsChecklist({ steps }: { steps: PlanStep[] }) {
       ))}
     </div>
   );
-}
+});
+
+/** Official Antigravity end-of-turn `N files changed +A -D >  [Review]` summary bar. */
+const TurnChangesCard = memo(function TurnChangesCard({
+  files,
+  totalAdded,
+  totalRemoved,
+  onReview,
+}: {
+  files: SessionFileChange[];
+  totalAdded: number;
+  totalRemoved: number;
+  onReview: () => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  if (files.length === 0) return null;
+
+  return (
+    <div className="mt-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-code-block)]/55">
+      <div className="flex items-center justify-between gap-2 px-3 py-2">
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="inline-flex min-w-0 items-center gap-2 text-left text-[12.5px] transition hover:text-[var(--ink-primary)]"
+        >
+          <span className="font-medium text-[var(--ink-body)]">
+            {files.length} {files.length === 1 ? 'file' : 'files'} changed
+          </span>
+          {(totalAdded > 0 || totalRemoved > 0) && (
+            <span className="inline-flex items-center gap-1.5 font-mono text-[11.5px] tabular-nums">
+              <span className="text-[var(--diff-add-ink)]">+{totalAdded}</span>
+              <span className="text-[var(--diff-del-ink)]">-{totalRemoved}</span>
+            </span>
+          )}
+          <ChevronRight
+            className={`h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)] transition-transform duration-150 ${
+              expanded ? 'rotate-90' : ''
+            }`}
+          />
+        </button>
+
+        <button
+          type="button"
+          onClick={onReview}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-2.5 py-1 text-[12px] font-medium text-[var(--ink-primary)] transition hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
+        >
+          <FileDiff className="h-3.5 w-3.5 text-[var(--ink-secondary)]" />
+          <span>Review</span>
+        </button>
+      </div>
+
+      <LazyAccordion open={expanded}>
+        {() => (
+          <div className="border-t border-[var(--border-subtle)] px-2.5 py-1.5 space-y-0.5">
+            {files.map((f) => (
+              <div
+                key={f.filePath}
+                className="flex items-center gap-2 rounded-md px-1.5 py-1 text-[12px]"
+              >
+                <FileTypeBadge fileName={f.fileName} />
+                <span className="min-w-0 flex-1 truncate text-[var(--ink-body)]">{f.fileName}</span>
+                <span className="shrink-0 font-mono text-[11px] tabular-nums">
+                  <span className="text-[var(--diff-add-ink)]">+{f.added}</span>{' '}
+                  <span className="text-[var(--diff-del-ink)]">-{f.removed}</span>
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </LazyAccordion>
+    </div>
+  );
+});
 
 /**
  * Zero-hidden-DOM accordion: never mounts or computes collapsed children (no eager
@@ -570,7 +662,90 @@ export function LiveApprovalCard({
   );
 }
 
+const INITIAL_VISIBLE_TURNS = 8;
+const LOAD_MORE_BATCH = 8;
+
+const TurnSection = memo(function TurnSection({
+  turn,
+  isLastTurn,
+  isRunning,
+  autoExpandActive,
+  showThoughtsByDefault,
+  onOpenChanges,
+}: {
+  turn: ConversationTurn;
+  isLastTurn: boolean;
+  isRunning: boolean;
+  autoExpandActive: boolean;
+  showThoughtsByDefault: boolean;
+  onOpenChanges: () => void;
+}) {
+  const isTurnRunning = isLastTurn && isRunning;
+  const showInlineLiveChecklist = isTurnRunning && turn.latestPlanSteps.length > 0;
+
+  return (
+    <section
+      id={`turn-${turn.index}`}
+      className={`space-y-3 scroll-mt-16 ${isLastTurn ? '' : 'gh-turn-section'}`}
+    >
+      {turn.userMessage && <UserMessageBubble text={turn.userMessage.text} />}
+
+      {turn.segments.map((seg, sIdx) => {
+        const isTrailingLiveCluster =
+          autoExpandActive &&
+          isTurnRunning &&
+          seg.kind === 'activity' &&
+          sIdx === turn.segments.length - 1;
+        if (seg.kind === 'activity') {
+          return (
+            <ActivityCluster
+              key={seg.id}
+              cluster={seg}
+              defaultOpen={isTrailingLiveCluster}
+              defaultThoughtsOpen={showThoughtsByDefault}
+            />
+          );
+        }
+        if (seg.kind === 'subagent') {
+          return <SubagentInlineRow key={seg.id} seg={seg} />;
+        }
+        if (seg.kind === 'assistant') {
+          return <MarkdownView key={seg.id} text={seg.text} />;
+        }
+        return (
+          <div
+            key={seg.id}
+            className={`rounded-xl border px-3.5 py-2.5 text-[12.5px] ${
+              seg.level === 'error'
+                ? 'border-[var(--status-error)]/30 bg-[var(--status-error-bg)] text-[var(--status-error)]'
+                : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)]'
+            }`}
+          >
+            {seg.text}
+          </div>
+        );
+      })}
+
+      {/* Live checklist card rendered directly in-flow while the turn is running (Official Antigravity parity) */}
+      {showInlineLiveChecklist && <StepsChecklist steps={turn.latestPlanSteps} />}
+
+      {/* End-of-turn `N files changed +A -D >  [Review]` summary bar */}
+      {!isTurnRunning && turn.fileChanges.length > 0 && (
+        <TurnChangesCard
+          files={turn.fileChanges}
+          totalAdded={turn.totalAdded}
+          totalRemoved={turn.totalRemoved}
+          onReview={onOpenChanges}
+        />
+      )}
+
+      {!isTurnRunning && <TurnFooter turn={turn} />}
+    </section>
+  );
+});
+
 export const TurnTimeline = memo(function TurnTimeline({
+  sessionId,
   turns,
   liveTools,
   streamThought,
@@ -578,9 +753,12 @@ export const TurnTimeline = memo(function TurnTimeline({
   isRunning,
   autoExpandActive = true,
   showThoughtsByDefault = false,
+  revealTurnIndex = null,
   approvals,
   onRespondApproval,
+  onOpenChanges,
 }: {
+  sessionId?: string | null;
   turns: ConversationTurn[];
   liveTools: ToolCallInfo[];
   streamThought: string;
@@ -588,66 +766,74 @@ export const TurnTimeline = memo(function TurnTimeline({
   isRunning: boolean;
   autoExpandActive?: boolean;
   showThoughtsByDefault?: boolean;
+  revealTurnIndex?: number | null;
   approvals: ApprovalRequest[];
   onRespondApproval: (requestId: string, optionId: string | null, cancelled: boolean) => void;
+  onOpenChanges: () => void;
 }) {
+  const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_TURNS);
+
+  // Reset window cleanly on session switch so initial paint stays < 800 DOM nodes
+  useEffect(() => {
+    setVisibleCount(INITIAL_VISIBLE_TURNS);
+  }, [sessionId]);
+
+  // If the user jumps to an older turn from Inspector, reveal up to that turn immediately
+  useEffect(() => {
+    if (revealTurnIndex === null || turns.length === 0) return;
+    const needed = turns.length - revealTurnIndex + 2;
+    if (needed > visibleCount) {
+      setVisibleCount(needed);
+    }
+  }, [revealTurnIndex, turns.length, visibleCount]);
+
+  const hiddenCount = Math.max(0, turns.length - visibleCount);
+  const visibleTurns = useMemo(
+    () => (hiddenCount > 0 ? turns.slice(hiddenCount) : turns),
+    [turns, hiddenCount]
+  );
+
   const lastTurn = turns[turns.length - 1];
-  const liveFocusText = lastTurn?.latestFocus;
+  const lastSeg = lastTurn?.segments[lastTurn.segments.length - 1];
+  const trailingClusterShowsFocus =
+    lastSeg?.kind === 'activity' && Boolean(lastSeg.focusTitle);
+  const liveStatusLabel = trailingClusterShowsFocus
+    ? 'Working'
+    : lastTurn?.latestFocus || 'Working';
 
   return (
     <div className="mx-auto w-full max-w-[46rem] space-y-6 pb-8">
-      {turns.map((turn, tIdx) => {
-        const isLastTurn = tIdx === turns.length - 1;
-        return (
-          <section
-            key={turn.id}
-            id={`turn-${turn.index}`}
-            className={`space-y-3 scroll-mt-16 ${isLastTurn ? '' : 'gh-turn-section'}`}
+      {hiddenCount > 0 && (
+        <div className="flex justify-center">
+          <button
+            type="button"
+            onClick={() => setVisibleCount((c) => c + LOAD_MORE_BATCH)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/80 px-3.5 py-1.5 text-[12px] text-[var(--ink-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
           >
-            {turn.userMessage && <UserMessageBubble text={turn.userMessage.text} />}
+            <History className="h-3.5 w-3.5 opacity-75" />
+            <span>
+              Hiển thị thêm {Math.min(hiddenCount, LOAD_MORE_BATCH)} / {hiddenCount} lượt trước đó
+            </span>
+          </button>
+        </div>
+      )}
 
-            {turn.segments.map((seg, sIdx) => {
-              const isTrailingLiveCluster =
-                autoExpandActive &&
-                isLastTurn &&
-                isRunning &&
-                sIdx === turn.segments.length - 1;
-              if (seg.kind === 'activity') {
-                return (
-                  <ActivityCluster
-                    key={seg.id}
-                    cluster={seg}
-                    defaultOpen={isTrailingLiveCluster}
-                    defaultThoughtsOpen={showThoughtsByDefault}
-                  />
-                );
-              }
-              if (seg.kind === 'subagent') {
-                return <SubagentInlineRow key={seg.id} seg={seg} />;
-              }
-              if (seg.kind === 'assistant') {
-                return <MarkdownView key={seg.id} text={seg.text} />;
-              }
-              return (
-                <div
-                  key={seg.id}
-                  className={`rounded-xl border px-3.5 py-2.5 text-[12.5px] ${
-                    seg.level === 'error'
-                      ? 'border-[var(--status-error)]/30 bg-[var(--status-error-bg)] text-[var(--status-error)]'
-                      : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)]'
-                  }`}
-                >
-                  {seg.text}
-                </div>
-              );
-            })}
-
-            {!(isLastTurn && isRunning) && <TurnFooter turn={turn} />}
-          </section>
+      {visibleTurns.map((turn, idx) => {
+        const isLastTurn = idx === visibleTurns.length - 1;
+        return (
+          <TurnSection
+            key={turn.id}
+            turn={turn}
+            isLastTurn={isLastTurn}
+            isRunning={isRunning}
+            autoExpandActive={autoExpandActive}
+            showThoughtsByDefault={showThoughtsByDefault}
+            onOpenChanges={onOpenChanges}
+          />
         );
       })}
 
-      {/* Active in-flight stream with authentic Antigravity Shine sweep */}
+      {/* Active in-flight stream with authentic Antigravity Shine sweep (never duplicates cluster title) */}
       {(isRunning || liveTools.length > 0 || streamThought || streamText) && (
         <section className="space-y-2.5">
           {liveTools.length > 0 && (
@@ -682,9 +868,7 @@ export const TurnTimeline = memo(function TurnTimeline({
             isRunning &&
             !streamThought &&
             liveTools.length === 0 && (
-              <div className="text-[13px] font-medium gh-shine">
-                {liveFocusText || 'Antigravity đang xử lý...'}
-              </div>
+              <div className="text-[13px] font-medium gh-shine">{liveStatusLabel}</div>
             )
           )}
         </section>
