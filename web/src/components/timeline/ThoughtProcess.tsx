@@ -1,15 +1,11 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronRight, Copy, Sparkles } from 'lucide-react';
-import {
-  formatClockTime,
-  formatDuration,
-  type ActivityThoughtStep,
-} from '../../domain/turn-grouping';
+import { ChevronDown, ChevronRight, Sparkles } from 'lucide-react';
+import { formatDuration, type ActivityThoughtStep } from '../../domain/turn-grouping';
 import { MarkdownView } from '../MarkdownView';
 
 /**
  * Zero-hidden-DOM CSS-grid accordion for thought blocks: mounts Markdown only while open,
- * eliminating nested scroll-traps and keeping 500+ thought transcripts at 60/120fps.
+ * eliminating nested scroll traps and keeping long transcripts responsive on mobile.
  */
 function ThoughtAccordion({
   open,
@@ -41,40 +37,51 @@ function ThoughtAccordion({
 }
 
 /**
- * Single chronological Thought Step row positioned directly beside the tool calls it reasoned about.
- * Collapsed: crisp 1-line scannable headline + subtle index & duration.
- * Expanded: formatted Markdown reasoning card with subtle indigo/sky rail, clock time, and Copy action.
+ * Clean left-rail Markdown body for a thought block — no nested boxes, no scroll traps,
+ * no redundant metadata headers. Shows a lightweight toggle only for very long blocks.
+ */
+export const ThoughtProseBody = memo(function ThoughtProseBody({
+  text,
+}: {
+  text: string;
+}) {
+  const isVeryLong = text.length > 3600;
+  const [showFull, setShowFull] = useState(false);
+
+  return (
+    <div className="mt-1 mb-2 ml-2.5 border-l border-[var(--border-strong)]/80 pl-3 py-0.5">
+      <div className="gh-prose-thought">
+        <MarkdownView
+          text={isVeryLong && !showFull ? `${text.slice(0, 3200)}\n\n…` : text}
+        />
+      </div>
+      {isVeryLong && (
+        <button
+          type="button"
+          onClick={() => setShowFull((v) => !v)}
+          className="mt-1.5 inline-flex items-center text-[11.5px] font-medium text-[var(--link)] hover:underline"
+        >
+          {showFull ? 'Thu gọn' : 'Xem tiếp'}
+        </button>
+      )}
+    </div>
+  );
+});
+
+/**
+ * Single chronological Thought row inline with tool actions.
+ * Collapsed: quiet 1-line preview + optional duration.
+ * Expanded: clean left-rail formatted Markdown directly underneath.
  */
 export const ThoughtStepRow = memo(function ThoughtStepRow({
   step,
-  totalThoughts,
-  forceOpenSignal,
   defaultOpen = false,
-  emphasized = false,
 }: {
   step: ActivityThoughtStep;
-  totalThoughts: number;
-  forceOpenSignal?: { open: boolean; seq: number } | null;
   defaultOpen?: boolean;
-  emphasized?: boolean;
 }) {
-  const [open, setOpen] = useState(
-    forceOpenSignal !== null && forceOpenSignal !== undefined
-      ? forceOpenSignal.open
-      : defaultOpen
-  );
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    if (forceOpenSignal !== null && forceOpenSignal !== undefined) {
-      setOpen(forceOpenSignal.open);
-    }
-  }, [forceOpenSignal]);
-
+  const [open, setOpen] = useState(defaultOpen);
   const dur = formatDuration(step.durationSec);
-  const clock = formatClockTime(step.timestamp);
-  const isVeryLong = step.text.length > 3600;
-  const [showFullLong, setShowFullLong] = useState(false);
 
   return (
     <div className="min-w-0 first:mt-0 mt-0.5" data-thought-step={step.thoughtIndex}>
@@ -82,120 +89,39 @@ export const ThoughtStepRow = memo(function ThoughtStepRow({
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className={`group flex w-full items-center gap-2 rounded-[7px] px-2 py-[4.5px] text-left transition-colors ${
+        className={`group flex w-full items-center gap-2 rounded-md px-2 py-1 text-left transition-colors ${
           open
-            ? 'bg-[var(--bg-hover)]/80 text-[var(--ink-primary)]'
-            : emphasized
-              ? 'text-[var(--ink-body)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
-              : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+            ? 'text-[var(--ink-primary)]'
+            : 'text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-secondary)]'
         }`}
       >
-        <span className="inline-flex shrink-0 items-center gap-1.5">
-          <Sparkles
-            className={`h-3 w-3 shrink-0 transition-colors ${
-              open
-                ? 'text-[var(--link)]'
-                : 'text-[var(--ink-muted)]/80 group-hover:text-[var(--link)]'
-            }`}
-          />
-          <span className="text-[11.5px] font-medium text-[var(--ink-muted)]">
-            {totalThoughts > 1 ? `Thought #${step.thoughtIndex}` : 'Thought'}
-          </span>
-        </span>
-
+        <Sparkles className="h-3 w-3 shrink-0 opacity-70" />
         <span
           className={`min-w-0 flex-1 truncate text-[12px] ${
-            open ? 'text-[var(--ink-primary)] font-medium' : 'text-[var(--ink-secondary)]'
+            open ? 'font-medium text-[var(--ink-primary)]' : 'text-[var(--ink-secondary)]'
           }`}
         >
           {step.headline}
         </span>
-
-        <span className="ml-1 inline-flex shrink-0 items-center gap-1.5 font-mono text-[10.5px] tabular-nums text-[var(--ink-muted)]">
-          {dur && <span>{dur}</span>}
-          {emphasized && clock && <span className="opacity-70">{clock}</span>}
-        </span>
-
+        {dur && (
+          <span className="shrink-0 font-mono text-[11px] tabular-nums text-[var(--ink-muted)]">
+            {dur}
+          </span>
+        )}
         {open ? (
           <ChevronDown className="h-3 w-3 shrink-0 text-[var(--ink-muted)]" />
         ) : (
-          <ChevronRight className="h-3 w-3 shrink-0 text-[var(--ink-muted)] opacity-60 transition-opacity group-hover:opacity-100" />
+          <ChevronRight className="h-3 w-3 shrink-0 text-[var(--ink-muted)] opacity-55 transition-opacity group-hover:opacity-100" />
         )}
       </button>
 
-      <ThoughtAccordion open={open}>
-        {() => (
-          <div className="mt-1 mb-2 ml-[11px] border-l-[1.5px] border-[var(--link)]/30 pl-3">
-            <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-code-block)]/85 px-3.5 py-2.5">
-              <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px] text-[var(--ink-muted)]">
-                <span className="inline-flex items-center gap-1.5 tabular-nums">
-                  <span className="font-medium text-[var(--ink-secondary)]">
-                    Bước suy luận{' '}
-                    <span className="font-mono text-[10.5px]">
-                      {step.thoughtIndex}/{totalThoughts}
-                    </span>
-                  </span>
-                  {clock && <span className="font-mono text-[10.5px]">· {clock}</span>}
-                  {dur && <span className="font-mono text-[10.5px]">· {dur}</span>}
-                  <span>· {step.wordCount} từ</span>
-                </span>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    void navigator.clipboard?.writeText(step.text).then(() => {
-                      setCopied(true);
-                      window.setTimeout(() => setCopied(false), 1400);
-                    });
-                  }}
-                  title="Sao chép đoạn suy luận"
-                  aria-label="Sao chép đoạn suy luận"
-                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] text-[var(--ink-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
-                >
-                  {copied ? (
-                    <>
-                      <Check className="h-3 w-3 text-[var(--status-success)]" />
-                      <span className="text-[var(--status-success)]">Đã chép</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3 w-3" />
-                      <span>Chép</span>
-                    </>
-                  )}
-                </button>
-              </div>
-
-              <div className="gh-prose-thought">
-                <MarkdownView
-                  text={
-                    isVeryLong && !showFullLong
-                      ? `${step.text.slice(0, 3200)}\n\n…`
-                      : step.text
-                  }
-                />
-              </div>
-
-              {isVeryLong && (
-                <button
-                  type="button"
-                  onClick={() => setShowFullLong((v) => !v)}
-                  className="mt-2 inline-flex items-center text-[11px] font-medium text-[var(--link)] hover:underline"
-                >
-                  {showFullLong ? 'Thu gọn' : `Xem toàn bộ (${step.wordCount} từ)`}
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-      </ThoughtAccordion>
+      <ThoughtAccordion open={open}>{() => <ThoughtProseBody text={step.text} />}</ThoughtAccordion>
     </div>
   );
 });
 
 /**
- * Live streaming reasoning card displayed while the model is actively thinking.
- * Renders formatted streaming Markdown with collapsible header and gentle bottom auto-follow.
+ * Calm, borderless live streaming Thinking block displayed while the model is actively reasoning.
  */
 export const LiveStreamingThought = memo(function LiveStreamingThought({
   text,
@@ -213,23 +139,14 @@ export const LiveStreamingThought = memo(function LiveStreamingThought({
   }, [text, collapsed]);
 
   return (
-    <div
-      data-live-thinking
-      className="rounded-[11px] border border-[var(--border-subtle)] bg-[var(--bg-code-block)]/90 overflow-hidden"
-    >
+    <div data-live-thinking className="min-w-0">
       <button
         type="button"
         onClick={() => setCollapsed((v) => !v)}
         aria-expanded={!collapsed}
-        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition hover:bg-[var(--bg-hover)]"
+        className="inline-flex items-center gap-1.5 rounded-md px-1.5 -ml-1.5 py-0.5 text-left text-[12.5px] font-medium transition hover:bg-[var(--bg-hover)]"
       >
-        <span className="inline-flex items-center gap-2 text-[12px] font-medium">
-          <span className="relative flex h-2 w-2 shrink-0">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--link)] opacity-60" />
-            <span className="relative inline-flex h-2 w-2 rounded-full bg-[var(--link)]" />
-          </span>
-          <span className="gh-shine">Thinking...</span>
-        </span>
+        <span className="gh-shine">Thinking...</span>
         {collapsed ? (
           <ChevronRight className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
         ) : (
@@ -240,7 +157,7 @@ export const LiveStreamingThought = memo(function LiveStreamingThought({
       {!collapsed && (
         <div
           ref={bodyRef}
-          className="max-h-56 overflow-y-auto border-t border-[var(--border-subtle)] px-3.5 py-2.5"
+          className="mt-1 ml-1 max-h-48 overflow-y-auto border-l border-[var(--border-strong)]/80 pl-3 py-0.5"
         >
           <div className="gh-prose-thought">
             <MarkdownView text={text} isStreaming />

@@ -35,9 +35,17 @@ export type SessionFetchResult =
   | { notModified: true; etag: string | null }
   | { notModified: false; detail: SessionDetail; etag: string | null };
 
+export interface PairInfoResponse {
+  token: string;
+  bindAddr?: string;
+  lanOrigin?: string | null;
+  publicOrigin?: string | null;
+  isLoopbackOnly?: boolean;
+}
+
 export const api = {
   authStatus: () => apiFetch<{ authenticated: boolean }>('/api/auth/status'),
-  pairInfo: () => apiFetch<{ token: string }>('/api/auth/pair-info'),
+  pairInfo: () => apiFetch<PairInfoResponse>('/api/auth/pair-info'),
   pair: (token: string) =>
     apiFetch<{ ok: boolean }>('/api/auth/pair', {
       method: 'POST',

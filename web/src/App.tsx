@@ -276,15 +276,23 @@ export default function App() {
     [navIdx]
   );
 
-  // Auto-pair from `#token=...` and scrub secret from URL immediately
+  // Auto-pair from `#token=...` or `?token=...` and scrub secret from URL immediately
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const match = /^#token=([a-fA-F0-9]+)$/.exec(window.location.hash);
-        if (match) {
-          window.history.replaceState(null, '', window.location.pathname + window.location.search);
-          await api.pair(match[1]);
+        const hashMatch = /^#token=([a-fA-F0-9]+)$/.exec(window.location.hash);
+        const searchParams = new URLSearchParams(window.location.search);
+        const queryToken = searchParams.get('token');
+        const extractedToken =
+          hashMatch?.[1] ??
+          (queryToken && /^[a-fA-F0-9]+$/.test(queryToken) ? queryToken : null);
+        if (extractedToken) {
+          searchParams.delete('token');
+          const nextSearch = searchParams.toString();
+          const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}`;
+          window.history.replaceState(null, '', cleanUrl);
+          await api.pair(extractedToken);
           if (!cancelled) {
             setAuthenticated(true);
             setAuthReady(true);
@@ -680,7 +688,7 @@ export default function App() {
         mode: draftConfig.mode,
         images: attached,
       });
-      await refreshProjects();
+      void refreshProjects();
       await openSession(session.id);
     } catch (err) {
       setSending(false);

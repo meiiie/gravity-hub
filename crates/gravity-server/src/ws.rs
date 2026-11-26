@@ -46,11 +46,20 @@ async fn handle_ws_socket(socket: WebSocket, state: AppState) {
     let subscribed = Arc::new(tokio::sync::RwLock::new(HashSet::<String>::new()));
 
     // Writer task forwards pre-serialized `Arc<str>` frames directly (zero per-subscriber
-    // JSON serialization) for both broadcast events and direct replay/pong responses.
+    // JSON serialization) for both broadcast events and direct replay/pong responses, plus
+    // a 25 s RFC6455 Ping keepalive so Cloudflare Tunnel and mobile NATs never reap idle WS.
     let sub_reader = Arc::clone(&subscribed);
     let writer = tokio::spawn(async move {
+        let mut keepalive = tokio::time::interval(std::time::Duration::from_secs(25));
+        keepalive.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        keepalive.tick().await;
         loop {
             tokio::select! {
+                _ = keepalive.tick() => {
+                    if sink.send(Message::Ping(Default::default())).await.is_err() {
+                        break;
+                    }
+                }
                 Some(json_frame) = direct_rx.recv() => {
                     if sink.send(Message::Text(json_frame.as_ref().into())).await.is_err() {
                         break;

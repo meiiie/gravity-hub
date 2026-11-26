@@ -427,7 +427,7 @@ export function Composer({
           }}
           rows={1}
           placeholder="Ask anything, @ to mention, / for actions"
-          className="block min-h-[40px] w-full resize-none bg-transparent px-3.5 pt-2.5 pb-1 text-[13.5px] leading-[1.48] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none"
+          className="block min-h-[40px] w-full resize-none bg-transparent px-3.5 pt-2.5 pb-1 text-[16px] sm:text-[13.5px] leading-[1.48] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none"
         />
 
         <div className="flex items-center justify-between gap-1 px-2 pb-1.5 pt-0.5">

@@ -141,6 +141,37 @@ export function useHubRealtime({
     if (!authenticated) return;
     let closed = false;
     let reconnectTimer: number | undefined;
+    let heartbeatTimer: number | undefined;
+    let pongDeadlineTimer: number | undefined;
+
+    const clearHeartbeat = () => {
+      if (heartbeatTimer) {
+        window.clearInterval(heartbeatTimer);
+        heartbeatTimer = undefined;
+      }
+      if (pongDeadlineTimer) {
+        window.clearTimeout(pongDeadlineTimer);
+        pongDeadlineTimer = undefined;
+      }
+    };
+
+    const probeLiveness = (timeoutMs: number) => {
+      const cur = wsRef.current;
+      if (!cur || cur.readyState !== WebSocket.OPEN) return;
+      if (pongDeadlineTimer) window.clearTimeout(pongDeadlineTimer);
+      try {
+        cur.send(JSON.stringify({ type: 'ping' }));
+      } catch {
+        cur.close();
+        return;
+      }
+      pongDeadlineTimer = window.setTimeout(() => {
+        pongDeadlineTimer = undefined;
+        if (wsRef.current === cur && cur.readyState === WebSocket.OPEN) {
+          cur.close();
+        }
+      }, timeoutMs);
+    };
 
     const scheduleReconnect = () => {
       if (closed) return;
@@ -152,6 +183,7 @@ export function useHubRealtime({
 
     const connect = () => {
       if (closed) return;
+      clearHeartbeat();
       if (reconnectTimer) {
         window.clearTimeout(reconnectTimer);
         reconnectTimer = undefined;
@@ -165,12 +197,17 @@ export function useHubRealtime({
         setWsConnected(true);
         const reconnected = connectedOnceRef.current;
         connectedOnceRef.current = true;
+        heartbeatTimer = window.setInterval(() => {
+          if (document.visibilityState !== 'hidden') {
+            probeLiveness(6000);
+          }
+        }, 20000);
         if (activeIdRef.current) {
           ws.send(
             JSON.stringify({
               type: 'subscribe',
               session_id: activeIdRef.current,
-              after_seq: reconnected ? 0 : lastSeqRef.current,
+              after_seq: lastSeqRef.current,
             })
           );
           if (reconnected) {
@@ -193,7 +230,9 @@ export function useHubRealtime({
                         }
                       : res.detail
                   );
-                  lastSeqRef.current = res.detail.latestSeq;
+                  if (res.detail.latestSeq > lastSeqRef.current) {
+                    lastSeqRef.current = res.detail.latestSeq;
+                  }
                 }
               })
               .catch(() => undefined);
@@ -205,11 +244,25 @@ export function useHubRealtime({
 
       ws.onmessage = (ev) => {
         try {
+          if (pongDeadlineTimer) {
+            window.clearTimeout(pongDeadlineTimer);
+            pongDeadlineTimer = undefined;
+          }
           const event = JSON.parse(ev.data) as HubEvent;
+          const payload = event.payload;
+          if (payload.type === 'pong') return;
+
+          if (
+            event.sessionId &&
+            event.sessionId === activeIdRef.current &&
+            event.seq > 0 &&
+            event.seq <= lastSeqRef.current
+          ) {
+            return;
+          }
           if (event.seq > lastSeqRef.current) {
             lastSeqRef.current = event.seq;
           }
-          const payload = event.payload;
 
           if (payload.type === 'sessions_updated') {
             setProjects(payload.projects);
@@ -362,6 +415,7 @@ export function useHubRealtime({
       };
 
       ws.onclose = () => {
+        clearHeartbeat();
         setWsConnected(false);
         scheduleReconnect();
       };
@@ -373,6 +427,9 @@ export function useHubRealtime({
       if (!cur || cur.readyState === WebSocket.CLOSED) {
         backoffAttemptRef.current = 0;
         connect();
+      } else if (cur.readyState === WebSocket.OPEN) {
+        // Detect silently dropped mobile NAT/lock-screen sockets within 3 seconds
+        probeLiveness(3000);
       }
     };
 
@@ -382,6 +439,7 @@ export function useHubRealtime({
 
     return () => {
       closed = true;
+      clearHeartbeat();
       window.removeEventListener('online', wakeReconnect);
       document.removeEventListener('visibilitychange', wakeReconnect);
       if (reconnectTimer) window.clearTimeout(reconnectTimer);

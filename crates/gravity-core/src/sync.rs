@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use gravity_protocol::{HubEventPayload, RunStatus};
+use gravity_protocol::{HubEventPayload, RunStatus, TimelineItem, TimelineItemKind};
 use gravity_vault::{VaultWatchEvent, read_transcript_file, scan_all_sessions, title_quality_score_str};
 use tokio::sync::mpsc;
 use tracing::{debug, info, warn};
@@ -343,15 +343,39 @@ impl HubRuntime {
             chunk.items.len(),
             path.display()
         );
-        let synced_options = {
+        let (synced_options, items_to_emit) = {
             let default_mode = self.settings.read().await.default_mode.clone();
             let fallback_catalog = self.default_catalog_options(&default_mode).await;
             let mut live_map = self.live.write().await;
             let entry = live_map.entry(session_id.clone()).or_default();
             entry.transcript_offset = chunk.stats.next_offset;
-            if loaded {
+            if offset == 0 {
+                entry.cached_disk_items.clone_from(&chunk.items);
+                entry.disk_cache_loaded = true;
+            } else if loaded {
                 entry.cached_disk_items.extend(chunk.items.iter().cloned());
             }
+            if let Some(last) = chunk.items.last() {
+                entry.next_step_index = entry.next_step_index.max(last.step_index + 1);
+            }
+
+            // Reconcile disk-persisted transcript items against in-memory ACP `live_items`:
+            // items we already delivered live over ACP are pruned from `live_items` and
+            // NOT re-emitted, preventing duplicate turns on remote clients while preserving
+            // full live streaming for turns originating in the Desktop app.
+            let mut novel_items = Vec::with_capacity(chunk.items.len());
+            for item in chunk.items {
+                if let Some(pos) = entry
+                    .live_items
+                    .iter()
+                    .position(|li| timeline_items_represent_same_event(li, &item))
+                {
+                    entry.live_items.remove(pos);
+                } else {
+                    novel_items.push(item);
+                }
+            }
+
             let mut model_changed = false;
             if let Some(ref latest_model) = chunk.stats.latest_model
                 && entry.cached_model.as_deref() != Some(latest_model.as_str())
@@ -364,7 +388,7 @@ impl HubRuntime {
                     model_changed = true;
                 }
             }
-            if model_changed {
+            let opts = if model_changed {
                 let eff_mode = entry
                     .custom_mode
                     .as_deref()
@@ -388,7 +412,8 @@ impl HubRuntime {
                 ))
             } else {
                 None
-            }
+            };
+            (opts, novel_items)
         };
         if let Some(options) = synced_options {
             self.apply_selected_options_to_summary(&session_id, &options, false)
@@ -401,7 +426,7 @@ impl HubRuntime {
                 .await;
         }
         if !in_flight {
-            for item in chunk.items {
+            for item in items_to_emit {
                 self.event_bus
                     .emit(
                         Some(session_id.clone()),
@@ -410,5 +435,94 @@ impl HubRuntime {
                     .await;
             }
         }
+    }
+}
+
+/// Returns `true` when an in-memory ACP live item and a Vault disk transcript item
+/// represent the exact same conversation event (different IDs: `live-0-user` vs `step-0`).
+pub(crate) fn timeline_items_represent_same_event(
+    live: &TimelineItem,
+    disk: &TimelineItem,
+) -> bool {
+    if live.id == disk.id {
+        return true;
+    }
+    match (&live.payload, &disk.payload) {
+        (
+            TimelineItemKind::UserMessage { text: a, .. },
+            TimelineItemKind::UserMessage { text: b, .. },
+        )
+        | (
+            TimelineItemKind::AssistantMessage { text: a, .. },
+            TimelineItemKind::AssistantMessage { text: b, .. },
+        )
+        | (TimelineItemKind::Thinking { text: a }, TimelineItemKind::Thinking { text: b })
+        | (
+            TimelineItemKind::ToolOutput { text: a, .. },
+            TimelineItemKind::ToolOutput { text: b, .. },
+        ) => !a.trim().is_empty() && a.trim() == b.trim(),
+        (TimelineItemKind::ToolCall { tool: a }, TimelineItemKind::ToolCall { tool: b }) => {
+            a.id == b.id || (!a.name.is_empty() && a.name == b.name && a.title == b.title)
+        }
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mk_user(id: &str, step: u64, text: &str) -> TimelineItem {
+        TimelineItem {
+            id: id.to_string(),
+            step_index: step,
+            timestamp: "2026-11-26T17:00:00Z".to_string(),
+            payload: TimelineItemKind::UserMessage {
+                text: text.to_string(),
+                images: Vec::new(),
+            },
+        }
+    }
+
+    fn mk_asst(id: &str, step: u64, text: &str) -> TimelineItem {
+        TimelineItem {
+            id: id.to_string(),
+            step_index: step,
+            timestamp: "2026-11-26T17:00:02Z".to_string(),
+            payload: TimelineItemKind::AssistantMessage {
+                text: text.to_string(),
+                model: None,
+                usage: None,
+            },
+        }
+    }
+
+    #[test]
+    fn reconciles_live_acp_items_against_persisted_vault_items_without_duplicates() {
+        let mut live_items = vec![
+            mk_user("live-0-user", 0, "Reply OK"),
+            mk_asst("live-1-asst", 1, "OK"),
+        ];
+        let disk_chunk = vec![
+            mk_user("step-0", 0, "Reply OK"),
+            mk_asst("step-1", 1, "OK"),
+            mk_user("step-2", 2, "Second desktop prompt"),
+        ];
+
+        let mut novel = Vec::new();
+        for item in disk_chunk {
+            if let Some(pos) = live_items
+                .iter()
+                .position(|li| timeline_items_represent_same_event(li, &item))
+            {
+                live_items.remove(pos);
+            } else {
+                novel.push(item);
+            }
+        }
+
+        assert!(live_items.is_empty(), "matched live items should be pruned");
+        assert_eq!(novel.len(), 1, "only genuine new disk item should emit");
+        assert_eq!(novel[0].id, "step-2");
     }
 }

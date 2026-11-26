@@ -2,6 +2,12 @@ import { useState } from 'react';
 import { Loader2, Lock } from 'lucide-react';
 import { api } from '../api';
 
+function extractPairingToken(raw: string): string {
+  const trimmed = raw.trim();
+  const match = /(?:[?#&]token=)([a-fA-F0-9]{16,})/.exec(trimmed);
+  return match ? match[1] : trimmed;
+}
+
 export function ConnectingScreen() {
   return (
     <div className="flex h-dvh items-center justify-center bg-[var(--bg-canvas)] text-[13px] text-[var(--ink-muted)]">
@@ -14,16 +20,22 @@ export function ConnectingScreen() {
 export function PairingGate({ onAuthenticated }: { onAuthenticated: () => void }) {
   const [tokenInput, setTokenInput] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleaned = extractPairingToken(tokenInput);
+    if (!cleaned || submitting) return;
     setAuthError(null);
+    setSubmitting(true);
     try {
-      await api.pair(tokenInput.trim());
+      await api.pair(cleaned);
       setTokenInput('');
       onAuthenticated();
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Mã ghép nối không hợp lệ');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -40,7 +52,7 @@ export function PairingGate({ onAuthenticated }: { onAuthenticated: () => void }
           <div>
             <h1 className="text-[15px] font-semibold text-[var(--ink-primary)]">GravityHub</h1>
             <p className="text-[12px] text-[var(--ink-muted)]">
-              Nhập mã ghép nối từ terminal máy chủ
+              Dán liên kết ghép nối hoặc mã token từ máy tính
             </p>
           </div>
         </div>
@@ -48,16 +60,18 @@ export function PairingGate({ onAuthenticated }: { onAuthenticated: () => void }
           type="password"
           value={tokenInput}
           onChange={(e) => setTokenInput(e.target.value)}
-          placeholder="Token 64 ký tự hex"
+          placeholder="Dán link ghép nối hoặc token..."
           autoFocus
-          className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 py-2.5 font-mono text-[13px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+          autoComplete="off"
+          className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 py-2.5 font-mono text-[16px] sm:text-[13px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
         />
         {authError && <p className="text-[12px] text-[var(--status-error)]">{authError}</p>}
         <button
           type="submit"
-          className="w-full rounded-xl bg-[var(--cta-fill)] py-2.5 text-[13px] font-semibold text-[var(--cta-ink)] transition hover:bg-[var(--cta-fill-hover)]"
+          disabled={submitting || !tokenInput.trim()}
+          className="w-full rounded-xl bg-[var(--cta-fill)] py-2.5 text-[13px] font-semibold text-[var(--cta-ink)] transition hover:bg-[var(--cta-fill-hover)] disabled:opacity-50"
         >
-          Kết nối
+          {submitting ? 'Đang xác thực...' : 'Kết nối'}
         </button>
       </form>
     </div>

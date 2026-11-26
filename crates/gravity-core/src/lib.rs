@@ -563,6 +563,17 @@ impl HubRuntime {
             } else {
                 entry.cached_disk_items.extend(chunk.items);
             }
+            entry.cached_disk_items
+                .iter()
+                .for_each(|di| {
+                    if let Some(pos) = entry
+                        .live_items
+                        .iter()
+                        .position(|li| sync::timeline_items_represent_same_event(li, di))
+                    {
+                        entry.live_items.remove(pos);
+                    }
+                });
             entry.transcript_offset = chunk.stats.next_offset;
             entry.disk_cache_loaded = true;
             entry.next_step_index = entry
@@ -624,9 +635,11 @@ impl HubRuntime {
             if items.is_empty() && !entry.live_items.is_empty() {
                 items.clone_from(&entry.live_items);
             } else if !entry.live_items.is_empty() {
-                let disk_max = items.last().map_or(0, |i| i.step_index);
                 for li in &entry.live_items {
-                    if li.step_index > disk_max {
+                    if !items
+                        .iter()
+                        .any(|di| sync::timeline_items_represent_same_event(li, di))
+                    {
                         items.push(li.clone());
                     }
                 }

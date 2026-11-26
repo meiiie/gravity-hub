@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Check, Copy, Smartphone, X } from 'lucide-react';
-import { api } from '../api';
+import { AlertTriangle, Check, Copy, Globe, Smartphone, Wifi, X } from 'lucide-react';
+import { api, type PairInfoResponse } from '../api';
 import { useDismissible } from '../hooks/useDismissible';
 import { QrCodeSvg } from './QrCodeSvg';
 
@@ -11,7 +11,7 @@ export function MobilePairModal({
   open: boolean;
   onClose: () => void;
 }) {
-  const [token, setToken] = useState<string | null>(null);
+  const [info, setInfo] = useState<PairInfoResponse | null>(null);
   const [originInput, setOriginInput] = useState(() => window.location.origin);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [copiedCmd, setCopiedCmd] = useState(false);
@@ -23,7 +23,15 @@ export function MobilePairModal({
     api
       .pairInfo()
       .then((res) => {
-        if (active) setToken(res.token);
+        if (!active) return;
+        setInfo(res);
+        const curIsLocal =
+          window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost';
+        if (res.publicOrigin) {
+          setOriginInput(res.publicOrigin);
+        } else if (curIsLocal && res.lanOrigin && !res.isLoopbackOnly) {
+          setOriginInput(res.lanOrigin);
+        }
       })
       .catch(() => undefined);
     return () => {
@@ -36,8 +44,12 @@ export function MobilePairModal({
   if (!open) return null;
 
   const cleanOrigin = originInput.trim().replace(/\/+$/, '') || window.location.origin;
+  const token = info?.token ?? null;
   const pairUrl = token ? `${cleanOrigin}/#token=${token}` : cleanOrigin;
-  const tunnelCmd = `cloudflared tunnel --url ${window.location.origin}`;
+  const isLocalhostOrigin =
+    /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(cleanOrigin);
+  const isHttpsOrigin = cleanOrigin.startsWith('https://');
+  const tunnelCmd = `cloudflared tunnel --url http://127.0.0.1:${window.location.port || '7420'}`;
 
   const copyText = (text: string, setter: (v: boolean) => void) => {
     void navigator.clipboard?.writeText(text).then(() => {
@@ -53,13 +65,13 @@ export function MobilePairModal({
         role="dialog"
         aria-modal="true"
         aria-label="Kết nối điện thoại"
-        className="relative z-10 w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl bg-[var(--bg-elevated)] p-5 shadow-[var(--shadow-modal)] space-y-4"
+        className="relative z-10 w-full sm:max-w-md max-h-[92dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-5 shadow-[var(--shadow-modal)] space-y-4"
       >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Smartphone className="h-4 w-4 text-[var(--ink-secondary)]" />
             <h2 className="text-[14.5px] font-semibold text-[var(--ink-primary)]">
-              Kết nối điện thoại
+              Kết nối & cài trên điện thoại
             </h2>
           </div>
           <button
@@ -72,7 +84,40 @@ export function MobilePairModal({
           </button>
         </div>
 
-        <div className="flex flex-col items-center gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-5">
+        {(info?.publicOrigin || info?.lanOrigin) && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {info.publicOrigin && (
+              <button
+                type="button"
+                onClick={() => setOriginInput(info.publicOrigin!)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition ${
+                  cleanOrigin === info.publicOrigin
+                    ? 'border-[var(--border-focus)] bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                    : 'border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]'
+                }`}
+              >
+                <Globe className="h-3 w-3 text-[var(--status-success)]" />
+                <span>HTTPS (4G/Wi-Fi)</span>
+              </button>
+            )}
+            {info.lanOrigin && (
+              <button
+                type="button"
+                onClick={() => setOriginInput(info.lanOrigin!)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition ${
+                  cleanOrigin === info.lanOrigin
+                    ? 'border-[var(--border-focus)] bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                    : 'border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]'
+                }`}
+              >
+                <Wifi className="h-3 w-3" />
+                <span>Wi-Fi nội bộ ({info.lanOrigin.replace(/^https?:\/\//, '')})</span>
+              </button>
+            )}
+          </div>
+        )}
+
+        <div className="flex flex-col items-center gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-4 px-3">
           {token ? (
             <QrCodeSvg value={pairUrl} className="h-44 w-44 rounded-xl bg-white p-2.5" />
           ) : (
@@ -87,7 +132,21 @@ export function MobilePairModal({
             {copiedUrl ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
             <span>{copiedUrl ? 'Đã chép liên kết ghép nối' : 'Sao chép liên kết ghép nối'}</span>
           </button>
+          <p className="text-center text-[11px] leading-relaxed text-[var(--ink-muted)]">
+            {isHttpsOrigin
+              ? 'iPhone: Safari → Chia sẻ → Thêm vào Màn hình chính · Android: Chrome → Cài đặt ứng dụng'
+              : 'Mở bằng điện thoại cùng Wi-Fi, hoặc dán link HTTPS để bật cài đặt ứng dụng PWA đầy đủ.'}
+          </p>
         </div>
+
+        {isLocalhostOrigin && (
+          <div className="flex items-start gap-2 rounded-lg border border-[var(--status-approval)]/35 bg-[var(--status-approval-bg)] px-3 py-2 text-[11.5px] text-[var(--status-approval-ink)]">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--status-approval)]" />
+            <span>
+              Địa chỉ <code className="font-mono">127.0.0.1</code> chỉ mở được trên máy tính này. Hãy chọn Wi-Fi nội bộ hoặc dán link HTTPS từ <code className="font-mono">cloudflared</code> bên dưới.
+            </span>
+          </div>
+        )}
 
         <div className="space-y-1.5">
           <label className="block text-[11.5px] font-medium text-[var(--ink-secondary)]">
@@ -98,13 +157,13 @@ export function MobilePairModal({
             value={originInput}
             onChange={(e) => setOriginInput(e.target.value)}
             placeholder="https://example.trycloudflare.com"
-            className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-[12px] text-[var(--ink-primary)] outline-none focus:border-[var(--border-focus)]"
+            className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-[16px] sm:text-[12px] text-[var(--ink-primary)] outline-none focus:border-[var(--border-focus)]"
           />
         </div>
 
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-[11.5px] text-[var(--ink-muted)]">
-            <span>Lệnh mở tunnel HTTPS nhanh</span>
+            <span>Lệnh mở HTTPS từ xa qua 4G/5G</span>
             <button
               type="button"
               onClick={() => copyText(tunnelCmd, setCopiedCmd)}

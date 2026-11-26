@@ -5,7 +5,7 @@ use std::sync::Arc;
 use clap::{Parser, Subcommand};
 use gravity_adapter::{AgentAdapter, AntigravityAcpAdapter, discover_agy_binary};
 use gravity_core::HubRuntime;
-use gravity_server::{AppState, AuthConfig, build_router};
+use gravity_server::{AppState, AuthConfig, NetworkInfo, build_router};
 use gravity_vault::VaultRoots;
 use tokio::sync::mpsc;
 use tracing::{info, warn};
@@ -38,6 +38,9 @@ enum Commands {
         /// Data directory for `GravityHub` `SQLite` state & auth token
         #[arg(long, env = "GRAVITY_HUB_DATA_DIR")]
         data_dir: Option<PathBuf>,
+        /// Optional external HTTPS origin (e.g. Cloudflare Tunnel or Tailscale URL) for QR pairing
+        #[arg(long, env = "GRAVITY_HUB_PUBLIC_URL")]
+        public_url: Option<String>,
     },
     /// Print the current pairing token path & discovered binaries
     Status {
@@ -63,6 +66,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         data_dir: std::env::var("GRAVITY_HUB_DATA_DIR")
             .ok()
             .map(PathBuf::from),
+        public_url: std::env::var("GRAVITY_HUB_PUBLIC_URL").ok(),
     });
 
     match command {
@@ -84,6 +88,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             token,
             agy_bin,
             data_dir,
+            public_url,
         } => {
             let data_root = data_dir.unwrap_or_else(|| {
                 dirs::home_dir()
@@ -111,23 +116,36 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let runtime =
                 HubRuntime::start(&state_db_path, vault_roots, adapter, adapter_rx).await?;
             let runtime_shutdown = Arc::clone(&runtime);
+            let raw_listener = tokio::net::TcpListener::bind(bind).await?;
+            let actual_addr = raw_listener.local_addr()?;
+            let network = NetworkInfo::from_bind(actual_addr, public_url);
+            let listener = NoDelayListener(raw_listener);
+
             let state = AppState {
                 runtime,
                 auth: auth.clone(),
+                network: network.clone(),
             };
             let app = build_router(state);
 
-            let raw_listener = tokio::net::TcpListener::bind(bind).await?;
-            let actual_addr = raw_listener.local_addr()?;
-            let listener = NoDelayListener(raw_listener);
+            let local_origin = if actual_addr.ip().is_unspecified() {
+                format!("http://127.0.0.1:{}", actual_addr.port())
+            } else {
+                format!("http://{actual_addr}")
+            };
 
             println!("============================================================");
             println!("GravityHub v{} ready", env!("CARGO_PKG_VERSION"));
-            println!("HTTP/WS Endpoint : http://{actual_addr}");
-            println!(
-                "Pair URL         : http://{actual_addr}/#token={}",
-                auth.token()
-            );
+            println!("Local Endpoint   : {local_origin}");
+            println!("Local Pair URL   : {local_origin}/#token={}", auth.token());
+            if !network.is_loopback_only
+                && let Some(ref lan) = network.lan_origin
+            {
+                println!("LAN Pair URL     : {lan}/#token={}", auth.token());
+            }
+            if let Some(ref pub_url) = network.public_origin {
+                println!("Public Pair URL  : {pub_url}/#token={}", auth.token());
+            }
             println!("Token File       : {}", token_path.display());
             println!("============================================================");
 

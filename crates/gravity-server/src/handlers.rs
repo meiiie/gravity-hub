@@ -127,6 +127,7 @@ pub(crate) async fn auth_status(State(state): State<AppState>, headers: HeaderMa
 
 pub(crate) async fn auth_pair(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(body): Json<PairRequest>,
 ) -> Response {
     if !state.auth.verify(body.token.trim()) {
@@ -137,8 +138,14 @@ pub(crate) async fn auth_pair(
             .into_response();
     }
 
+    let is_https = headers
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.eq_ignore_ascii_case("https"));
+    let secure_attr = if is_https { "; Secure" } else { "" };
+
     let cookie = format!(
-        "{SESSION_COOKIE_NAME}={}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000",
+        "{SESSION_COOKIE_NAME}={}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000{secure_attr}",
         state.auth.token()
     );
     let mut resp = (StatusCode::OK, Json(json!({ "ok": true }))).into_response();
@@ -151,7 +158,13 @@ pub(crate) async fn auth_pair(
 // All handlers below sit behind `auth_middleware` on `protected_api`.
 
 pub(crate) async fn auth_pair_info(State(state): State<AppState>) -> impl IntoResponse {
-    Json(json!({ "token": state.auth.token() }))
+    Json(json!({
+        "token": state.auth.token(),
+        "bindAddr": state.network.bind_addr.to_string(),
+        "lanOrigin": state.network.lan_origin,
+        "publicOrigin": state.network.public_origin,
+        "isLoopbackOnly": state.network.is_loopback_only,
+    }))
 }
 
 pub(crate) async fn api_health(State(state): State<AppState>) -> impl IntoResponse {

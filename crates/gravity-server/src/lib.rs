@@ -3,6 +3,7 @@ pub mod auth;
 mod handlers;
 mod ws;
 
+use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::sync::Arc;
 
 use axum::extract::{Extension, Request, State};
@@ -19,10 +20,47 @@ use tower_http::trace::TraceLayer;
 pub use auth::{AuthConfig, SESSION_COOKIE_NAME};
 use handlers::SessionJsonCache;
 
+#[derive(Clone, Debug)]
+pub struct NetworkInfo {
+    pub bind_addr: SocketAddr,
+    pub lan_origin: Option<String>,
+    pub public_origin: Option<String>,
+    pub is_loopback_only: bool,
+}
+
+impl NetworkInfo {
+    pub fn from_bind(bind_addr: SocketAddr, public_url: Option<String>) -> Self {
+        let is_loopback_only = bind_addr.ip().is_loopback();
+        let lan_origin = detect_lan_ipv4().map(|ip| format!("http://{ip}:{}", bind_addr.port()));
+        let public_origin = public_url
+            .map(|u| u.trim().trim_end_matches('/').to_string())
+            .filter(|u| !u.is_empty());
+        Self {
+            bind_addr,
+            lan_origin,
+            public_origin,
+            is_loopback_only,
+        }
+    }
+}
+
+fn detect_lan_ipv4() -> Option<IpAddr> {
+    let sock = UdpSocket::bind("0.0.0.0:0").ok()?;
+    sock.connect("1.1.1.1:80").ok()?;
+    let ip = sock.local_addr().ok()?.ip();
+    match ip {
+        IpAddr::V4(v4) if !v4.is_loopback() && !v4.is_link_local() && !v4.is_unspecified() => {
+            Some(IpAddr::V4(v4))
+        }
+        _ => None,
+    }
+}
+
 #[derive(Clone)]
 pub struct AppState {
     pub runtime: Arc<HubRuntime>,
     pub auth: AuthConfig,
+    pub network: NetworkInfo,
 }
 
 async fn auth_middleware(State(state): State<AppState>, req: Request, next: Next) -> Response {

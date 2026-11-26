@@ -7,7 +7,7 @@ use futures_util::{SinkExt, StreamExt};
 use gravity_adapter::{AgentAdapter, AntigravityAcpAdapter, discover_agy_binary};
 use gravity_core::HubRuntime;
 use gravity_protocol::{ClientWsMessage, HubEvent, HubEventPayload};
-use gravity_server::{AppState, AuthConfig, build_router};
+use gravity_server::{AppState, AuthConfig, NetworkInfo, build_router};
 use gravity_vault::{VaultRoots, read_transcript_file, scan_all_sessions};
 use serde::Serialize;
 use sysinfo::{Pid, ProcessesToUpdate, System};
@@ -211,12 +211,13 @@ async fn run_compliance_audit() -> Result<ComplianceReport, Box<dyn std::error::
     let db_path = tmp.path().join("state.db");
     let runtime = HubRuntime::start(&db_path, None, None, None).await?;
     let token = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".to_string();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
     let state = AppState {
         runtime,
         auth: AuthConfig::from_token(token.clone()),
+        network: NetworkInfo::from_bind(addr, None),
     };
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-    let addr = listener.local_addr()?;
     let server = tokio::spawn(async move {
         let _ = axum::serve(listener, build_router(state)).await;
     });
@@ -267,7 +268,7 @@ async fn run_compliance_audit() -> Result<ComplianceReport, Box<dyn std::error::
         .to_string();
     let pair_cookie_httponly = pair_resp.status().is_success()
         && set_cookie.contains("HttpOnly")
-        && set_cookie.contains("SameSite=Strict");
+        && (set_cookie.contains("SameSite=Lax") || set_cookie.contains("SameSite=Strict"));
     if !pair_cookie_httponly {
         failures.push(format!(
             "pair cookie missing HttpOnly/SameSite: {set_cookie}"
@@ -311,13 +312,13 @@ async fn run_ws_relay_benchmark() -> Result<WsRelayBenchReport, Box<dyn std::err
     let db_path = tmp.path().join("state.db");
     let runtime = HubRuntime::start(&db_path, None, None, None).await?;
     let token = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210".to_string();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
     let state = AppState {
         runtime: Arc::clone(&runtime),
         auth: AuthConfig::from_token(token.clone()),
+        network: NetworkInfo::from_bind(addr, None),
     };
-
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-    let addr = listener.local_addr()?;
     let server = tokio::spawn(async move {
         let _ = axum::serve(listener, build_router(state)).await;
     });
