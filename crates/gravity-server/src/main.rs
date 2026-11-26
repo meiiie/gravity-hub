@@ -5,7 +5,7 @@ use std::sync::Arc;
 use clap::{Parser, Subcommand};
 use gravity_adapter::{AgentAdapter, AntigravityAcpAdapter, discover_agy_binary};
 use gravity_core::HubRuntime;
-use gravity_server::{AppState, AuthConfig, NetworkInfo, build_router};
+use gravity_server::{AppState, AuthConfig, IosInstallerState, NetworkInfo, build_router};
 use gravity_vault::VaultRoots;
 use tokio::sync::mpsc;
 use tracing::{info, warn};
@@ -51,6 +51,9 @@ enum Commands {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = isideload::init();
+
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env()
@@ -125,6 +128,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 runtime,
                 auth: auth.clone(),
                 network: network.clone(),
+                ios_installer: IosInstallerState::new(data_root.clone()),
             };
             let app = build_router(state);
 

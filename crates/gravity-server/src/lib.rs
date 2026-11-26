@@ -1,12 +1,13 @@
 pub mod assets;
 pub mod auth;
 mod handlers;
+pub mod ios_installer;
 mod ws;
 
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::sync::Arc;
 
-use axum::extract::{Extension, Request, State};
+use axum::extract::{DefaultBodyLimit, Extension, Request, State};
 use axum::http::StatusCode;
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -19,6 +20,7 @@ use tower_http::trace::TraceLayer;
 
 pub use auth::{AuthConfig, SESSION_COOKIE_NAME};
 use handlers::SessionJsonCache;
+pub use ios_installer::IosInstallerState;
 
 #[derive(Clone, Debug)]
 pub struct NetworkInfo {
@@ -61,6 +63,7 @@ pub struct AppState {
     pub runtime: Arc<HubRuntime>,
     pub auth: AuthConfig,
     pub network: NetworkInfo,
+    pub ios_installer: IosInstallerState,
 }
 
 async fn auth_middleware(State(state): State<AppState>, req: Request, next: Next) -> Response {
@@ -115,6 +118,28 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/approvals/{request_id}",
             post(handlers::api_respond_approval),
+        )
+        .route("/api/ios/status", get(ios_installer::api_ios_status))
+        .route(
+            "/api/ios/upload-ipa",
+            post(ios_installer::api_ios_upload_ipa)
+                .layer(DefaultBodyLimit::max(125 * 1024 * 1024)),
+        )
+        .route(
+            "/api/ios/fetch-github-ipa",
+            post(ios_installer::api_ios_fetch_github_ipa),
+        )
+        .route(
+            "/api/ios/install/start",
+            post(ios_installer::api_ios_install_start),
+        )
+        .route(
+            "/api/ios/install/2fa",
+            post(ios_installer::api_ios_install_2fa),
+        )
+        .route(
+            "/api/ios/install/reset",
+            post(ios_installer::api_ios_install_reset),
         )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),

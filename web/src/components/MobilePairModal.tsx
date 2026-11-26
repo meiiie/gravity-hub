@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Check, Copy, Globe, Smartphone, Wifi, X } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Globe, QrCode, Smartphone, Usb, Wifi, X } from 'lucide-react';
 import { api, type PairInfoResponse } from '../api';
 import { useDismissible } from '../hooks/useDismissible';
+import { IosInstallerPanel } from './IosInstallerPanel';
 import { QrCodeSvg } from './QrCodeSvg';
 
 export function MobilePairModal({
@@ -11,6 +12,7 @@ export function MobilePairModal({
   open: boolean;
   onClose: () => void;
 }) {
+  const [tab, setTab] = useState<'qr' | 'install'>('install');
   const [info, setInfo] = useState<PairInfoResponse | null>(null);
   const [originInput, setOriginInput] = useState(() => window.location.origin);
   const [copiedUrl, setCopiedUrl] = useState(false);
@@ -65,13 +67,13 @@ export function MobilePairModal({
         role="dialog"
         aria-modal="true"
         aria-label="Kết nối điện thoại"
-        className="relative z-10 w-full sm:max-w-md max-h-[92dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-5 shadow-[var(--shadow-modal)] space-y-4"
+        className="relative z-10 w-full sm:max-w-[460px] max-h-[92dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-5 shadow-[var(--shadow-modal)] space-y-4"
       >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Smartphone className="h-4 w-4 text-[var(--ink-secondary)]" />
             <h2 className="text-[14.5px] font-semibold text-[var(--ink-primary)]">
-              Kết nối & cài trên điện thoại
+              Ứng dụng iOS &amp; Kết nối điện thoại
             </h2>
           </div>
           <button
@@ -84,99 +86,134 @@ export function MobilePairModal({
           </button>
         </div>
 
-        {(info?.publicOrigin || info?.lanOrigin) && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {info.publicOrigin && (
-              <button
-                type="button"
-                onClick={() => setOriginInput(info.publicOrigin!)}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition ${
-                  cleanOrigin === info.publicOrigin
-                    ? 'border-[var(--border-focus)] bg-[var(--bg-active)] text-[var(--ink-primary)]'
-                    : 'border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]'
-                }`}
-              >
-                <Globe className="h-3 w-3 text-[var(--status-success)]" />
-                <span>HTTPS (4G/Wi-Fi)</span>
-              </button>
-            )}
-            {info.lanOrigin && (
-              <button
-                type="button"
-                onClick={() => setOriginInput(info.lanOrigin!)}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition ${
-                  cleanOrigin === info.lanOrigin
-                    ? 'border-[var(--border-focus)] bg-[var(--bg-active)] text-[var(--ink-primary)]'
-                    : 'border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]'
-                }`}
-              >
-                <Wifi className="h-3 w-3" />
-                <span>Wi-Fi nội bộ ({info.lanOrigin.replace(/^https?:\/\//, '')})</span>
-              </button>
-            )}
-          </div>
-        )}
-
-        <div className="flex flex-col items-center gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-4 px-3">
-          {token ? (
-            <QrCodeSvg value={pairUrl} className="h-44 w-44 rounded-xl bg-white p-2.5" />
-          ) : (
-            <div className="h-44 w-44 rounded-xl bg-[var(--bg-hover)] animate-pulse" />
-          )}
+        <div className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-1 text-[12px]">
           <button
             type="button"
-            disabled={!token}
-            onClick={() => copyText(pairUrl, setCopiedUrl)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--cta-fill)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--cta-ink)] transition hover:bg-[var(--cta-fill-hover)] disabled:opacity-40"
+            data-mobile-tab="install"
+            onClick={() => setTab('install')}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 font-medium transition ${
+              tab === 'install'
+                ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                : 'text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]'
+            }`}
           >
-            {copiedUrl ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-            <span>{copiedUrl ? 'Đã chép liên kết ghép nối' : 'Sao chép liên kết ghép nối'}</span>
+            <Usb className="h-3.5 w-3.5" />
+            <span>Cài App iOS (USB)</span>
           </button>
-          <p className="text-center text-[11px] leading-relaxed text-[var(--ink-muted)]">
-            {isHttpsOrigin
-              ? 'iPhone: Safari → Chia sẻ → Thêm vào Màn hình chính · Android: Chrome → Cài đặt ứng dụng'
-              : 'Mở bằng điện thoại cùng Wi-Fi, hoặc dán link HTTPS để bật cài đặt ứng dụng PWA đầy đủ.'}
-          </p>
+          <button
+            type="button"
+            data-mobile-tab="qr"
+            onClick={() => setTab('qr')}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 font-medium transition ${
+              tab === 'qr'
+                ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                : 'text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]'
+            }`}
+          >
+            <QrCode className="h-3.5 w-3.5" />
+            <span>Mã QR ghép nối</span>
+          </button>
         </div>
 
-        {isLocalhostOrigin && (
-          <div className="flex items-start gap-2 rounded-lg border border-[var(--status-approval)]/35 bg-[var(--status-approval-bg)] px-3 py-2 text-[11.5px] text-[var(--status-approval-ink)]">
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--status-approval)]" />
-            <span>
-              Địa chỉ <code className="font-mono">127.0.0.1</code> chỉ mở được trên máy tính này. Hãy chọn Wi-Fi nội bộ hoặc dán link HTTPS từ <code className="font-mono">cloudflared</code> bên dưới.
-            </span>
+        {tab === 'install' ? (
+          <IosInstallerPanel active={open && tab === 'install'} onSwitchToQr={() => setTab('qr')} />
+        ) : (
+          <div className="space-y-4">
+            {(info?.publicOrigin || info?.lanOrigin) && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {info.publicOrigin && (
+                  <button
+                    type="button"
+                    onClick={() => setOriginInput(info.publicOrigin!)}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition ${
+                      cleanOrigin === info.publicOrigin
+                        ? 'border-[var(--border-focus)] bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                        : 'border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]'
+                    }`}
+                  >
+                    <Globe className="h-3 w-3 text-[var(--status-success)]" />
+                    <span>HTTPS (4G/Wi-Fi)</span>
+                  </button>
+                )}
+                {info.lanOrigin && (
+                  <button
+                    type="button"
+                    onClick={() => setOriginInput(info.lanOrigin!)}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition ${
+                      cleanOrigin === info.lanOrigin
+                        ? 'border-[var(--border-focus)] bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                        : 'border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]'
+                    }`}
+                  >
+                    <Wifi className="h-3 w-3" />
+                    <span>Wi-Fi nội bộ ({info.lanOrigin.replace(/^https?:\/\//, '')})</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="flex flex-col items-center gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-4 px-3">
+              {token ? (
+                <QrCodeSvg value={pairUrl} className="h-44 w-44 rounded-xl bg-white p-2.5" />
+              ) : (
+                <div className="h-44 w-44 rounded-xl bg-[var(--bg-hover)] animate-pulse" />
+              )}
+              <button
+                type="button"
+                disabled={!token}
+                onClick={() => copyText(pairUrl, setCopiedUrl)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--cta-fill)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--cta-ink)] transition hover:bg-[var(--cta-fill-hover)] disabled:opacity-40"
+              >
+                {copiedUrl ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                <span>{copiedUrl ? 'Đã chép liên kết ghép nối' : 'Sao chép liên kết ghép nối'}</span>
+              </button>
+              <p className="text-center text-[11px] leading-relaxed text-[var(--ink-muted)]">
+                {isHttpsOrigin
+                  ? 'Mở app GravityHub trên iPhone và quét mã QR này để kết nối tự động.'
+                  : 'Mở app GravityHub trên cùng mạng Wi-Fi, hoặc dán link HTTPS để điều khiển qua 4G/5G.'}
+              </p>
+            </div>
+
+            {isLocalhostOrigin && (
+              <div className="flex items-start gap-2 rounded-lg border border-[var(--status-approval)]/35 bg-[var(--status-approval-bg)] px-3 py-2 text-[11.5px] text-[var(--status-approval-ink)]">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--status-approval)]" />
+                <span>
+                  Địa chỉ <code className="font-mono">127.0.0.1</code> chỉ mở được trên máy tính này. Hãy chọn Wi-Fi nội bộ hoặc dán link HTTPS từ <code className="font-mono">cloudflared</code>.
+                </span>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <label className="block text-[11.5px] font-medium text-[var(--ink-secondary)]">
+                Địa chỉ truy cập (dán link Cloudflare Tunnel / Tailscale để cập nhật QR)
+              </label>
+              <input
+                type="url"
+                value={originInput}
+                onChange={(e) => setOriginInput(e.target.value)}
+                placeholder="https://example.trycloudflare.com"
+                className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-[16px] sm:text-[12px] text-[var(--ink-primary)] outline-none focus:border-[var(--border-focus)]"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11.5px] text-[var(--ink-muted)]">
+                <span>Lệnh mở HTTPS từ xa qua 4G/5G</span>
+                <button
+                  type="button"
+                  onClick={() => copyText(tunnelCmd, setCopiedCmd)}
+                  className="inline-flex items-center gap-1 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                >
+                  {copiedCmd ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                  <span>{copiedCmd ? 'Đã chép' : 'Chép lệnh'}</span>
+                </button>
+              </div>
+              <pre className="m-0 overflow-x-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-code-block)] px-3 py-2 font-mono text-[11.5px] text-[var(--ink-secondary)]">
+                {tunnelCmd}
+              </pre>
+            </div>
           </div>
         )}
-
-        <div className="space-y-1.5">
-          <label className="block text-[11.5px] font-medium text-[var(--ink-secondary)]">
-            Địa chỉ truy cập (dán link Cloudflare Tunnel / Tailscale để cập nhật QR)
-          </label>
-          <input
-            type="url"
-            value={originInput}
-            onChange={(e) => setOriginInput(e.target.value)}
-            placeholder="https://example.trycloudflare.com"
-            className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-[16px] sm:text-[12px] text-[var(--ink-primary)] outline-none focus:border-[var(--border-focus)]"
-          />
-        </div>
-
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-[11.5px] text-[var(--ink-muted)]">
-            <span>Lệnh mở HTTPS từ xa qua 4G/5G</span>
-            <button
-              type="button"
-              onClick={() => copyText(tunnelCmd, setCopiedCmd)}
-              className="inline-flex items-center gap-1 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-            >
-              {copiedCmd ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-              <span>{copiedCmd ? 'Đã chép' : 'Chép lệnh'}</span>
-            </button>
-          </div>
-          <pre className="m-0 overflow-x-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-code-block)] px-3 py-2 font-mono text-[11.5px] text-[var(--ink-secondary)]">
-            {tunnelCmd}
-          </pre>
-        </div>
       </div>
     </div>
   );

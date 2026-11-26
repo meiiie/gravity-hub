@@ -7,7 +7,7 @@ use futures_util::{SinkExt, StreamExt};
 use gravity_adapter::{AgentAdapter, AntigravityAcpAdapter, discover_agy_binary};
 use gravity_core::HubRuntime;
 use gravity_protocol::{ClientWsMessage, HubEvent, HubEventPayload};
-use gravity_server::{AppState, AuthConfig, NetworkInfo, build_router};
+use gravity_server::{AppState, AuthConfig, IosInstallerState, NetworkInfo, build_router};
 use gravity_vault::{VaultRoots, read_transcript_file, scan_all_sessions};
 use serde::Serialize;
 use sysinfo::{Pid, ProcessesToUpdate, System};
@@ -217,6 +217,7 @@ async fn run_compliance_audit() -> Result<ComplianceReport, Box<dyn std::error::
         runtime,
         auth: AuthConfig::from_token(token.clone()),
         network: NetworkInfo::from_bind(addr, None),
+        ios_installer: IosInstallerState::new(tmp.path().to_path_buf()),
     };
     let server = tokio::spawn(async move {
         let _ = axum::serve(listener, build_router(state)).await;
@@ -318,6 +319,7 @@ async fn run_ws_relay_benchmark() -> Result<WsRelayBenchReport, Box<dyn std::err
         runtime: Arc::clone(&runtime),
         auth: AuthConfig::from_token(token.clone()),
         network: NetworkInfo::from_bind(addr, None),
+        ios_installer: IosInstallerState::new(tmp.path().to_path_buf()),
     };
     let server = tokio::spawn(async move {
         let _ = axum::serve(listener, build_router(state)).await;

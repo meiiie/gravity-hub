@@ -108,7 +108,7 @@ export function HostStatusFooter({
                 className="gh-pressable flex items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 py-1.5 text-[11.5px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
               >
                 <QrCode className="h-3.5 w-3.5" />
-                <span>{isNativeIosApp() ? 'Đổi máy chủ' : 'Mã QR'}</span>
+                <span>{isNativeIosApp() ? 'Đổi máy chủ' : 'Cài iOS / QR'}</span>
               </button>
               <button
                 type="button"

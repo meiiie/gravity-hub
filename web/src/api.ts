@@ -43,9 +43,98 @@ export interface PairInfoResponse {
   isLoopbackOnly?: boolean;
 }
 
+export interface ConnectedIosDevice {
+  udid: string;
+  name: string;
+  iosVersion: string | null;
+  productType: string | null;
+  connectionType: string;
+  paired: boolean;
+}
+
+export interface LocalIpaInfo {
+  path: string;
+  fileName: string;
+  sizeBytes: number;
+  sha256Short: string;
+  updatedAt: string | null;
+}
+
+export interface TwoFactorTrustedNumber {
+  id: number;
+  numberWithDialCode: string;
+  lastTwoDigits: string;
+  pushMode: string;
+}
+
+export interface TwoFactorPromptView {
+  sms: boolean;
+  unknown: boolean;
+  lastError: string | null;
+  selectedNumberId: number | null;
+  numbers: TwoFactorTrustedNumber[];
+}
+
+export interface IosInstallJobSnapshot {
+  phase: 'idle' | 'authenticating' | 'waiting_2fa' | 'provisioning' | 'signing' | 'installing' | 'done' | 'error';
+  progressPct: number;
+  message: string;
+  deviceUdid: string | null;
+  deviceName: string | null;
+  twoFactor: TwoFactorPromptView | null;
+  error: string | null;
+  updatedAt: string;
+}
+
+export interface IosInstallerStatusResponse {
+  usbmuxdAvailable: boolean;
+  devices: ConnectedIosDevice[];
+  ipa: LocalIpaInfo | null;
+  job: IosInstallJobSnapshot;
+}
+
 export const api = {
   authStatus: () => apiFetch<{ authenticated: boolean }>('/api/auth/status'),
   pairInfo: () => apiFetch<PairInfoResponse>('/api/auth/pair-info'),
+  iosStatus: () => apiFetch<IosInstallerStatusResponse>('/api/ios/status'),
+  iosUploadIpa: async (file: File): Promise<{ ok: boolean; ipa: LocalIpaInfo | null }> => {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    const res = await fetch('/api/ios/upload-ipa', {
+      method: 'POST',
+      credentials: 'include',
+      body: form,
+    });
+    if (res.status === 401) throw new Error('UNAUTHORIZED');
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(typeof data.error === 'string' ? data.error : `HTTP ${res.status}`);
+    }
+    return data as { ok: boolean; ipa: LocalIpaInfo | null };
+  },
+  iosFetchGithubIpa: (repo?: string) =>
+    apiFetch<{ ok: boolean; runId?: number; ipa: LocalIpaInfo | null }>('/api/ios/fetch-github-ipa', {
+      method: 'POST',
+      body: JSON.stringify({ repo: repo?.trim() || undefined }),
+    }),
+  iosInstallStart: (payload: { udid: string; appleId: string; password: string; ipaPath?: string }) =>
+    apiFetch<{ ok: boolean; job: IosInstallJobSnapshot }>('/api/ios/install/start', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  iosInstall2fa: (payload: {
+    action: 'submit' | 'resend' | 'send_devices' | 'send_sms' | 'abort';
+    code?: string;
+    numberId?: number;
+  }) =>
+    apiFetch<{ ok: boolean }>('/api/ios/install/2fa', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  iosInstallReset: () =>
+    apiFetch<{ ok: boolean; job: IosInstallJobSnapshot }>('/api/ios/install/reset', {
+      method: 'POST',
+    }),
   pair: (token: string) =>
     apiFetch<{ ok: boolean }>('/api/auth/pair', {
       method: 'POST',
