@@ -21,6 +21,8 @@ export interface ModelMenuEntry {
   value: string;
   /** Whether this model accepts adjustable `thought_level` (Low/Medium/High/Extra High). */
   supportsEffort: boolean;
+  /** Exact `thought_level` values supported by this model (`agy models` truth). */
+  supportedEfforts?: readonly string[];
   /** Default effort preview label shown beside inactive effort-capable rows. */
   defaultEffortLabel?: string;
   /** Present on the grouped `Orchestrator` row containing Neon/Carbon/Argon variants. */
@@ -30,14 +32,19 @@ export interface ModelMenuEntry {
 
 interface ModelMetadata {
   supportsEffort: boolean;
+  supportedEfforts?: readonly string[];
   defaultEffortLabel?: string;
   badge?: ModelBadgeMeta;
   order: number;
 }
 
+const EFFORTS_4 = ['low', 'medium', 'high', 'xhigh'] as const;
+const EFFORTS_3 = ['low', 'medium', 'high'] as const;
+
 const MODEL_META: Record<string, ModelMetadata> = {
   'gemini-4-neon': {
     supportsEffort: true,
+    supportedEfforts: EFFORTS_4,
     defaultEffortLabel: 'High',
     badge: {
       kind: 'new',
@@ -48,6 +55,7 @@ const MODEL_META: Record<string, ModelMetadata> = {
   },
   'gemini-4-carbon': {
     supportsEffort: true,
+    supportedEfforts: EFFORTS_3,
     defaultEffortLabel: 'Medium',
     badge: {
       kind: 'new',
@@ -58,6 +66,7 @@ const MODEL_META: Record<string, ModelMetadata> = {
   },
   'gemini-4-argon': {
     supportsEffort: true,
+    supportedEfforts: EFFORTS_3,
     defaultEffortLabel: 'Medium',
     badge: {
       kind: 'leaving',
@@ -68,6 +77,7 @@ const MODEL_META: Record<string, ModelMetadata> = {
   },
   'gemini-4-hydrogen': {
     supportsEffort: true,
+    supportedEfforts: EFFORTS_4,
     defaultEffortLabel: 'Medium',
     badge: {
       kind: 'new',
@@ -78,21 +88,25 @@ const MODEL_META: Record<string, ModelMetadata> = {
   },
   'gemini-pro-orchestrator-neon': {
     supportsEffort: true,
+    supportedEfforts: EFFORTS_4,
     defaultEffortLabel: 'High',
     order: 50,
   },
   'gemini-pro-orchestrator': {
     supportsEffort: true,
+    supportedEfforts: EFFORTS_3,
     defaultEffortLabel: 'High',
     order: 51,
   },
   'gemini-pro-orchestrator-argon': {
     supportsEffort: true,
+    supportedEfforts: EFFORTS_3,
     defaultEffortLabel: 'High',
     order: 52,
   },
   'gemini-3.8-flash': {
     supportsEffort: true,
+    supportedEfforts: EFFORTS_3,
     defaultEffortLabel: 'Medium',
     badge: {
       kind: 'leaving',
@@ -185,6 +199,7 @@ export function buildModelMenuEntries(modelOption: ConfigOption): ModelMenuEntry
         label: choice.name,
         value: choice.value,
         supportsEffort: modelSupportsThinkingEffort(choice.value),
+        supportedEfforts: meta?.supportedEfforts,
         defaultEffortLabel: meta?.defaultEffortLabel,
         badge: meta?.badge,
       },
@@ -206,6 +221,7 @@ export function buildModelMenuEntries(modelOption: ConfigOption): ModelMenuEntry
         label: 'Orchestrator',
         value: activeVariant.value,
         supportsEffort: true,
+        supportedEfforts: MODEL_META[activeVariant.value]?.supportedEfforts ?? EFFORTS_4,
         defaultEffortLabel: `${activeVariant.label} High`,
         orchestratorVariants: variants,
         badge: {

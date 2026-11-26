@@ -8,10 +8,13 @@ import {
   FileCheck2,
   Gauge,
   Info,
+  Loader2,
   Lock,
   Shield,
   ShieldAlert,
+  Sparkles,
 } from 'lucide-react';
+import { api } from '../../api';
 import {
   buildModelMenuEntries,
   formatEffortLabel,
@@ -20,7 +23,10 @@ import {
   type ModelMenuEntry,
 } from '../../domain/model-catalog';
 import { useDismissible } from '../../hooks/useDismissible';
-import type { ConfigOption } from '../../types';
+import type { ConfigOption, UsageSummaryResponse } from '../../types';
+
+let cachedUsage: { at: number; data: UsageSummaryResponse } | null = null;
+const USAGE_CLIENT_TTL_MS = 10_000;
 
 export interface ComposerUsageInfo {
   contextUsed?: number | null;
@@ -73,6 +79,10 @@ export function ModelAndEffortPopover({
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const [submenuTopPx, setSubmenuTopPx] = useState<number>(0);
   const [mobileExpandedKey, setMobileExpandedKey] = useState<string | null>(null);
+  const [usageData, setUsageData] = useState<UsageSummaryResponse | null>(
+    () => cachedUsage?.data ?? null
+  );
+  const [usageLoading, setUsageLoading] = useState(false);
 
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -83,6 +93,29 @@ export function ModelAndEffortPopover({
     setMobileExpandedKey(null);
   }, []);
   useDismissible(open, close, wrapRef);
+
+  useEffect(() => {
+    if (!open || hoveredKey !== '__usage__') return;
+    if (cachedUsage && Date.now() - cachedUsage.at < USAGE_CLIENT_TTL_MS) {
+      setUsageData(cachedUsage.data);
+      return;
+    }
+    let active = true;
+    setUsageLoading(true);
+    api
+      .usage()
+      .then((res) => {
+        cachedUsage = { at: Date.now(), data: res };
+        if (active) setUsageData(res);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setUsageLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, hoveredKey]);
 
   const entries = useMemo(() => buildModelMenuEntries(modelOption), [modelOption]);
   const trigger = useMemo(
@@ -355,7 +388,12 @@ export function ModelAndEffortPopover({
                                 Thinking effort
                               </div>
                               <div className="grid grid-cols-4 gap-1">
-                                {effortOption.options.map((choice) => {
+                                {(entry.supportedEfforts
+                                  ? effortOption.options.filter((c) =>
+                                      entry.supportedEfforts!.includes(c.value)
+                                    )
+                                  : effortOption.options
+                                ).map((choice) => {
                                   const eActive =
                                     isSelected && choice.value === effortOption.currentValue;
                                   return (
@@ -418,10 +456,11 @@ export function ModelAndEffortPopover({
               {showUsagePane && (
                 <div className="mt-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/80 p-2.5 text-[11.5px] space-y-1.5 sm:hidden">
                   <UsageCardBody
-                    triggerLabel={`${trigger.primary}${trigger.secondary ? ` · ${trigger.secondary}` : ''}`}
+                    usageData={usageData}
+                    loading={usageLoading}
                     contextPct={contextPct}
                     usageInfo={usageInfo}
-                    onOpenInspector={
+                    onOpenModelsUsage={
                       onOpenUsageInspector
                         ? () => {
                             close();
@@ -490,7 +529,12 @@ export function ModelAndEffortPopover({
                 </div>
 
                 <div className="space-y-0.5">
-                  {effortOption.options.map((choice) => {
+                  {(hoveredEntry.supportedEfforts
+                    ? effortOption.options.filter((c) =>
+                        hoveredEntry.supportedEfforts!.includes(c.value)
+                      )
+                    : effortOption.options
+                  ).map((choice) => {
                     const isSelectedPair =
                       hoveredEntry.key === activeEntryKey &&
                       choice.value === effortOption.currentValue;
@@ -519,18 +563,19 @@ export function ModelAndEffortPopover({
               </div>
             )}
 
-            {/* Desktop Cascading Right Usage Card */}
+            {/* Desktop Cascading Right Usage & Quota Card */}
             {showUsagePane && (
               <div
                 data-usage-submenu
-                className="gh-popover-right hidden sm:block absolute left-full bottom-0 ml-1.5 z-50 w-[230px] rounded-[13px] bg-[var(--bg-elevated)] p-3 shadow-[var(--shadow-popover)] text-[12px]"
+                className="gh-popover-right hidden sm:block absolute left-full bottom-0 ml-1.5 z-50 w-[278px] rounded-[13px] bg-[var(--bg-elevated)] p-3 shadow-[var(--shadow-popover)] text-[12px]"
               >
                 <div aria-hidden="true" className="absolute -left-2.5 inset-y-0 w-3" />
                 <UsageCardBody
-                  triggerLabel={`${trigger.primary}${trigger.secondary ? ` · ${trigger.secondary}` : ''}`}
+                  usageData={usageData}
+                  loading={usageLoading}
                   contextPct={contextPct}
                   usageInfo={usageInfo}
-                  onOpenInspector={
+                  onOpenModelsUsage={
                     onOpenUsageInspector
                       ? () => {
                           close();
@@ -549,74 +594,107 @@ export function ModelAndEffortPopover({
 }
 
 function UsageCardBody({
-  triggerLabel,
+  usageData,
+  loading,
   contextPct,
   usageInfo,
-  onOpenInspector,
+  onOpenModelsUsage,
 }: {
-  triggerLabel: string;
+  usageData: UsageSummaryResponse | null;
+  loading: boolean;
   contextPct: number | null;
   usageInfo?: ComposerUsageInfo;
-  onOpenInspector?: () => void;
+  onOpenModelsUsage?: () => void;
 }) {
+  const topModels = (usageData?.models ?? []).slice(0, 4);
+  const maxOut = Math.max(
+    1,
+    ...topModels.map((m) => (m.outputTokens5h > 0 ? m.outputTokens5h : m.outputTokens24h))
+  );
+
   return (
     <div className="space-y-2.5">
-      <div className="flex items-center justify-between">
-        <span className="text-[11.5px] font-medium text-[var(--ink-muted)]">Session Usage</span>
-        <span className="font-mono text-[10.5px] text-[var(--ink-muted)]">
-          agy {usageInfo?.agyVersion ?? '1.5'}
+      <div className="flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--ink-primary)]">
+          <Sparkles className="h-3.5 w-3.5 text-[#8ab4f8]" />
+          <span>{usageData?.planName ?? 'Antigravity Plan'}</span>
         </span>
-      </div>
-
-      <div className="rounded-lg bg-[var(--bg-canvas)]/75 px-2.5 py-2 space-y-1.5">
-        <div className="truncate text-[12px] font-medium text-[var(--ink-primary)]">
-          {triggerLabel}
-        </div>
-        {contextPct !== null && usageInfo?.contextUsed != null && usageInfo?.contextLimit ? (
-          <div className="space-y-1">
-            <div className="flex items-center justify-between text-[11px] tabular-nums text-[var(--ink-muted)]">
-              <span>Context window</span>
-              <span className="font-mono text-[var(--ink-secondary)]">
-                {formatCompactTokens(usageInfo.contextUsed)} / {formatCompactTokens(usageInfo.contextLimit)} ({contextPct}%)
-              </span>
-            </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-active)]">
-              <div
-                style={{ width: `${Math.max(2, contextPct)}%` }}
-                className={`h-full rounded-full transition-all duration-300 ${
-                  contextPct >= 85
-                    ? 'bg-[var(--status-error)]'
-                    : contextPct >= 65
-                      ? 'bg-[var(--status-working-accent)]'
-                      : 'bg-[var(--ink-secondary)]'
-                }`}
-              />
-            </div>
-          </div>
-        ) : (
-          <div className="text-[11px] text-[var(--ink-muted)]">
-            Sẵn sàng cho lượt hội thoại mới
-          </div>
+        {usageData?.availableCredits != null && (
+          <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-[10.5px] tabular-nums text-[var(--ink-secondary)]">
+            {usageData.availableCredits} credits
+          </span>
         )}
       </div>
 
-      {usageInfo?.totalSessions != null && (
-        <div className="flex items-center justify-between text-[11.5px] text-[var(--ink-muted)] tabular-nums">
-          <span>Phiên trên máy</span>
+      {loading && !usageData ? (
+        <div className="flex items-center gap-2 py-3 text-[11.5px] text-[var(--ink-muted)]">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          <span>Đang tổng hợp mức dùng 5 giờ...</span>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+            <span>5h rolling window</span>
+            <span className="font-mono text-[var(--ink-secondary)]">
+              {usageData?.totalCalls5h ?? 0} calls · {formatCompactTokens(usageData?.totalOutput5h ?? 0)} out
+            </span>
+          </div>
+
+          {topModels.length > 0 ? (
+            <div className="space-y-1.5 rounded-lg bg-[var(--bg-canvas)]/75 p-2">
+              {topModels.map((m) => {
+                const calls = m.calls5h > 0 ? m.calls5h : m.calls24h;
+                const outTok = m.calls5h > 0 ? m.outputTokens5h : m.outputTokens24h;
+                const windowTag = m.calls5h > 0 ? '5h' : '24h';
+                const pct =
+                  m.cachedQuotaPct != null
+                    ? m.cachedQuotaPct
+                    : Math.max(8, Math.round((outTok / maxOut) * 100));
+                return (
+                  <div key={m.modelKey} className="space-y-0.5">
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="truncate font-medium text-[var(--ink-body)]">
+                        {m.displayName}
+                      </span>
+                      <span className="shrink-0 font-mono text-[10.5px] tabular-nums text-[var(--ink-muted)]">
+                        {calls}× · {formatCompactTokens(outTok)} ({windowTag})
+                      </span>
+                    </div>
+                    <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--bg-active)]">
+                      <div
+                        style={{ width: `${pct}%` }}
+                        className="h-full rounded-full bg-[#8ab4f8]/80"
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="rounded-lg bg-[var(--bg-canvas)]/75 px-2.5 py-2 text-[11px] text-[var(--ink-muted)]">
+              Chưa có lượt gọi model nào trong 24 giờ qua.
+            </div>
+          )}
+        </div>
+      )}
+
+      {contextPct !== null && usageInfo?.contextUsed != null && usageInfo?.contextLimit && (
+        <div className="flex items-center justify-between text-[11px] tabular-nums text-[var(--ink-muted)]">
+          <span>Context phiên này</span>
           <span className="font-mono text-[var(--ink-secondary)]">
-            {usageInfo.totalSessions} ({usageInfo.activeSessions ?? 0} chạy)
+            {formatCompactTokens(usageInfo.contextUsed)} / {formatCompactTokens(usageInfo.contextLimit)} ({contextPct}%)
           </span>
         </div>
       )}
 
-      {onOpenInspector && (
+      {onOpenModelsUsage && (
         <button
           type="button"
-          onClick={onOpenInspector}
-          className="gh-pressable-subtle flex w-full items-center justify-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 py-1.5 text-[11.5px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+          onClick={onOpenModelsUsage}
+          className="gh-pressable-subtle flex w-full items-center justify-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-hover)]/65 py-1.5 text-[11.5px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
         >
-          <span>Mở chi tiết phiên</span>
-          <ChevronRight className="h-3 w-3" />
+          <span>Models &amp; Usage</span>
+          <ChevronRight className="h-3.5 w-3.5" />
         </button>
       )}
     </div>

@@ -14,12 +14,14 @@ use gravity_adapter::{AdapterError, AdapterEvent, AgentAdapter};
 use gravity_protocol::{
     ApprovalRequest, ConfigOption, CustomizationsResponse, HubEventPayload, HubHealthResponse,
     HubSettings, ProjectGroup, RunStatus, SessionDetail, SessionOrigin, SessionSummary,
-    SlashCommandInfo, TimelineItem, WorkspaceFileEntry, WorkspaceGitInfo, normalize_workspace_path,
+    SlashCommandInfo, TimelineItem, UsageSummaryResponse, WorkspaceFileEntry, WorkspaceGitInfo,
+    normalize_workspace_path,
 };
 use gravity_vault::{
-    RegisteredProject, VaultRoots, VaultWatcherHandle, detect_user_display_name,
-    discover_registered_projects, ensure_cli_project_dir, inspect_git_info, load_customizations,
-    read_transcript_file, search_workspace_files, start_vault_watcher,
+    RegisteredProject, VaultRoots, VaultWatcherHandle, collect_usage_summary,
+    detect_user_display_name, discover_registered_projects, ensure_cli_project_dir,
+    inspect_git_info, load_customizations, read_transcript_file, search_workspace_files,
+    start_vault_watcher,
 };
 use thiserror::Error;
 use tokio::sync::{Mutex, RwLock, broadcast, mpsc};
@@ -72,6 +74,7 @@ pub(crate) struct LiveSessionState {
 }
 
 const REGISTERED_PROJECTS_TTL: std::time::Duration = std::time::Duration::from_secs(5);
+const USAGE_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(10);
 
 pub struct HubRuntime {
     started_at: Instant,
@@ -82,6 +85,7 @@ pub struct HubRuntime {
     pub(crate) pinned_projects: RwLock<Vec<(String, String, String)>>,
     pub(crate) default_config_options: RwLock<Vec<ConfigOption>>,
     registered_cache: Mutex<Option<(Instant, Vec<RegisteredProject>)>>,
+    usage_cache: Mutex<Option<(Instant, UsageSummaryResponse)>>,
     pub(crate) sessions: RwLock<HashMap<String, SessionSummary>>,
     pub(crate) live: RwLock<HashMap<String, LiveSessionState>>,
     pub(crate) active_subscribers: RwLock<HashMap<String, usize>>,
@@ -110,6 +114,7 @@ impl HubRuntime {
             pinned_projects: RwLock::new(initial_pinned),
             default_config_options: RwLock::new(Vec::new()),
             registered_cache: Mutex::new(None),
+            usage_cache: Mutex::new(None),
             sessions: RwLock::new(HashMap::new()),
             live: RwLock::new(HashMap::new()),
             active_subscribers: RwLock::new(HashMap::new()),
@@ -262,6 +267,23 @@ impl HubRuntime {
         tokio::task::spawn_blocking(move || load_customizations(roots.as_ref()))
             .await
             .unwrap_or_default()
+    }
+
+    pub async fn usage_summary(&self, force_refresh: bool) -> UsageSummaryResponse {
+        if !force_refresh {
+            let guard = self.usage_cache.lock().await;
+            if let Some((ts, ref cached)) = *guard
+                && ts.elapsed() < USAGE_CACHE_TTL
+            {
+                return cached.clone();
+            }
+        }
+        let roots = self.vault_roots.clone();
+        let fresh = tokio::task::spawn_blocking(move || collect_usage_summary(roots.as_ref()))
+            .await
+            .unwrap_or_default();
+        *self.usage_cache.lock().await = Some((Instant::now(), fresh.clone()));
+        fresh
     }
 
     pub async fn workspace_files(

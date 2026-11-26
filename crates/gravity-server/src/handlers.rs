@@ -97,6 +97,12 @@ pub(crate) struct WorkspaceGitQuery {
     cwd: String,
 }
 
+#[derive(Debug, Deserialize)]
+pub(crate) struct UsageQuery {
+    #[serde(default)]
+    refresh: bool,
+}
+
 pub(crate) fn map_core_error(err: &CoreError) -> Response {
     let status = match err {
         CoreError::SessionNotFound(_) => StatusCode::NOT_FOUND,
@@ -179,6 +185,13 @@ pub(crate) async fn api_unpin_project(
 
 pub(crate) async fn api_customizations(State(state): State<AppState>) -> impl IntoResponse {
     Json(state.runtime.customizations().await)
+}
+
+pub(crate) async fn api_usage(
+    State(state): State<AppState>,
+    Query(query): Query<UsageQuery>,
+) -> impl IntoResponse {
+    Json(state.runtime.usage_summary(query.refresh).await)
 }
 
 pub(crate) async fn api_get_settings(State(state): State<AppState>) -> impl IntoResponse {

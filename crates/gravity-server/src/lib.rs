@@ -47,6 +47,7 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/api/projects/{key}", delete(handlers::api_unpin_project))
         .route("/api/customizations", get(handlers::api_customizations))
+        .route("/api/usage", get(handlers::api_usage))
         .route(
             "/api/settings",
             get(handlers::api_get_settings).put(handlers::api_update_settings),

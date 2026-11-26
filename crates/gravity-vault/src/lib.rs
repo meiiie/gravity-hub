@@ -2,6 +2,7 @@ pub mod db;
 mod diff_stats;
 pub mod registry;
 pub mod transcript;
+pub mod usage;
 pub mod watcher;
 
 use std::collections::HashMap;
@@ -15,6 +16,7 @@ pub use registry::{
     ensure_cli_project_dir, inspect_git_info, load_customizations, search_workspace_files,
 };
 pub use transcript::{TranscriptChunk, TranscriptParseStats, parse_transcript_from_offset};
+pub use usage::collect_usage_summary;
 pub use watcher::{VaultWatchEvent, VaultWatcherHandle, start_vault_watcher};
 
 /// Scores session title quality so concise generated titles always beat placeholders

@@ -181,6 +181,37 @@ export interface CustomizationsResponse {
   globalRulesLines: number;
 }
 
+export interface ModelUsageBucket {
+  modelKey: string;
+  displayName: string;
+  calls5h: number;
+  inputTokens5h: number;
+  cachedTokens5h: number;
+  outputTokens5h: number;
+  calls24h: number;
+  inputTokens24h: number;
+  cachedTokens24h: number;
+  outputTokens24h: number;
+  cachedQuotaPct?: number;
+  quotaResetAt?: string;
+}
+
+export interface UsageSummaryResponse {
+  planName?: string;
+  planTier?: string;
+  availableCredits?: number;
+  totalCalls5h: number;
+  totalInput5h: number;
+  totalCached5h: number;
+  totalOutput5h: number;
+  totalCalls24h: number;
+  totalInput24h: number;
+  totalCached24h: number;
+  totalOutput24h: number;
+  models: ModelUsageBucket[];
+  computedAt: string;
+}
+
 export interface HubSettings {
   defaultMode: string;
   defaultModel?: string;

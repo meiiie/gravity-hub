@@ -7,6 +7,7 @@ import type {
   ProjectGroup,
   SessionDetail,
   SessionSummary,
+  UsageSummaryResponse,
   WorkspaceFileEntry,
   WorkspaceGitInfo,
 } from './types';
@@ -54,6 +55,8 @@ export const api = {
       method: 'DELETE',
     }),
   customizations: () => apiFetch<CustomizationsResponse>('/api/customizations'),
+  usage: (refresh = false) =>
+    apiFetch<UsageSummaryResponse>(refresh ? '/api/usage?refresh=true' : '/api/usage'),
   getSettings: () => apiFetch<HubSettings>('/api/settings'),
   updateSettings: (settings: HubSettings) =>
     apiFetch<HubSettings>('/api/settings', {

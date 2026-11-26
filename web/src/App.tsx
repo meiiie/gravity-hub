@@ -7,6 +7,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { InspectorDrawer } from './components/InspectorDrawer';
 import { NewConversationView } from './components/NewConversationView';
 import { ConnectingScreen, PairingGate } from './components/PairingGate';
+import type { SettingsSection } from './components/SettingsModal';
 import { type MainViewKind, Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { TurnTimeline } from './components/TurnTimeline';
@@ -152,6 +153,12 @@ export default function App() {
   const [commandOpen, setCommandOpen] = useState(false);
   const [pairModalOpen, setPairModalOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('general');
+
+  const openSettings = useCallback((section: SettingsSection = 'general') => {
+    setSettingsSection(section);
+    setSettingsOpen(true);
+  }, []);
 
   const activeIdRef = useRef<string | null>(null);
   const draftsByKeyRef = useRef<Record<string, string>>({});
@@ -825,7 +832,7 @@ export default function App() {
       onCopyPath={() => showToast('Đã sao chép đường dẫn dự án', 'info')}
       onSync={handleSync}
       onOpenCommandPalette={() => setCommandOpen(true)}
-      onOpenSettings={() => setSettingsOpen(true)}
+      onOpenSettings={() => openSettings('general')}
       onOpenPairModal={() => setPairModalOpen(true)}
     />
   );
@@ -941,7 +948,7 @@ export default function App() {
           onExportMarkdown={handleExportMarkdown}
           onSync={() => void handleSync()}
           onOpenPairModal={() => setPairModalOpen(true)}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={() => openSettings('general')}
         />
 
         <div
@@ -972,6 +979,7 @@ export default function App() {
               onDraftConfigChange={updateDraftConfig}
               creating={sending}
               onSubmitNew={() => void handleSubmitNewConversation()}
+              onOpenUsage={() => openSettings('models')}
             />
           ) : activeView === 'customizations' ? (
             <Suspense
@@ -1080,10 +1088,7 @@ export default function App() {
             onCancel={() => void handleCancel()}
             onConfigChange={(opt, val) => void handleConfigChange(opt, val)}
             onSelectModelAndEffort={(m, tl) => void handleModelAndEffortChange(m, tl)}
-            onOpenUsageInspector={() => {
-              setInspectorTab('info');
-              setInspectorOpen(true);
-            }}
+            onOpenUsageInspector={() => openSettings('models')}
           />
         )}
       </main>
@@ -1153,6 +1158,7 @@ export default function App() {
         {settingsOpen && (
           <SettingsModal
             open={settingsOpen}
+            initialSection={settingsSection}
             settings={settings}
             health={health}
             theme={theme}

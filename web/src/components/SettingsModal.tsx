@@ -1,28 +1,40 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Check,
   Copy,
+  Cpu,
   Gauge,
   Keyboard,
+  Loader2,
   Palette,
+  RefreshCw,
   Shield,
   Sliders,
   Smartphone,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { api } from '../api';
 import { useDismissible } from '../hooks/useDismissible';
 import type { ThemeMode } from '../hooks/useTheme';
-import type { HubHealthResponse, HubSettings } from '../types';
+import type { HubHealthResponse, HubSettings, UsageSummaryResponse } from '../types';
 import { QrCodeSvg } from './QrCodeSvg';
 
-type SettingsSection =
+export type SettingsSection =
   | 'general'
+  | 'models'
   | 'appearance'
   | 'permissions'
   | 'remote'
   | 'shortcuts'
   | 'performance';
+
+function formatTokensCompact(n: number): string {
+  if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(2)}B`;
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${Math.round(n / 1_000)}k`;
+  return String(n);
+}
 
 function ToggleSwitch({
   checked,
@@ -104,6 +116,18 @@ export function SettingsModal({
   const [baseUrl, setBaseUrl] = useState(window.location.origin);
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedCmd, setCopiedCmd] = useState(false);
+  const [usage, setUsage] = useState<UsageSummaryResponse | null>(null);
+  const [usageLoading, setUsageLoading] = useState(false);
+  const [usageWindow, setUsageWindow] = useState<'5h' | '24h'>('5h');
+
+  const fetchUsage = useCallback((refresh = false) => {
+    setUsageLoading(true);
+    api
+      .usage(refresh)
+      .then((res) => setUsage(res))
+      .catch(() => undefined)
+      .finally(() => setUsageLoading(false));
+  }, []);
 
   useEffect(() => {
     if (open) {
@@ -111,6 +135,12 @@ export function SettingsModal({
       setDraft(settings);
     }
   }, [open, initialSection, settings]);
+
+  useEffect(() => {
+    if (open && section === 'models') {
+      fetchUsage(false);
+    }
+  }, [open, section, fetchUsage]);
 
   useDismissible(open, onClose);
 
@@ -140,6 +170,7 @@ export function SettingsModal({
 
   const navItems: { id: SettingsSection; label: string; icon: React.ReactNode }[] = [
     { id: 'general', label: 'General', icon: <Sliders className="h-3.5 w-3.5" /> },
+    { id: 'models', label: 'Models & Usage', icon: <Cpu className="h-3.5 w-3.5" /> },
     { id: 'appearance', label: 'Appearance', icon: <Palette className="h-3.5 w-3.5" /> },
     { id: 'permissions', label: 'Permissions', icon: <Shield className="h-3.5 w-3.5" /> },
     { id: 'remote', label: 'Remote Control', icon: <Smartphone className="h-3.5 w-3.5" /> },
@@ -299,6 +330,175 @@ export function SettingsModal({
                 </div>
               </div>
             )}
+
+            {section === 'models' && (() => {
+              const is5h = usageWindow === '5h';
+              const totalCalls = is5h ? (usage?.totalCalls5h ?? 0) : (usage?.totalCalls24h ?? 0);
+              const totalIn = is5h ? (usage?.totalInput5h ?? 0) : (usage?.totalInput24h ?? 0);
+              const totalCached = is5h ? (usage?.totalCached5h ?? 0) : (usage?.totalCached24h ?? 0);
+              const totalOut = is5h ? (usage?.totalOutput5h ?? 0) : (usage?.totalOutput24h ?? 0);
+              const cacheHitPct =
+                totalIn + totalCached > 0
+                  ? Math.round((totalCached / (totalIn + totalCached)) * 100)
+                  : 0;
+              const rows = (usage?.models ?? []).filter((m) =>
+                is5h ? m.calls5h > 0 || m.cachedQuotaPct != null : m.calls24h > 0 || m.cachedQuotaPct != null
+              );
+              const maxOut = Math.max(
+                1,
+                ...rows.map((m) => (is5h ? m.outputTokens5h : m.outputTokens24h))
+              );
+
+              return (
+                <div className="space-y-4" data-models-usage-panel>
+                  {/* Subscription Plan + AI Credits Header */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-4">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <Sparkles className="h-4 w-4 text-[#8ab4f8]" />
+                        <span className="text-[14px] font-semibold text-[var(--ink-primary)]">
+                          {usage?.planName ?? 'Antigravity Account'}
+                        </span>
+                        {usage?.planTier && (
+                          <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-hover)] px-2 py-0.5 font-mono text-[10.5px] text-[var(--ink-muted)]">
+                            {usage.planTier}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[12px] text-[var(--ink-muted)] tabular-nums">
+                        AI Credits:{' '}
+                        <span className="font-mono font-medium text-[var(--ink-primary)]">
+                          {usage?.availableCredits ?? 0}
+                        </span>
+                        {' · '}Engine{' '}
+                        <span className="font-mono text-[var(--ink-secondary)]">
+                          agy {health?.agyVersion ?? '—'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-composer)] p-0.5 text-[11.5px]">
+                        <button
+                          type="button"
+                          onClick={() => setUsageWindow('5h')}
+                          className={`rounded-md px-2.5 py-1 font-medium transition ${
+                            is5h
+                              ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                              : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                          }`}
+                        >
+                          5h Rolling
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setUsageWindow('24h')}
+                          className={`rounded-md px-2.5 py-1 font-medium transition ${
+                            !is5h
+                              ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                              : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                          }`}
+                        >
+                          24 Hours
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => fetchUsage(true)}
+                        title="Làm mới số liệu"
+                        aria-label="Làm mới số liệu usage"
+                        className="gh-pressable inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-composer)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${usageLoading ? 'animate-spin' : ''}`} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 4 KPI Summary Cards */}
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3">
+                      <div className="text-[11px] text-[var(--ink-muted)]">Model Calls</div>
+                      <div className="mt-1 font-mono text-[15px] font-semibold tabular-nums text-[var(--ink-primary)]">
+                        {totalCalls.toLocaleString()}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3">
+                      <div className="text-[11px] text-[var(--ink-muted)]">Output Tokens</div>
+                      <div className="mt-1 font-mono text-[15px] font-semibold tabular-nums text-[var(--ink-primary)]">
+                        {formatTokensCompact(totalOut)}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3">
+                      <div className="text-[11px] text-[var(--ink-muted)]">Input Tokens</div>
+                      <div className="mt-1 font-mono text-[15px] font-semibold tabular-nums text-[var(--ink-primary)]">
+                        {formatTokensCompact(totalIn)}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3">
+                      <div className="text-[11px] text-[var(--ink-muted)]">Cache Hit Rate</div>
+                      <div className="mt-1 font-mono text-[15px] font-semibold tabular-nums text-[var(--status-online-dot)]">
+                        {cacheHitPct}%
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Per-Model Pool Breakdown */}
+                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-4 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="text-[12.5px] font-semibold text-[var(--ink-primary)]">
+                        Mức dùng theo từng Model ({is5h ? 'Cửa sổ 5 giờ' : '24 giờ qua'})
+                      </div>
+                      {usageLoading && (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--ink-muted)]" />
+                      )}
+                    </div>
+
+                    {rows.length === 0 ? (
+                      <div className="py-4 text-center text-[12px] text-[var(--ink-muted)]">
+                        Chưa ghi nhận lượt gọi model nào trong {is5h ? '5 giờ' : '24 giờ'} gần nhất.
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {rows.map((m) => {
+                          const calls = is5h ? m.calls5h : m.calls24h;
+                          const inTok = is5h ? m.inputTokens5h : m.inputTokens24h;
+                          const cacheTok = is5h ? m.cachedTokens5h : m.cachedTokens24h;
+                          const outTok = is5h ? m.outputTokens5h : m.outputTokens24h;
+                          const barPct =
+                            m.cachedQuotaPct != null
+                              ? m.cachedQuotaPct
+                              : Math.max(6, Math.round((outTok / maxOut) * 100));
+                          return (
+                            <div key={m.modelKey} className="space-y-1.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                                <span className="font-medium text-[var(--ink-primary)]">
+                                  {m.displayName}
+                                </span>
+                                <span className="font-mono text-[11px] tabular-nums text-[var(--ink-secondary)]">
+                                  {calls.toLocaleString()} calls · out {formatTokensCompact(outTok)} · in {formatTokensCompact(inTok)} · cache {formatTokensCompact(cacheTok)}
+                                  {m.cachedQuotaPct != null ? ` · quota ${m.cachedQuotaPct}%` : ''}
+                                </span>
+                              </div>
+                              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-active)]">
+                                <div
+                                  style={{ width: `${barPct}%` }}
+                                  className="h-full rounded-full bg-[#8ab4f8]/85 transition-all duration-300"
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  <p className="text-[11.5px] leading-relaxed text-[var(--ink-muted)]">
+                    Số liệu token được tổng hợp trực tiếp từ nhật ký phiên trên máy bạn theo cửa sổ 5 giờ (khớp cơ chế quota cuộn 5h của Antigravity). Gói tài khoản và AI Credits đọc read-only từ hồ sơ Antigravity; để xem phần trăm quota cloud trực tiếp từ máy chủ Google, dùng lệnh <code className="font-mono text-[var(--ink-code-inline)]">/usage</code> trong CLI hoặc mục <strong className="font-medium text-[var(--ink-secondary)]">Settings &gt; Models</strong> của ứng dụng gốc.
+                  </p>
+                </div>
+              );
+            })()}
 
             {section === 'appearance' && (
               <div className="space-y-4">

@@ -142,6 +142,9 @@ test('model-catalog groups Orchestrator variants and omits effort on fixed model
   assert.equal(entries.length, 9);
   assert.equal(entries[0].label, 'Gemini 4 Neon');
   assert.equal(entries[0].badge?.label, 'New');
+  assert.deepEqual(entries[0].supportedEfforts, ['low', 'medium', 'high', 'xhigh']);
+  const carbon = entries.find((e) => e.value === 'gemini-4-carbon');
+  assert.deepEqual(carbon?.supportedEfforts, ['low', 'medium', 'high']);
   const orch = entries.find((e) => e.label === 'Orchestrator');
   assert.ok(orch);
   assert.equal(orch.orchestratorVariants?.length, 3);

@@ -39,6 +39,7 @@ export function NewConversationView({
   onDraftConfigChange,
   creating,
   onSubmitNew,
+  onOpenUsage,
 }: {
   projects: ProjectGroup[];
   health: HubHealthResponse | null;
@@ -57,6 +58,7 @@ export function NewConversationView({
   onDraftConfigChange: (patch: Partial<{ model: string; thoughtLevel: string; mode: string }>) => void;
   creating: boolean;
   onSubmitNew: () => void;
+  onOpenUsage?: () => void;
 }) {
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [hostMenuOpen, setHostMenuOpen] = useState(false);
@@ -280,6 +282,7 @@ export function NewConversationView({
               ...(effortVal ? { thoughtLevel: effortVal } : {}),
             });
           }}
+          onOpenUsageInspector={onOpenUsage}
         />
       </div>
     </div>

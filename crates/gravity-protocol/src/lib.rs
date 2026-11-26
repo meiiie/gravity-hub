@@ -429,6 +429,46 @@ pub struct CustomizationsResponse {
     pub global_rules_lines: usize,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelUsageBucket {
+    pub model_key: String,
+    pub display_name: String,
+    pub calls_5h: u64,
+    pub input_tokens_5h: u64,
+    pub cached_tokens_5h: u64,
+    pub output_tokens_5h: u64,
+    pub calls_24h: u64,
+    pub input_tokens_24h: u64,
+    pub cached_tokens_24h: u64,
+    pub output_tokens_24h: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cached_quota_pct: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_reset_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageSummaryResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_tier: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub available_credits: Option<u64>,
+    pub total_calls_5h: u64,
+    pub total_input_5h: u64,
+    pub total_cached_5h: u64,
+    pub total_output_5h: u64,
+    pub total_calls_24h: u64,
+    pub total_input_24h: u64,
+    pub total_cached_24h: u64,
+    pub total_output_24h: u64,
+    pub models: Vec<ModelUsageBucket>,
+    pub computed_at: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HubSettings {
