@@ -357,6 +357,8 @@ pub struct HubHealthResponse {
     pub user_display_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cli_project_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub default_config_options: Vec<ConfigOption>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

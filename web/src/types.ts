@@ -129,6 +129,7 @@ export interface HubHealthResponse {
   uptimeSecs: number;
   userDisplayName?: string;
   cliProjectPath?: string;
+  defaultConfigOptions?: ConfigOption[];
 }
 
 export interface WorkspaceFileEntry {

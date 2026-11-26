@@ -141,9 +141,13 @@ pub fn discover_registered_projects() -> Vec<RegisteredProject> {
     out
 }
 
-/// Detects a friendly display name from the OS user environment for the welcome greeting
-/// (`"Hey <Name>, what should we build today?"`), avoiding raw email handles or generic `Admin`.
+/// Detects a friendly first-name greeting (`"Hey <Name>, what should we build today?"`).
+/// Prefers the local Antigravity desktop profile display name (`name` field only, read-only)
+/// and falls back to the OS username while filtering generic handles like `Admin`.
 pub fn detect_user_display_name() -> Option<String> {
+    if let Some(name) = read_antigravity_profile_first_name() {
+        return Some(name);
+    }
     let raw = std::env::var("USERNAME")
         .or_else(|_| std::env::var("USER"))
         .ok()
@@ -157,6 +161,37 @@ pub fn detect_user_display_name() -> Option<String> {
         return None;
     }
     Some(raw)
+}
+
+fn read_antigravity_profile_first_name() -> Option<String> {
+    use rusqlite::{Connection, OpenFlags};
+    let config_dir = dirs::config_dir()?;
+    let vscdb = config_dir
+        .join("Antigravity")
+        .join("User")
+        .join("globalStorage")
+        .join("state.vscdb");
+    if !vscdb.is_file() {
+        return None;
+    }
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let conn = Connection::open_with_flags(&vscdb, flags).ok()?;
+    let _ = conn.busy_timeout(std::time::Duration::from_millis(120));
+    let raw: String = conn
+        .query_row(
+            "SELECT value FROM ItemTable WHERE key = 'antigravityAuthStatus'",
+            [],
+            |row| row.get(0),
+        )
+        .ok()?;
+    let val: Value = serde_json::from_str(&raw).ok()?;
+    let full_name = val.get("name").and_then(Value::as_str)?.trim();
+    let first = full_name.split_whitespace().next()?.trim();
+    if first.is_empty() {
+        None
+    } else {
+        Some(first.to_string())
+    }
 }
 
 /// Loads local Antigravity Customizations (Skills, Plugins, Hooks, MCP servers, Global Rules)

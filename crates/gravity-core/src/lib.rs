@@ -26,7 +26,7 @@ use tokio::sync::{Mutex, RwLock, broadcast, mpsc};
 use tracing::{info, warn};
 
 use crate::config::{
-    augment_config_options, infer_thought_level_from_model, resolve_workspace_dir,
+    augment_config_options, fallback_config_options, parse_transcript_model, resolve_workspace_dir,
 };
 use crate::etag::compute_live_session_etag;
 
@@ -57,6 +57,7 @@ pub(crate) struct LiveSessionState {
     pub(crate) attached_in_acp: bool,
     pub(crate) in_flight_acp_turn: bool,
     pub(crate) custom_mode: Option<String>,
+    pub(crate) user_set_model: bool,
     pub(crate) user_set_thought_level: bool,
     pub(crate) config_options: Vec<ConfigOption>,
     pub(crate) slash_commands: Vec<SlashCommandInfo>,
@@ -79,6 +80,7 @@ pub struct HubRuntime {
     pub(crate) state_db: Mutex<StateDb>,
     pub(crate) settings: RwLock<HubSettings>,
     pub(crate) pinned_projects: RwLock<Vec<(String, String, String)>>,
+    pub(crate) default_config_options: RwLock<Vec<ConfigOption>>,
     registered_cache: Mutex<Option<(Instant, Vec<RegisteredProject>)>>,
     pub(crate) sessions: RwLock<HashMap<String, SessionSummary>>,
     pub(crate) live: RwLock<HashMap<String, LiveSessionState>>,
@@ -106,6 +108,7 @@ impl HubRuntime {
             state_db: Mutex::new(state_db),
             settings: RwLock::new(initial_settings),
             pinned_projects: RwLock::new(initial_pinned),
+            default_config_options: RwLock::new(Vec::new()),
             registered_cache: Mutex::new(None),
             sessions: RwLock::new(HashMap::new()),
             live: RwLock::new(HashMap::new()),
@@ -212,6 +215,7 @@ impl HubRuntime {
             .filter(|s| !s.trim().is_empty())
             .or_else(detect_user_display_name);
         let cli_project_path = Some(ensure_cli_project_dir().to_string_lossy().to_string());
+        let catalog = self.default_catalog_options(&settings.default_mode).await;
 
         HubHealthResponse {
             status: "ok".to_string(),
@@ -224,6 +228,22 @@ impl HubRuntime {
             uptime_secs: self.started_at.elapsed().as_secs(),
             user_display_name,
             cli_project_path,
+            default_config_options: catalog,
+        }
+    }
+
+    pub(crate) async fn default_catalog_options(&self, default_mode: &str) -> Vec<ConfigOption> {
+        let cached = self.default_config_options.read().await;
+        if cached.is_empty() {
+            fallback_config_options(default_mode)
+        } else {
+            augment_config_options(&cached, Some(default_mode), None, None)
+        }
+    }
+
+    pub(crate) async fn record_live_catalog(&self, options: &[ConfigOption]) {
+        if options.iter().any(|o| o.id == "model" && !o.options.is_empty()) {
+            *self.default_config_options.write().await = options.to_vec();
         }
     }
 
@@ -535,6 +555,7 @@ impl HubRuntime {
         }
 
         // 3. Modified path: assemble full SessionDetail payload
+        let catalog_fallback = self.default_catalog_options(&default_mode).await;
         let (items, config_options, slash_commands) = if let Some(entry) = state_ref {
             if summary.model.is_none() && entry.cached_model.is_some() {
                 summary.model.clone_from(&entry.cached_model);
@@ -554,18 +575,23 @@ impl HubRuntime {
                 .custom_mode
                 .as_deref()
                 .or(Some(default_mode.as_str()));
-            let inferred_tl = if entry.user_set_thought_level {
-                None
+            let (parsed_model, parsed_tl) = entry
+                .cached_model
+                .as_deref()
+                .map_or((None, None), parse_transcript_model);
+            let inferred_model = (!entry.user_set_model).then_some(parsed_model).flatten();
+            let inferred_tl = (!entry.user_set_thought_level)
+                .then_some(parsed_tl)
+                .flatten();
+            let base_opts = if entry.config_options.is_empty() {
+                &catalog_fallback
             } else {
-                entry
-                    .cached_model
-                    .as_deref()
-                    .and_then(infer_thought_level_from_model)
+                &entry.config_options
             };
-            let opts = augment_config_options(&entry.config_options, eff_mode, inferred_tl);
+            let opts = augment_config_options(base_opts, eff_mode, inferred_model, inferred_tl);
             (items, opts, entry.slash_commands.clone())
         } else {
-            (Vec::new(), Vec::new(), Vec::new())
+            (Vec::new(), catalog_fallback, Vec::new())
         };
         drop(live_guard);
 

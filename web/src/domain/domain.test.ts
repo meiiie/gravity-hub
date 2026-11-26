@@ -2,6 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildContextualDiffLines, computeLineDiffCounts } from './diff.ts';
 import { healPartialMarkdown, splitStreamingBlocks } from './markdown-stream.ts';
+import {
+  buildModelMenuEntries,
+  FALLBACK_EFFORT_OPTION,
+  FALLBACK_MODEL_OPTION,
+  formatModelTriggerDisplay,
+  modelSupportsThinkingEffort,
+} from './model-catalog.ts';
 import { formatDuration, formatRelativeTime } from './time.ts';
 import { describeToolCall, parseUserMessageParts } from './tool-descriptor.ts';
 import { extractSessionFileChanges, groupTimelineIntoTurns } from './turn-grouping.ts';
@@ -128,4 +135,33 @@ test('time formatters handle durations and relative timestamps cleanly', () => {
   assert.equal(formatDuration(45), '45s');
   assert.equal(formatDuration(125), '2m 5s');
   assert.equal(formatRelativeTime(new Date().toISOString()), 'now');
+});
+
+test('model-catalog groups Orchestrator variants and omits effort on fixed models', () => {
+  const entries = buildModelMenuEntries(FALLBACK_MODEL_OPTION);
+  assert.equal(entries.length, 9);
+  assert.equal(entries[0].label, 'Gemini 4 Neon');
+  assert.equal(entries[0].badge?.label, 'New');
+  const orch = entries.find((e) => e.label === 'Orchestrator');
+  assert.ok(orch);
+  assert.equal(orch.orchestratorVariants?.length, 3);
+
+  assert.equal(modelSupportsThinkingEffort('gemini-4-neon'), true);
+  assert.equal(modelSupportsThinkingEffort('claude-sonnet-4-6'), false);
+  assert.equal(modelSupportsThinkingEffort('claude-opus-4-6-thinking'), false);
+  assert.equal(modelSupportsThinkingEffort('gpt-oss-120b-medium'), false);
+
+  const neonTrigger = formatModelTriggerDisplay(
+    { ...FALLBACK_MODEL_OPTION, currentValue: 'gemini-4-neon' },
+    { ...FALLBACK_EFFORT_OPTION, currentValue: 'low' }
+  );
+  assert.equal(neonTrigger.primary, 'Gemini 4 Neon');
+  assert.equal(neonTrigger.secondary, 'Low');
+
+  const claudeTrigger = formatModelTriggerDisplay(
+    { ...FALLBACK_MODEL_OPTION, currentValue: 'claude-opus-4-6-thinking' },
+    { ...FALLBACK_EFFORT_OPTION, currentValue: 'xhigh' }
+  );
+  assert.equal(claudeTrigger.primary, 'Claude Opus 4.6 (Thinking)');
+  assert.equal(claudeTrigger.secondary, null);
 });

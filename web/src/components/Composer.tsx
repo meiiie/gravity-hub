@@ -7,6 +7,7 @@ import {
   ContextRing,
   ModelAndEffortPopover,
   PermissionsPopover,
+  type ComposerUsageInfo,
 } from './composer/ComposerPopovers';
 import { FileTypeBadge } from './FileTypeBadge';
 
@@ -36,6 +37,7 @@ export function Composer({
   configOptions,
   slashCommands,
   contextPct,
+  usageInfo,
   activeCwd,
   defaultMode,
   enterToSend = true,
@@ -45,6 +47,8 @@ export function Composer({
   onSend,
   onCancel,
   onConfigChange,
+  onSelectModelAndEffort,
+  onOpenUsageInspector,
 }: {
   prompt: string;
   onPromptChange: (value: string) => void;
@@ -55,6 +59,7 @@ export function Composer({
   configOptions: ConfigOption[];
   slashCommands: SlashCommandInfo[];
   contextPct: number | null;
+  usageInfo?: ComposerUsageInfo;
   activeCwd?: string | null;
   defaultMode?: string;
   enterToSend?: boolean;
@@ -64,6 +69,8 @@ export function Composer({
   onSend: () => void;
   onCancel: () => void;
   onConfigChange: (opt: ConfigOption, value: string) => void;
+  onSelectModelAndEffort?: (modelValue: string, effortValue?: string) => void;
+  onOpenUsageInspector?: () => void;
 }) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -444,10 +451,13 @@ export function Composer({
               <ModelAndEffortPopover
                 modelOption={modelOption}
                 effortOption={effortOption}
+                usageInfo={usageInfo}
                 onSelectModel={(val) => onConfigChange(modelOption, val)}
                 onSelectEffort={
                   effortOption ? (val) => onConfigChange(effortOption, val) : undefined
                 }
+                onSelectModelAndEffort={onSelectModelAndEffort}
+                onOpenUsageInspector={onOpenUsageInspector}
               />
             )}
           </div>

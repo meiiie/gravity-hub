@@ -95,9 +95,26 @@
   will-change: transform, opacity;
 }
 
+@keyframes gh-popover-right-enter {
+  from {
+    opacity: 0;
+    transform: translateX(-5px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
 .gh-popover-down {
   animation: gh-popover-down-enter var(--dur-fast) var(--ease-out-expo) both;
   transform-origin: top right;
+  will-change: transform, opacity;
+}
+
+.gh-popover-right {
+  animation: gh-popover-right-enter var(--dur-fast) var(--ease-out-expo) both;
+  transform-origin: top left;
   will-change: transform, opacity;
 }
 

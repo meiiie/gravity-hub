@@ -7,7 +7,10 @@ use tokio::sync::mpsc;
 use tracing::{debug, warn};
 
 use crate::HubRuntime;
-use crate::config::{compute_summaries_db_signature, is_placeholder_title};
+use crate::config::{
+    augment_config_options, compute_summaries_db_signature, is_placeholder_title,
+    parse_transcript_model,
+};
 
 impl HubRuntime {
     pub async fn refresh_sessions_from_vault(&self) -> bool {
@@ -259,16 +262,55 @@ impl HubRuntime {
             chunk.items.len(),
             path.display()
         );
-        {
+        let synced_options = {
+            let default_mode = self.settings.read().await.default_mode.clone();
+            let fallback_catalog = self.default_catalog_options(&default_mode).await;
             let mut live_map = self.live.write().await;
             let entry = live_map.entry(session_id.clone()).or_default();
             entry.transcript_offset = chunk.stats.next_offset;
             if loaded {
                 entry.cached_disk_items.extend(chunk.items.iter().cloned());
             }
-            if chunk.stats.latest_model.is_some() {
-                entry.cached_model = chunk.stats.latest_model;
+            let mut model_changed = false;
+            if let Some(ref latest_model) = chunk.stats.latest_model
+                && entry.cached_model.as_deref() != Some(latest_model.as_str())
+            {
+                entry.cached_model = Some(latest_model.clone());
+                if !in_flight {
+                    // Desktop just executed a turn with a different model/effort: sync live.
+                    entry.user_set_model = false;
+                    entry.user_set_thought_level = false;
+                    model_changed = true;
+                }
             }
+            if model_changed {
+                let eff_mode = entry
+                    .custom_mode
+                    .as_deref()
+                    .or(Some(default_mode.as_str()));
+                let (pm, pt) = entry
+                    .cached_model
+                    .as_deref()
+                    .map_or((None, None), parse_transcript_model);
+                let base_opts = if entry.config_options.is_empty() {
+                    &fallback_catalog
+                } else {
+                    &entry.config_options
+                };
+                Some(augment_config_options(base_opts, eff_mode, pm, pt))
+            } else {
+                None
+            }
+        };
+        if let Some(options) = synced_options {
+            self.apply_selected_options_to_summary(&session_id, &options, false)
+                .await;
+            self.event_bus
+                .emit(
+                    Some(session_id.clone()),
+                    HubEventPayload::ConfigOptionsUpdated { options },
+                )
+                .await;
         }
         if !in_flight {
             for item in chunk.items {

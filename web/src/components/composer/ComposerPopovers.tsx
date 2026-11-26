@@ -1,16 +1,40 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
+  ChevronRight,
   Compass,
   Eye,
   FileCheck2,
+  Gauge,
+  Info,
   Lock,
   Shield,
   ShieldAlert,
 } from 'lucide-react';
+import {
+  buildModelMenuEntries,
+  formatEffortLabel,
+  formatModelTriggerDisplay,
+  isOrchestratorModel,
+  type ModelMenuEntry,
+} from '../../domain/model-catalog';
 import { useDismissible } from '../../hooks/useDismissible';
 import type { ConfigOption } from '../../types';
+
+export interface ComposerUsageInfo {
+  contextUsed?: number | null;
+  contextLimit?: number | null;
+  agyVersion?: string | null;
+  activeSessions?: number;
+  totalSessions?: number;
+}
+
+function formatCompactTokens(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${Math.round(n / 1_000)}k`;
+  return String(n);
+}
 
 function ModeIcon({ value, className = 'h-3.5 w-3.5' }: { value: string; className?: string }) {
   const cls = `${className} shrink-0`;
@@ -22,31 +46,136 @@ function ModeIcon({ value, className = 'h-3.5 w-3.5' }: { value: string; classNa
   return <Lock className={cls} />;
 }
 
-/** Unified Antigravity `Gemini 4 Neon  Extra High ▾` single-pill selector with inline Effort tabs. */
+/**
+ * Antigravity-native cascading two-pane Model & Thinking Effort selector:
+ * - Left pane: grouped 9-row model list with effort hints, `New / Leaving Soon / Notice (i)` pills, and `View Usage >`.
+ * - Right cascading pane (desktop): `Thinking effort (i)` (plus backend selector for `Orchestrator`) or live Usage card.
+ * - Mobile bottom sheet: inline accordion effort chips so one-thumb selection stays effortless.
+ */
 export function ModelAndEffortPopover({
   modelOption,
   effortOption,
+  usageInfo,
   onSelectModel,
   onSelectEffort,
+  onSelectModelAndEffort,
+  onOpenUsageInspector,
 }: {
   modelOption: ConfigOption;
   effortOption?: ConfigOption;
+  usageInfo?: ComposerUsageInfo;
   onSelectModel: (value: string) => void;
   onSelectEffort?: (value: string) => void;
+  onSelectModelAndEffort?: (modelValue: string, effortValue?: string) => void;
+  onOpenUsageInspector?: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [hoveredKey, setHoveredKey] = useState<string | null>(null);
+  const [submenuTopPx, setSubmenuTopPx] = useState<number>(0);
+  const [mobileExpandedKey, setMobileExpandedKey] = useState<string | null>(null);
+
   const wrapRef = useRef<HTMLDivElement | null>(null);
-  const close = useCallback(() => setOpen(false), []);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+
+  const close = useCallback(() => {
+    setOpen(false);
+    setHoveredKey(null);
+    setMobileExpandedKey(null);
+  }, []);
   useDismissible(open, close, wrapRef);
 
-  const activeModel =
-    modelOption.options.find((c) => c.value === modelOption.currentValue)?.name ??
-    modelOption.currentValue;
-  const activeEffort = effortOption
-    ? effortOption.options.find((c) => c.value === effortOption.currentValue)?.name ??
-      effortOption.currentValue
-    : null;
-  const compactEffort = activeEffort === 'Extra High' ? 'XHigh' : activeEffort;
+  const entries = useMemo(() => buildModelMenuEntries(modelOption), [modelOption]);
+  const trigger = useMemo(
+    () => formatModelTriggerDisplay(modelOption, effortOption),
+    [modelOption, effortOption]
+  );
+
+  const activeEntryKey = useMemo(() => {
+    if (isOrchestratorModel(modelOption.currentValue)) return '__orchestrator__';
+    return modelOption.currentValue;
+  }, [modelOption.currentValue]);
+
+  const activeEffortLabel = useMemo(
+    () => formatEffortLabel(effortOption?.currentValue, effortOption),
+    [effortOption]
+  );
+
+  // When opening on desktop, default hovered submenu target to the active effort-capable model
+  useEffect(() => {
+    if (!open) return;
+    const active = entries.find((e) => e.key === activeEntryKey);
+    if (active?.supportsEffort) {
+      setHoveredKey(active.key);
+      setSubmenuTopPx(28);
+    } else {
+      setHoveredKey(null);
+    }
+  }, [open, entries, activeEntryKey]);
+
+  const selectPair = useCallback(
+    (modelVal: string, effortVal?: string) => {
+      if (onSelectModelAndEffort) {
+        onSelectModelAndEffort(modelVal, effortVal);
+      } else {
+        if (modelVal !== modelOption.currentValue) onSelectModel(modelVal);
+        if (effortVal && effortOption && effortVal !== effortOption.currentValue) {
+          onSelectEffort?.(effortVal);
+        }
+      }
+      close();
+    },
+    [onSelectModelAndEffort, onSelectModel, onSelectEffort, modelOption.currentValue, effortOption, close]
+  );
+
+  const handleRowHover = (key: string, rowEl: HTMLElement | null) => {
+    setHoveredKey(key);
+    if (rowEl && panelRef.current) {
+      const panelRect = panelRef.current.getBoundingClientRect();
+      const rowRect = rowEl.getBoundingClientRect();
+      const rawTop = rowRect.top - panelRect.top - 6;
+      const maxTop = Math.max(0, panelRect.height - 178);
+      setSubmenuTopPx(Math.max(4, Math.min(rawTop, maxTop)));
+    }
+  };
+
+  const handleMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!open) return;
+    const keys = [...entries.map((en) => en.key), '__usage__'];
+    const curIdx = hoveredKey ? keys.indexOf(hoveredKey) : keys.indexOf(activeEntryKey);
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      const nextKey = keys[(curIdx + 1 + keys.length) % keys.length];
+      setHoveredKey(nextKey);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      const prevKey = keys[(curIdx - 1 + keys.length) % keys.length];
+      setHoveredKey(prevKey);
+    } else if (e.key === 'Enter' && hoveredKey) {
+      e.preventDefault();
+      if (hoveredKey === '__usage__') {
+        if (onOpenUsageInspector) {
+          close();
+          onOpenUsageInspector();
+        }
+        return;
+      }
+      const entry = entries.find((en) => en.key === hoveredKey);
+      if (entry) selectPair(entry.value);
+    }
+  };
+
+  const hoveredEntry: ModelMenuEntry | null =
+    hoveredKey && hoveredKey !== '__usage__'
+      ? (entries.find((e) => e.key === hoveredKey) ?? null)
+      : null;
+
+  const showUsagePane = hoveredKey === '__usage__';
+  const showEffortPane = Boolean(hoveredEntry?.supportsEffort && effortOption);
+
+  const contextPct =
+    usageInfo?.contextUsed != null && usageInfo?.contextLimit && usageInfo.contextLimit > 0
+      ? Math.min(100, Math.round((usageInfo.contextUsed / usageInfo.contextLimit) * 100))
+      : null;
 
   return (
     <div ref={wrapRef} className="relative">
@@ -54,16 +183,26 @@ export function ModelAndEffortPopover({
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="inline-flex min-h-[34px] sm:min-h-[26px] max-w-[205px] sm:max-w-[240px] items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] transition hover:bg-[var(--bg-hover)]"
+        aria-haspopup="listbox"
+        data-model-trigger
+        className={`gh-pressable-subtle inline-flex min-h-[34px] sm:min-h-[28px] max-w-[225px] sm:max-w-[270px] items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12.5px] ${
+          open
+            ? 'border-[#4b83f7]/70 bg-[var(--bg-sidebar-active)] ring-1 ring-[#4b83f7]/25'
+            : 'border-transparent hover:border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]'
+        }`}
       >
-        <span className="truncate font-medium text-[var(--ink-body)]">{activeModel}</span>
-        {activeEffort && (
+        <span className="truncate font-medium text-[var(--ink-primary)]">{trigger.primary}</span>
+        {trigger.secondary && (
           <span className="shrink-0 font-normal text-[var(--ink-muted)]">
-            <span className="sm:hidden">{compactEffort}</span>
-            <span className="hidden sm:inline">{activeEffort}</span>
+            <span className="sm:hidden">{trigger.compactSecondary}</span>
+            <span className="hidden sm:inline">{trigger.secondary}</span>
           </span>
         )}
-        <ChevronDown className="h-3 w-3 shrink-0 text-[var(--ink-muted)] opacity-70" />
+        <ChevronDown
+          className={`h-3 w-3 shrink-0 text-[var(--ink-muted)] transition-transform duration-200 ease-[var(--ease-out-expo)] ${
+            open ? 'rotate-180 text-[var(--ink-primary)]' : 'opacity-75'
+          }`}
+        />
       </button>
 
       {open && (
@@ -72,33 +211,307 @@ export function ModelAndEffortPopover({
             onClick={close}
             className="fixed inset-0 z-40 bg-[var(--bg-backdrop)] sm:hidden"
           />
+
           <div
+            ref={panelRef}
             role="listbox"
-            aria-label="Model & Thinking"
-            className="gh-popover-in fixed inset-x-3 bottom-3 z-50 max-h-[68dvh] overflow-y-auto rounded-2xl bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:bottom-full sm:left-0 sm:mb-2 sm:w-[292px] sm:max-h-80 sm:rounded-xl sm:p-1.5"
+            aria-label="Model"
+            tabIndex={-1}
+            onKeyDown={handleMenuKeyDown}
+            className="gh-popover-up fixed inset-x-3 bottom-3 z-50 max-h-[76dvh] overflow-y-auto rounded-2xl bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:bottom-full sm:left-0 sm:mb-2 sm:w-[322px] sm:max-h-none sm:overflow-visible sm:rounded-[14px] sm:p-1.5"
           >
             <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-[var(--border-strong)] sm:hidden" />
 
-            {effortOption && onSelectEffort && (
-              <div className="mb-2 border-b border-[var(--border-subtle)] px-1 pb-2">
-                <div className="mb-1.5 px-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-                  Thinking Effort
+            <div className="px-2.5 pt-1 pb-1.5 text-[11.5px] font-medium text-[var(--ink-muted)]">
+              Model
+            </div>
+
+            <div className="space-y-0.5">
+              {entries.map((entry) => {
+                const isSelected = entry.key === activeEntryKey;
+                const isHovered = entry.key === hoveredKey;
+                const isMobileExpanded = mobileExpandedKey === entry.key;
+
+                // Secondary effort / variant hint right beside model name (matches Antigravity Real)
+                let inlineHint: string | null = null;
+                if (entry.orchestratorVariants) {
+                  const activeOrch =
+                    entry.orchestratorVariants.find((v) => v.value === modelOption.currentValue) ??
+                    entry.orchestratorVariants[0];
+                  const eff = isSelected && activeEffortLabel ? activeEffortLabel : 'High';
+                  inlineHint = `${activeOrch.label} ${eff}`;
+                } else if (entry.supportsEffort) {
+                  inlineHint =
+                    isSelected && activeEffortLabel
+                      ? activeEffortLabel
+                      : (entry.defaultEffortLabel ?? null);
+                }
+
+                return (
+                  <div key={entry.key}>
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      data-model-entry={entry.key}
+                      onMouseEnter={(e) => handleRowHover(entry.key, e.currentTarget)}
+                      onFocus={(e) => handleRowHover(entry.key, e.currentTarget)}
+                      onClick={() => {
+                        // On mobile (< 640px), toggle inline effort accordion for effort-capable rows
+                        if (window.innerWidth < 640 && entry.supportsEffort && effortOption) {
+                          setMobileExpandedKey((cur) => (cur === entry.key ? null : entry.key));
+                          if (!isSelected) {
+                            onSelectModelAndEffort
+                              ? onSelectModelAndEffort(entry.value)
+                              : onSelectModel(entry.value);
+                          }
+                          return;
+                        }
+                        selectPair(entry.value);
+                      }}
+                      className={`group flex w-full items-center gap-1.5 rounded-[9px] px-2.5 py-2 sm:py-[7px] text-left text-[13px] sm:text-[12.5px] transition-colors ${
+                        isSelected
+                          ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                          : isHovered
+                            ? 'bg-[var(--bg-hover)] text-[var(--ink-primary)]'
+                            : 'text-[var(--ink-body)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+                      }`}
+                    >
+                      <span className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+                        <span
+                          className={`truncate ${
+                            isSelected ? 'font-medium text-[var(--ink-primary)]' : 'font-normal'
+                          }`}
+                        >
+                          {entry.label}
+                        </span>
+                        {inlineHint && (
+                          <span className="truncate text-[12px] font-normal text-[var(--ink-muted)]">
+                            {inlineHint}
+                          </span>
+                        )}
+                        {entry.badge && (
+                          <span
+                            title={entry.badge.tooltip}
+                            className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-hover)]/75 px-1.5 py-[1px] text-[10px] font-normal text-[var(--ink-muted)]"
+                          >
+                            <span>{entry.badge.label}</span>
+                            <Info className="h-2.5 w-2.5 opacity-75" />
+                          </span>
+                        )}
+                      </span>
+
+                      {entry.supportsEffort && effortOption ? (
+                        <ChevronRight
+                          className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${
+                            isMobileExpanded ? 'rotate-90 sm:rotate-0' : ''
+                          } ${
+                            isSelected || isHovered
+                              ? 'text-[var(--ink-secondary)]'
+                              : 'text-[var(--ink-muted)] opacity-70'
+                          }`}
+                        />
+                      ) : isSelected ? (
+                        <Check className="h-3.5 w-3.5 shrink-0 text-[var(--ink-primary)]" />
+                      ) : null}
+                    </button>
+
+                    {/* Mobile inline Thinking Effort (+ Orchestrator backend) accordion */}
+                    {entry.supportsEffort && effortOption && (
+                      <div
+                        className="gh-sidebar-accordion sm:hidden"
+                        data-open={isMobileExpanded ? 'true' : 'false'}
+                      >
+                        <div className="gh-sidebar-accordion-inner">
+                          <div className="mt-1 mb-1.5 ml-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/80 p-2 space-y-2">
+                            {entry.orchestratorVariants && (
+                              <div>
+                                <div className="mb-1 text-[10.5px] font-medium text-[var(--ink-muted)]">
+                                  Backend model
+                                </div>
+                                <div className="grid grid-cols-3 gap-1">
+                                  {entry.orchestratorVariants.map((v) => {
+                                    const vActive = v.value === modelOption.currentValue;
+                                    return (
+                                      <button
+                                        key={v.value}
+                                        type="button"
+                                        onClick={() => selectPair(v.value)}
+                                        className={`rounded-lg px-2 py-1.5 text-[11.5px] font-medium transition ${
+                                          vActive
+                                            ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                                            : 'text-[var(--ink-muted)] hover:bg-[var(--bg-hover)]'
+                                        }`}
+                                      >
+                                        {v.shortLabel}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            )}
+                            <div>
+                              <div className="mb-1 text-[10.5px] font-medium text-[var(--ink-muted)]">
+                                Thinking effort
+                              </div>
+                              <div className="grid grid-cols-4 gap-1">
+                                {effortOption.options.map((choice) => {
+                                  const eActive =
+                                    isSelected && choice.value === effortOption.currentValue;
+                                  return (
+                                    <button
+                                      key={choice.value}
+                                      type="button"
+                                      onClick={() => selectPair(entry.value, choice.value)}
+                                      className={`rounded-lg px-1 py-1.5 text-[11px] font-medium transition ${
+                                        eActive
+                                          ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                                          : 'text-[var(--ink-muted)] hover:bg-[var(--bg-hover)]'
+                                      }`}
+                                    >
+                                      {choice.name === 'Extra High' ? 'XHigh' : choice.name}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Bottom View Usage Row (matches Antigravity Real) */}
+            <div className="mt-1.5 border-t border-[var(--border-subtle)] pt-1">
+              <button
+                type="button"
+                data-model-usage-trigger
+                onMouseEnter={(e) => handleRowHover('__usage__', e.currentTarget)}
+                onFocus={(e) => handleRowHover('__usage__', e.currentTarget)}
+                onClick={() => {
+                  if (window.innerWidth < 640) {
+                    setHoveredKey((cur) => (cur === '__usage__' ? null : '__usage__'));
+                    return;
+                  }
+                  if (onOpenUsageInspector) {
+                    close();
+                    onOpenUsageInspector();
+                  } else {
+                    setHoveredKey('__usage__');
+                  }
+                }}
+                className={`flex w-full items-center gap-2 rounded-[9px] px-2.5 py-2 sm:py-[7px] text-left text-[12.5px] transition-colors ${
+                  showUsagePane
+                    ? 'bg-[var(--bg-hover)] text-[var(--ink-primary)]'
+                    : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                <Gauge className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
+                <span className="flex-1">View Usage</span>
+                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)] opacity-75" />
+              </button>
+
+              {/* Mobile inline Usage summary */}
+              {showUsagePane && (
+                <div className="mt-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/80 p-2.5 text-[11.5px] space-y-1.5 sm:hidden">
+                  <UsageCardBody
+                    triggerLabel={`${trigger.primary}${trigger.secondary ? ` · ${trigger.secondary}` : ''}`}
+                    contextPct={contextPct}
+                    usageInfo={usageInfo}
+                    onOpenInspector={
+                      onOpenUsageInspector
+                        ? () => {
+                            close();
+                            onOpenUsageInspector();
+                          }
+                        : undefined
+                    }
+                  />
                 </div>
-                <div className="grid grid-cols-4 gap-1 rounded-lg bg-[var(--bg-canvas)] p-0.5">
+              )}
+            </div>
+
+            {/* Desktop Cascading Right Submenu: Thinking Effort (or Orchestrator + Effort) */}
+            {showEffortPane && hoveredEntry && effortOption && (
+              <div
+                role="menu"
+                aria-label="Thinking effort"
+                data-effort-submenu
+                style={{ top: submenuTopPx }}
+                className="gh-popover-right hidden sm:block absolute left-full ml-1.5 z-50 w-[186px] rounded-[13px] bg-[var(--bg-elevated)] p-1.5 shadow-[var(--shadow-popover)]"
+              >
+                {/* Invisible safe-corridor hover bridge so diagonal mouse traversal never closes submenu */}
+                <div
+                  aria-hidden="true"
+                  className="absolute -left-2.5 inset-y-0 w-3"
+                />
+
+                {hoveredEntry.orchestratorVariants && (
+                  <div className="mb-1.5 border-b border-[var(--border-subtle)] pb-1.5">
+                    <div className="flex items-center justify-between px-2 py-1 text-[11px] font-medium text-[var(--ink-muted)]">
+                      <span>Backend model</span>
+                    </div>
+                    {hoveredEntry.orchestratorVariants.map((variant) => {
+                      const activeVar = variant.value === modelOption.currentValue;
+                      return (
+                        <button
+                          key={variant.value}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={activeVar}
+                          onClick={() => selectPair(variant.value)}
+                          className={`flex w-full items-center justify-between rounded-[8px] px-2 py-1.5 text-left text-[12.5px] transition-colors ${
+                            activeVar
+                              ? 'bg-[var(--bg-active)] font-medium text-[var(--ink-primary)]'
+                              : 'text-[var(--ink-body)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+                          }`}
+                        >
+                          <span>{variant.label}</span>
+                          {activeVar && (
+                            <Check className="h-3.5 w-3.5 shrink-0 text-[var(--ink-primary)]" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between px-2 py-1 text-[11px] font-medium text-[var(--ink-muted)]">
+                  <span>Thinking effort</span>
+                  <span
+                    title="Higher thinking effort allocates more reasoning tokens before answering."
+                    className="inline-flex text-[var(--ink-muted)]/80"
+                  >
+                    <Info className="h-3 w-3" />
+                  </span>
+                </div>
+
+                <div className="space-y-0.5">
                   {effortOption.options.map((choice) => {
-                    const active = choice.value === effortOption.currentValue;
+                    const isSelectedPair =
+                      hoveredEntry.key === activeEntryKey &&
+                      choice.value === effortOption.currentValue;
                     return (
                       <button
                         key={choice.value}
                         type="button"
-                        onClick={() => onSelectEffort(choice.value)}
-                        className={`whitespace-nowrap rounded-md px-1 py-1 text-[11px] font-medium transition ${
-                          active
-                            ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
-                            : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                        role="menuitemradio"
+                        aria-checked={isSelectedPair}
+                        data-effort-choice={choice.value}
+                        onClick={() => selectPair(hoveredEntry.value, choice.value)}
+                        className={`flex w-full items-center justify-between rounded-[8px] px-2 py-1.5 text-left text-[12.5px] transition-colors ${
+                          isSelectedPair
+                            ? 'bg-[var(--bg-active)] font-medium text-[var(--ink-primary)]'
+                            : 'text-[var(--ink-body)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
                         }`}
                       >
-                        {choice.name}
+                        <span>{choice.name}</span>
+                        {isSelectedPair && (
+                          <Check className="h-3.5 w-3.5 shrink-0 text-[var(--ink-primary)]" />
+                        )}
                       </button>
                     );
                   })}
@@ -106,34 +519,105 @@ export function ModelAndEffortPopover({
               </div>
             )}
 
-            <div className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-              Model
-            </div>
-            {modelOption.options.map((choice) => {
-              const selected = choice.value === modelOption.currentValue;
-              return (
-                <button
-                  key={choice.value}
-                  type="button"
-                  role="option"
-                  aria-selected={selected}
-                  onClick={() => {
-                    close();
-                    if (!selected) onSelectModel(choice.value);
-                  }}
-                  className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 sm:py-1.5 text-left text-[13px] sm:text-[12.5px] transition ${
-                    selected
-                      ? 'bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
-                      : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
-                  }`}
-                >
-                  <span className="min-w-0 flex-1 truncate">{choice.name}</span>
-                  {selected && <Check className="h-3.5 w-3.5 shrink-0 text-[var(--ink-primary)]" />}
-                </button>
-              );
-            })}
+            {/* Desktop Cascading Right Usage Card */}
+            {showUsagePane && (
+              <div
+                data-usage-submenu
+                className="gh-popover-right hidden sm:block absolute left-full bottom-0 ml-1.5 z-50 w-[230px] rounded-[13px] bg-[var(--bg-elevated)] p-3 shadow-[var(--shadow-popover)] text-[12px]"
+              >
+                <div aria-hidden="true" className="absolute -left-2.5 inset-y-0 w-3" />
+                <UsageCardBody
+                  triggerLabel={`${trigger.primary}${trigger.secondary ? ` · ${trigger.secondary}` : ''}`}
+                  contextPct={contextPct}
+                  usageInfo={usageInfo}
+                  onOpenInspector={
+                    onOpenUsageInspector
+                      ? () => {
+                          close();
+                          onOpenUsageInspector();
+                        }
+                      : undefined
+                  }
+                />
+              </div>
+            )}
           </div>
         </>
+      )}
+    </div>
+  );
+}
+
+function UsageCardBody({
+  triggerLabel,
+  contextPct,
+  usageInfo,
+  onOpenInspector,
+}: {
+  triggerLabel: string;
+  contextPct: number | null;
+  usageInfo?: ComposerUsageInfo;
+  onOpenInspector?: () => void;
+}) {
+  return (
+    <div className="space-y-2.5">
+      <div className="flex items-center justify-between">
+        <span className="text-[11.5px] font-medium text-[var(--ink-muted)]">Session Usage</span>
+        <span className="font-mono text-[10.5px] text-[var(--ink-muted)]">
+          agy {usageInfo?.agyVersion ?? '1.5'}
+        </span>
+      </div>
+
+      <div className="rounded-lg bg-[var(--bg-canvas)]/75 px-2.5 py-2 space-y-1.5">
+        <div className="truncate text-[12px] font-medium text-[var(--ink-primary)]">
+          {triggerLabel}
+        </div>
+        {contextPct !== null && usageInfo?.contextUsed != null && usageInfo?.contextLimit ? (
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-[11px] tabular-nums text-[var(--ink-muted)]">
+              <span>Context window</span>
+              <span className="font-mono text-[var(--ink-secondary)]">
+                {formatCompactTokens(usageInfo.contextUsed)} / {formatCompactTokens(usageInfo.contextLimit)} ({contextPct}%)
+              </span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-active)]">
+              <div
+                style={{ width: `${Math.max(2, contextPct)}%` }}
+                className={`h-full rounded-full transition-all duration-300 ${
+                  contextPct >= 85
+                    ? 'bg-[var(--status-error)]'
+                    : contextPct >= 65
+                      ? 'bg-[var(--status-working-accent)]'
+                      : 'bg-[var(--ink-secondary)]'
+                }`}
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="text-[11px] text-[var(--ink-muted)]">
+            Sẵn sàng cho lượt hội thoại mới
+          </div>
+        )}
+      </div>
+
+      {usageInfo?.totalSessions != null && (
+        <div className="flex items-center justify-between text-[11.5px] text-[var(--ink-muted)] tabular-nums">
+          <span>Phiên trên máy</span>
+          <span className="font-mono text-[var(--ink-secondary)]">
+            {usageInfo.totalSessions} ({usageInfo.activeSessions ?? 0} chạy)
+          </span>
+        </div>
+      )}
+
+      {onOpenInspector && (
+        <button
+          type="button"
+          onClick={onOpenInspector}
+          className="gh-pressable-subtle flex w-full items-center justify-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 py-1.5 text-[11.5px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+        >
+          <span>Mở chi tiết phiên</span>
+          <ChevronRight className="h-3 w-3" />
+        </button>
       )}
     </div>
   );
@@ -163,11 +647,20 @@ export function PermissionsPopover({
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="inline-flex min-h-[34px] sm:min-h-[26px] items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+        data-mode-trigger
+        className={`gh-pressable-subtle inline-flex min-h-[34px] sm:min-h-[28px] items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] ${
+          open
+            ? 'border-[var(--border-strong)] bg-[var(--bg-sidebar-active)] text-[var(--ink-primary)]'
+            : 'border-transparent text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+        }`}
       >
         <ModeIcon value={option.currentValue} className="h-3.5 w-3.5 opacity-80" />
         <span className="truncate">{label}</span>
-        <ChevronDown className="h-3 w-3 shrink-0 opacity-55" />
+        <ChevronDown
+          className={`h-3 w-3 shrink-0 transition-transform duration-200 ease-[var(--ease-out-expo)] ${
+            open ? 'rotate-180 opacity-90' : 'opacity-55'
+          }`}
+        />
       </button>
 
       {open && (
@@ -179,10 +672,10 @@ export function PermissionsPopover({
           <div
             role="listbox"
             aria-label="Local Permissions"
-            className="gh-popover-in fixed inset-x-3 bottom-3 z-50 max-h-[68dvh] overflow-y-auto rounded-2xl bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:bottom-full sm:right-0 sm:mb-2 sm:w-80 sm:rounded-xl sm:p-1.5"
+            className="gh-popover-up fixed inset-x-3 bottom-3 z-50 max-h-[68dvh] overflow-y-auto rounded-2xl bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:bottom-full sm:right-0 sm:mb-2 sm:w-80 sm:rounded-[14px] sm:p-1.5"
           >
             <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-[var(--border-strong)] sm:hidden" />
-            <div className="px-2.5 py-1.5 text-[11px] font-medium text-[var(--ink-muted)]">
+            <div className="px-2.5 py-1.5 text-[11.5px] font-medium text-[var(--ink-muted)]">
               Local Permissions
             </div>
             <div className="space-y-0.5">
@@ -201,7 +694,7 @@ export function PermissionsPopover({
                       close();
                       if (!selected) onSelect(choice.value);
                     }}
-                    className={`flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition ${
+                    className={`flex w-full items-start gap-2.5 rounded-[9px] px-2.5 py-2 text-left transition-colors ${
                       selected
                         ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
                         : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'

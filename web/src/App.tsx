@@ -10,6 +10,7 @@ import { ConnectingScreen, PairingGate } from './components/PairingGate';
 import { type MainViewKind, Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { TurnTimeline } from './components/TurnTimeline';
+import { modelSupportsThinkingEffort } from './domain/model-catalog';
 import {
   exportConversationMarkdown,
   extractSessionFileChanges,
@@ -97,11 +98,45 @@ export default function App() {
   const [images, setImages] = useState<PendingImage[]>([]);
   const [sending, setSending] = useState(false);
   const [promptHistory, setPromptHistory] = useState<string[]>([]);
-  const [draftConfig, setDraftConfig] = useState({
-    model: 'gemini-4-neon',
-    thoughtLevel: 'xhigh',
-    mode: 'turbo',
+  const [draftConfig, setDraftConfig] = useState<{
+    model: string;
+    thoughtLevel: string;
+    mode: string;
+  }>(() => {
+    try {
+      const raw = window.localStorage.getItem('gh_draft_config_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<{
+          model: string;
+          thoughtLevel: string;
+          mode: string;
+        }>;
+        return {
+          model: parsed.model || 'gemini-4-neon',
+          thoughtLevel: parsed.thoughtLevel || 'xhigh',
+          mode: parsed.mode || 'turbo',
+        };
+      }
+    } catch {
+      // ignore
+    }
+    return { model: 'gemini-4-neon', thoughtLevel: 'xhigh', mode: 'turbo' };
   });
+
+  const updateDraftConfig = useCallback(
+    (patch: Partial<{ model: string; thoughtLevel: string; mode: string }>) => {
+      setDraftConfig((prev) => {
+        const next = { ...prev, ...patch };
+        try {
+          window.localStorage.setItem('gh_draft_config_v1', JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    },
+    []
+  );
   const [revealTurnIndex, setRevealTurnIndex] = useState<number | null>(null);
 
   const [toast, setToast] = useState<{ msg: string; kind: 'info' | 'error' } | null>(null);
@@ -545,7 +580,8 @@ export default function App() {
     const selectable = projects.filter((p) => Boolean(p.path));
     const chosen =
       selectable.find((p) => p.key === selectedNewProjectKey) ??
-      selectable.find((p) => p.name === 'CLI Project') ??
+      selectable.find((p) => p.name !== 'CLI Project' && p.sessions.length > 0) ??
+      selectable.find((p) => p.name !== 'CLI Project') ??
       selectable[0];
     const cwd = chosen?.path || health?.cliProjectPath || 'default-cli-project';
     const text = prompt.trim();
@@ -561,7 +597,9 @@ export default function App() {
         cwd,
         initialPrompt: text,
         model: draftConfig.model,
-        thoughtLevel: draftConfig.thoughtLevel,
+        thoughtLevel: modelSupportsThinkingEffort(draftConfig.model)
+          ? draftConfig.thoughtLevel
+          : undefined,
         mode: draftConfig.mode,
         images: attached,
       });
@@ -658,11 +696,68 @@ export default function App() {
 
   const handleConfigChange = async (opt: ConfigOption, value: string) => {
     if (!activeSessionId) return;
+    const prevOpts = detail?.configOptions;
+    // Instant optimistic update for zero-latency picker feel
+    setDetail((cur) =>
+      cur
+        ? {
+            ...cur,
+            configOptions: cur.configOptions.map((o) =>
+              o.id === opt.id ? { ...o, currentValue: value } : o
+            ),
+          }
+        : cur
+    );
     try {
       const res = await api.setConfig(activeSessionId, opt.id, value);
       setDetail((cur) => (cur ? { ...cur, configOptions: res.configOptions } : cur));
     } catch (err) {
+      if (prevOpts) {
+        setDetail((cur) => (cur ? { ...cur, configOptions: prevOpts } : cur));
+      }
       showToast(err instanceof Error ? err.message : 'Không thể đổi cấu hình');
+    }
+  };
+
+  const handleModelAndEffortChange = async (modelValue: string, effortValue?: string) => {
+    if (!activeSessionId || !detail) return;
+    const prevOpts = detail.configOptions;
+    const curModel = prevOpts.find((o) => o.id === 'model')?.currentValue;
+    const curEffort = prevOpts.find((o) => o.id === 'thought_level')?.currentValue;
+    const modelChanged = modelValue !== curModel;
+    const effortChanged = Boolean(effortValue && effortValue !== curEffort);
+    if (!modelChanged && !effortChanged) return;
+
+    // Instant atomic optimistic update on both model and thinking effort
+    setDetail((cur) =>
+      cur
+        ? {
+            ...cur,
+            configOptions: cur.configOptions.map((o) => {
+              if (o.id === 'model' && modelChanged) return { ...o, currentValue: modelValue };
+              if (o.id === 'thought_level' && effortChanged && effortValue) {
+                return { ...o, currentValue: effortValue };
+              }
+              return o;
+            }),
+          }
+        : cur
+    );
+
+    try {
+      let latest = prevOpts;
+      if (modelChanged) {
+        const res = await api.setConfig(activeSessionId, 'model', modelValue);
+        latest = res.configOptions;
+      }
+      if (effortChanged && effortValue) {
+        const res = await api.setConfig(activeSessionId, 'thought_level', effortValue);
+        latest = res.configOptions;
+      }
+      setDetail((cur) => (cur ? { ...cur, configOptions: latest } : cur));
+    } catch (err) {
+      setDetail((cur) => (cur ? { ...cur, configOptions: prevOpts } : cur));
+      showToast(err instanceof Error ? err.message : 'Không thể đổi model hoặc mức suy luận');
     }
   };
 
@@ -874,7 +969,7 @@ export default function App() {
               defaultMode={settings.defaultMode}
               enterToSend={settings.enterToSend}
               draftConfig={draftConfig}
-              onDraftConfigChange={(patch) => setDraftConfig((prev) => ({ ...prev, ...patch }))}
+              onDraftConfigChange={updateDraftConfig}
               creating={sending}
               onSubmitNew={() => void handleSubmitNewConversation()}
             />
@@ -970,6 +1065,13 @@ export default function App() {
             configOptions={detail?.configOptions ?? []}
             slashCommands={mergedSlashCommands}
             contextPct={contextPct}
+            usageInfo={{
+              contextUsed: detail?.summary.contextUsed,
+              contextLimit: detail?.summary.contextLimit,
+              agyVersion: health?.agyVersion,
+              activeSessions: health?.activeSessions,
+              totalSessions: health?.totalSessions,
+            }}
             activeCwd={detail?.summary.projectPath}
             defaultMode={settings.defaultMode}
             enterToSend={settings.enterToSend}
@@ -977,6 +1079,11 @@ export default function App() {
             onSend={() => void handleSend()}
             onCancel={() => void handleCancel()}
             onConfigChange={(opt, val) => void handleConfigChange(opt, val)}
+            onSelectModelAndEffort={(m, tl) => void handleModelAndEffortChange(m, tl)}
+            onOpenUsageInspector={() => {
+              setInspectorTab('info');
+              setInspectorOpen(true);
+            }}
           />
         )}
       </main>
