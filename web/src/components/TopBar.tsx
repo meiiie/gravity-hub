@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   Check,
   ChevronLeft,
@@ -14,6 +14,7 @@ import {
   Settings,
   Sun,
 } from 'lucide-react';
+import { useDismissible } from '../hooks/useDismissible';
 import type { ThemeMode } from '../hooks/useTheme';
 import type { SessionSummary } from '../types';
 import type { MainViewKind } from './Sidebar';
@@ -61,22 +62,8 @@ export function TopBar({
   const [menuOpen, setMenuOpen] = useState(false);
   const [copiedPath, setCopiedPath] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onDoc = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenuOpen(false);
-    };
-    document.addEventListener('mousedown', onDoc);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDoc);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [menuOpen]);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
+  useDismissible(menuOpen, closeMenu, menuRef);
 
   const copyPath = () => {
     if (!summary?.projectPath) return;

@@ -1,0 +1,122 @@
+import { useEffect, useState } from 'react';
+import { ChevronLeft, ChevronRight, Download, X, ZoomIn, ZoomOut } from 'lucide-react';
+
+export function ImageLightbox({
+  images,
+  index,
+  onChangeIndex,
+  onClose,
+}: {
+  images: string[];
+  index: number;
+  onChangeIndex: (next: number) => void;
+  onClose: () => void;
+}) {
+  const [zoomed, setZoomed] = useState(false);
+  const src = images[index];
+
+  useEffect(() => {
+    setZoomed(false);
+  }, [index]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+      else if (e.key === 'ArrowRight' && images.length > 1) {
+        onChangeIndex((index + 1) % images.length);
+      } else if (e.key === 'ArrowLeft' && images.length > 1) {
+        onChangeIndex((index - 1 + images.length) % images.length);
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [images.length, index, onChangeIndex, onClose]);
+
+  if (!src) return null;
+
+  return (
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-md"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="absolute inset-x-4 top-4 flex items-center justify-between"
+      >
+        <span className="rounded-full bg-white/10 px-2.5 py-1 font-mono text-[11.5px] tabular-nums text-white/85 backdrop-blur-sm">
+          {index + 1} / {images.length}
+        </span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            aria-label={zoomed ? 'Thu nhỏ ảnh' : 'Phóng to ảnh'}
+            onClick={() => setZoomed((z) => !z)}
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
+          >
+            {zoomed ? <ZoomOut className="h-4 w-4" /> : <ZoomIn className="h-4 w-4" />}
+          </button>
+          <a
+            href={src}
+            download
+            aria-label="Tải ảnh"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
+          >
+            <Download className="h-4 w-4" />
+          </a>
+          <button
+            type="button"
+            aria-label="Đóng ảnh"
+            onClick={onClose}
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+      </div>
+
+      {images.length > 1 && (
+        <>
+          <button
+            type="button"
+            aria-label="Ảnh trước"
+            onClick={(e) => {
+              e.stopPropagation();
+              onChangeIndex((index - 1 + images.length) % images.length);
+            }}
+            className="absolute left-3 sm:left-5 inline-flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white backdrop-blur-sm transition hover:bg-white/20"
+          >
+            <ChevronLeft className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            aria-label="Ảnh tiếp theo"
+            onClick={(e) => {
+              e.stopPropagation();
+              onChangeIndex((index + 1) % images.length);
+            }}
+            className="absolute right-3 sm:right-5 inline-flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white backdrop-blur-sm transition hover:bg-white/20"
+          >
+            <ChevronRight className="h-5 w-5" />
+          </button>
+        </>
+      )}
+
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="max-h-[86dvh] max-w-[92vw] overflow-auto rounded-xl"
+      >
+        <img
+          src={src}
+          alt={`Ảnh phóng to ${index + 1}`}
+          onClick={() => setZoomed((z) => !z)}
+          className={`gh-popover-in rounded-xl border border-white/15 object-contain shadow-2xl transition-transform duration-200 ${
+            zoomed
+              ? 'max-h-none max-w-none cursor-zoom-out scale-100'
+              : 'max-h-[84dvh] max-w-[90vw] cursor-zoom-in'
+          }`}
+          style={zoomed ? { width: 'min(1600px, 180vw)' } : undefined}
+        />
+      </div>
+    </div>
+  );
+}

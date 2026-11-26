@@ -1,12 +1,9 @@
 import { memo, useMemo, useState } from 'react';
 import { Check, ChevronRight, Copy, FileDiff, Info, Search, X } from 'lucide-react';
-import {
-  buildContextualDiffLines,
-  type ConversationTurn,
-  type SessionFileChange,
-} from '../domain/turn-grouping';
+import type { ConversationTurn, SessionFileChange } from '../domain/turn-grouping';
 import type { SessionDetail } from '../types';
 import { FileTypeBadge } from './FileTypeBadge';
+import { ContextualDiffRows } from './timeline/DiffView';
 
 function shortParentDir(fullPath: string, projectPath?: string | null): string | null {
   const norm = fullPath.replace(/\\/g, '/');
@@ -231,35 +228,13 @@ export const InspectorDrawer = memo(function InspectorDrawer({
                         </div>
 
                         {open && fc.latestDiff && (
-                          <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-code-block)] max-h-52 overflow-auto py-1 font-mono text-[10.5px]">
-                            {buildContextualDiffLines(
-                              fc.latestDiff.target,
-                              fc.latestDiff.replacement,
-                              24
-                            ).map((row, i) =>
-                              row.kind === 'ellipsis' ? (
-                                <div
-                                  key={`e-${i}`}
-                                  className="px-2 py-0.5 text-[10px] italic text-[var(--ink-muted)] opacity-75"
-                                >
-                                  {row.text}
-                                </div>
-                              ) : (
-                                <div
-                                  key={`${row.kind}-${i}`}
-                                  className={`px-2 whitespace-pre-wrap break-all ${
-                                    row.kind === 'del'
-                                      ? 'bg-[var(--diff-del-bg)] text-[var(--diff-del-ink)]'
-                                      : row.kind === 'add'
-                                        ? 'bg-[var(--diff-add-bg)] text-[var(--diff-add-ink)]'
-                                        : 'text-[var(--ink-muted)]'
-                                  }`}
-                                >
-                                  {row.kind === 'del' ? '- ' : row.kind === 'add' ? '+ ' : '  '}
-                                  {row.text}
-                                </div>
-                              )
-                            )}
+                          <div className="border-t border-[var(--border-subtle)]">
+                            <ContextualDiffRows
+                              target={fc.latestDiff.target}
+                              replacement={fc.latestDiff.replacement}
+                              maxLinesPerSide={24}
+                              compact
+                            />
                           </div>
                         )}
                       </div>

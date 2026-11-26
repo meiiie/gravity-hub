@@ -1,0 +1,414 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api } from '../api';
+import type {
+  ApprovalRequest,
+  HubEvent,
+  ProjectGroup,
+  SessionDetail,
+  ToolCallInfo,
+} from '../types';
+import type { CachedSessionEntry } from './useSessionCache';
+
+function playSoftChime() {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(587.33, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.14);
+    gain.gain.setValueAtTime(0.06, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.26);
+  } catch {
+    // ignore browser autoplay policies
+  }
+}
+
+/**
+ * Local-first real-time WebSocket transport with:
+ * - Jittered exponential backoff (1s -> 2s -> 4s -> 8s, ±20% jitter)
+ * - Instant `online` and `visibilitychange` wake-up reconnection (mobile lock/unlock safe)
+ * - Monotonic `after_seq` replay + ETag 304 resync on reconnect
+ * - `requestAnimationFrame` token coalescing so streaming text stays locked at 60/120Hz
+ */
+export function useHubRealtime({
+  authenticated,
+  activeSessionId,
+  soundNotifications,
+  getCached,
+  storeCached,
+  refreshProjects,
+  followIfPinned,
+  setProjects,
+  setDetail,
+  setApprovals,
+  setSending,
+  showToast,
+}: {
+  authenticated: boolean;
+  activeSessionId: string | null;
+  soundNotifications: boolean;
+  getCached: (id: string) => CachedSessionEntry | undefined;
+  storeCached: (d: SessionDetail, etag?: string | null) => void;
+  refreshProjects: () => Promise<void>;
+  followIfPinned: (markUnseen?: boolean) => void;
+  setProjects: React.Dispatch<React.SetStateAction<ProjectGroup[]>>;
+  setDetail: React.Dispatch<React.SetStateAction<SessionDetail | null>>;
+  setApprovals: React.Dispatch<React.SetStateAction<ApprovalRequest[]>>;
+  setSending: React.Dispatch<React.SetStateAction<boolean>>;
+  showToast: (msg: string, kind?: 'info' | 'error') => void;
+}) {
+  const [wsConnected, setWsConnected] = useState(false);
+  const [streamText, setStreamText] = useState('');
+  const [streamThought, setStreamThought] = useState('');
+  const [liveTools, setLiveTools] = useState<Record<string, ToolCallInfo>>({});
+
+  const wsRef = useRef<WebSocket | null>(null);
+  const connectedOnceRef = useRef(false);
+  const backoffAttemptRef = useRef(0);
+  const lastSeqRef = useRef(0);
+  const activeIdRef = useRef<string | null>(activeSessionId);
+  const soundEnabledRef = useRef(soundNotifications);
+  const streamTextBufRef = useRef('');
+  const streamThoughtBufRef = useRef('');
+  const rafFlushRef = useRef<number | null>(null);
+
+  activeIdRef.current = activeSessionId;
+  soundEnabledRef.current = soundNotifications;
+
+  const scheduleStreamFlush = useCallback(() => {
+    if (rafFlushRef.current !== null) return;
+    rafFlushRef.current = window.requestAnimationFrame(() => {
+      rafFlushRef.current = null;
+      let flushed = false;
+      if (streamTextBufRef.current) {
+        const chunk = streamTextBufRef.current;
+        streamTextBufRef.current = '';
+        setStreamText((t) => t + chunk);
+        flushed = true;
+      }
+      if (streamThoughtBufRef.current) {
+        const chunk = streamThoughtBufRef.current;
+        streamThoughtBufRef.current = '';
+        setStreamThought((t) => t + chunk);
+        flushed = true;
+      }
+      if (flushed) {
+        window.requestAnimationFrame(() => followIfPinned(true));
+      }
+    });
+  }, [followIfPinned]);
+
+  const resetStreamState = useCallback(() => {
+    streamTextBufRef.current = '';
+    streamThoughtBufRef.current = '';
+    if (rafFlushRef.current !== null) {
+      window.cancelAnimationFrame(rafFlushRef.current);
+      rafFlushRef.current = null;
+    }
+    setStreamText('');
+    setStreamThought('');
+    setLiveTools({});
+  }, []);
+
+  const sendWs = useCallback((payload: Record<string, unknown>) => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify(payload));
+    }
+  }, []);
+
+  const setLastSeq = useCallback((seq: number) => {
+    lastSeqRef.current = seq;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (rafFlushRef.current !== null) {
+        window.cancelAnimationFrame(rafFlushRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!authenticated) return;
+    let closed = false;
+    let reconnectTimer: number | undefined;
+
+    const scheduleReconnect = () => {
+      if (closed) return;
+      const base = Math.min(8000, 1000 * 2 ** backoffAttemptRef.current);
+      backoffAttemptRef.current = Math.min(backoffAttemptRef.current + 1, 4);
+      const jitter = base * (0.8 + Math.random() * 0.4);
+      reconnectTimer = window.setTimeout(connect, Math.round(jitter));
+    };
+
+    const connect = () => {
+      if (closed) return;
+      if (reconnectTimer) {
+        window.clearTimeout(reconnectTimer);
+        reconnectTimer = undefined;
+      }
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(`${proto}//${window.location.host}/ws`);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        backoffAttemptRef.current = 0;
+        setWsConnected(true);
+        const reconnected = connectedOnceRef.current;
+        connectedOnceRef.current = true;
+        if (activeIdRef.current) {
+          ws.send(
+            JSON.stringify({
+              type: 'subscribe',
+              session_id: activeIdRef.current,
+              after_seq: reconnected ? 0 : lastSeqRef.current,
+            })
+          );
+          if (reconnected) {
+            const sid = activeIdRef.current;
+            void refreshProjects();
+            const cachedEntry = getCached(sid);
+            api
+              .getSession(sid, cachedEntry?.etag ?? null)
+              .then((res) => {
+                if (res.notModified) return;
+                storeCached(res.detail, res.etag);
+                if (activeIdRef.current === sid) {
+                  setDetail((cur) =>
+                    cur
+                      ? {
+                          ...res.detail,
+                          configOptions: res.detail.configOptions.length
+                            ? res.detail.configOptions
+                            : cur.configOptions,
+                        }
+                      : res.detail
+                  );
+                  lastSeqRef.current = res.detail.latestSeq;
+                }
+              })
+              .catch(() => undefined);
+          }
+        } else if (reconnected) {
+          void refreshProjects();
+        }
+      };
+
+      ws.onmessage = (ev) => {
+        try {
+          const event = JSON.parse(ev.data) as HubEvent;
+          if (event.seq > lastSeqRef.current) {
+            lastSeqRef.current = event.seq;
+          }
+          const payload = event.payload;
+
+          if (payload.type === 'sessions_updated') {
+            setProjects(payload.projects);
+            const openId = activeIdRef.current;
+            if (openId) {
+              for (const grp of payload.projects) {
+                const found = grp.sessions.find((s) => s.id === openId);
+                if (found) {
+                  setDetail((cur) => {
+                    if (!cur || cur.summary.id !== openId) return cur;
+                    if (
+                      cur.summary.status === found.status &&
+                      cur.summary.title === found.title &&
+                      cur.summary.updatedAt === found.updatedAt &&
+                      cur.summary.hasBackgroundTasks === found.hasBackgroundTasks
+                    ) {
+                      return cur;
+                    }
+                    return {
+                      ...cur,
+                      summary: {
+                        ...cur.summary,
+                        status: found.status,
+                        title: found.title,
+                        updatedAt: found.updatedAt,
+                        hasBackgroundTasks: found.hasBackgroundTasks,
+                      },
+                    };
+                  });
+                  if (found.status === 'idle') {
+                    setSending(false);
+                    resetStreamState();
+                  }
+                  break;
+                }
+              }
+            }
+            return;
+          }
+
+          if (event.sessionId && event.sessionId !== activeIdRef.current) {
+            if (payload.type === 'session_status_changed') {
+              setProjects((prev) =>
+                prev.map((g) => ({
+                  ...g,
+                  sessions: g.sessions.map((s) =>
+                    s.id === event.sessionId
+                      ? { ...s, status: payload.status, title: payload.title ?? s.title }
+                      : s
+                  ),
+                }))
+              );
+            }
+            return;
+          }
+
+          switch (payload.type) {
+            case 'assistant_delta':
+              if (payload.is_thought) streamThoughtBufRef.current += payload.text;
+              else streamTextBufRef.current += payload.text;
+              scheduleStreamFlush();
+              break;
+            case 'timeline_appended':
+              setDetail((cur) => {
+                if (!cur) return cur;
+                if (cur.items.some((i) => i.id === payload.item.id)) return cur;
+                const next = { ...cur, items: [...cur.items, payload.item] };
+                storeCached(next);
+                return next;
+              });
+              if (payload.item.payload.kind === 'assistant_message') {
+                streamTextBufRef.current = '';
+                setStreamText('');
+              }
+              if (payload.item.payload.kind === 'thinking') {
+                streamThoughtBufRef.current = '';
+                setStreamThought('');
+              }
+              window.requestAnimationFrame(() => followIfPinned(true));
+              break;
+            case 'tool_call_updated':
+              setLiveTools((prev) => ({ ...prev, [payload.tool.id]: payload.tool }));
+              window.requestAnimationFrame(() => followIfPinned(true));
+              break;
+            case 'usage_updated':
+              setDetail((cur) =>
+                cur
+                  ? {
+                      ...cur,
+                      summary: {
+                        ...cur.summary,
+                        contextUsed: payload.used,
+                        contextLimit: payload.limit,
+                      },
+                    }
+                  : cur
+              );
+              break;
+            case 'config_options_updated':
+              setDetail((cur) => (cur ? { ...cur, configOptions: payload.options } : cur));
+              break;
+            case 'slash_commands_updated':
+              setDetail((cur) => (cur ? { ...cur, slashCommands: payload.commands } : cur));
+              break;
+            case 'session_status_changed':
+              setDetail((cur) =>
+                cur
+                  ? {
+                      ...cur,
+                      summary: {
+                        ...cur.summary,
+                        status: payload.status,
+                        title: payload.title ?? cur.summary.title,
+                      },
+                    }
+                  : cur
+              );
+              setProjects((prev) =>
+                prev.map((g) => ({
+                  ...g,
+                  sessions: g.sessions.map((s) =>
+                    s.id === event.sessionId
+                      ? { ...s, status: payload.status, title: payload.title ?? s.title }
+                      : s
+                  ),
+                }))
+              );
+              break;
+            case 'approval_requested':
+              setApprovals((prev) => [...prev, payload.approval]);
+              if (soundEnabledRef.current) playSoftChime();
+              window.requestAnimationFrame(() => followIfPinned(true));
+              break;
+            case 'approval_resolved':
+              setApprovals((prev) => prev.filter((a) => a.requestId !== payload.request_id));
+              break;
+            case 'turn_finished':
+              setSending(false);
+              resetStreamState();
+              if (soundEnabledRef.current) playSoftChime();
+              break;
+            case 'error':
+              setSending(false);
+              showToast(payload.message);
+              break;
+          }
+        } catch {
+          // ignore malformed frames
+        }
+      };
+
+      ws.onclose = () => {
+        setWsConnected(false);
+        scheduleReconnect();
+      };
+    };
+
+    const wakeReconnect = () => {
+      if (closed || document.visibilityState === 'hidden') return;
+      const cur = wsRef.current;
+      if (!cur || cur.readyState === WebSocket.CLOSED) {
+        backoffAttemptRef.current = 0;
+        connect();
+      }
+    };
+
+    window.addEventListener('online', wakeReconnect);
+    document.addEventListener('visibilitychange', wakeReconnect);
+    connect();
+
+    return () => {
+      closed = true;
+      window.removeEventListener('online', wakeReconnect);
+      document.removeEventListener('visibilitychange', wakeReconnect);
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      wsRef.current?.close();
+    };
+  }, [
+    authenticated,
+    getCached,
+    storeCached,
+    refreshProjects,
+    followIfPinned,
+    setProjects,
+    setDetail,
+    setApprovals,
+    setSending,
+    showToast,
+    scheduleStreamFlush,
+    resetStreamState,
+  ]);
+
+  return {
+    wsConnected,
+    streamText,
+    streamThought,
+    liveTools,
+    sendWs,
+    setLastSeq,
+    resetStreamState,
+  };
+}

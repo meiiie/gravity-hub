@@ -1,0 +1,731 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use chrono::Utc;
+use gravity_adapter::AdapterEvent;
+use gravity_protocol::{
+    ConfigOption, CreateSessionRequest, HubEventPayload, PromptImageAttachment, ProviderKind,
+    RunStatus, SessionOrigin, SessionSummary, TimelineItem, TimelineItemKind,
+};
+use gravity_vault::title_quality_score_str;
+use tokio::sync::mpsc;
+use tracing::{debug, warn};
+
+use crate::config::{
+    augment_config_options, extract_selected_options, infer_thought_level_from_model,
+    resolve_session_workspace, select_turbo_allow_option,
+};
+use crate::{CoreError, HubRuntime};
+
+impl HubRuntime {
+    pub async fn create_session(
+        self: &Arc<Self>,
+        req: CreateSessionRequest,
+    ) -> Result<SessionSummary, CoreError> {
+        let adapter = self
+            .adapter
+            .as_ref()
+            .ok_or_else(|| CoreError::AdapterUnavailable("agy CLI not found".into()))?;
+
+        let (cwd_path, norm) = resolve_session_workspace(&req.cwd)?;
+        let handle = adapter.create_session(&cwd_path).await?;
+        let now = Utc::now().to_rfc3339();
+        let default_mode = self.settings.read().await.default_mode.clone();
+        let requested_mode = req.mode.as_deref().unwrap_or(default_mode.as_str());
+
+        let (model, mode, thought_level) = extract_selected_options(&handle.config_options);
+
+        let mut summary = SessionSummary {
+            id: handle.session_id.clone(),
+            provider: ProviderKind::Antigravity,
+            origin: SessionOrigin::AntigravityAcp,
+            title: "New Conversation".to_string(),
+            preview: req.initial_prompt.clone().unwrap_or_default(),
+            project_path: Some(norm.display_path.clone()),
+            project_key: norm.group_key.clone(),
+            project_name: norm.project_name.clone(),
+            status: RunStatus::Idle,
+            step_count: 0,
+            updated_at: now,
+            model,
+            mode,
+            thought_level,
+            context_used: Some(0),
+            context_limit: Some(1_048_576),
+            resumable: true,
+            is_live_attached: true,
+            has_background_tasks: false,
+        };
+
+        self.sessions
+            .write()
+            .await
+            .insert(summary.id.clone(), summary.clone());
+
+        {
+            let mut live_map = self.live.write().await;
+            let state = live_map.entry(summary.id.clone()).or_default();
+            state.attached_in_acp = true;
+            state.config_options.clone_from(&handle.config_options);
+        }
+
+        if let Some(ref m) = req.model
+            && !m.trim().is_empty()
+        {
+            let _ = self.set_config_option(&summary.id, "model", m).await;
+        }
+        if let Some(ref tl) = req.thought_level
+            && !tl.trim().is_empty()
+        {
+            let _ = self
+                .set_config_option(&summary.id, "thought_level", tl)
+                .await;
+        }
+        if !requested_mode.trim().is_empty() {
+            let _ = self
+                .set_config_option(&summary.id, "mode", requested_mode)
+                .await;
+        }
+
+        if let Some(updated) = self.sessions.read().await.get(&summary.id).cloned() {
+            summary = updated;
+        }
+
+        let _ = self.state_db.lock().await.pin_project(
+            &norm.group_key,
+            &norm.display_path,
+            &norm.project_name,
+        );
+
+        let projects = self.list_projects().await;
+        self.event_bus
+            .emit(None, HubEventPayload::SessionsUpdated { projects })
+            .await;
+
+        let has_prompt = req
+            .initial_prompt
+            .as_deref()
+            .is_some_and(|p| !p.trim().is_empty());
+        if has_prompt || !req.images.is_empty() {
+            let prompt_text = req.initial_prompt.unwrap_or_default();
+            self.send_prompt(&summary.id, prompt_text, req.images)
+                .await?;
+        }
+
+        Ok(summary)
+    }
+
+    pub async fn ensure_attached(&self, session_id: &str) -> Result<Vec<ConfigOption>, CoreError> {
+        let default_mode = self.settings.read().await.default_mode.clone();
+        {
+            let live_map = self.live.read().await;
+            if let Some(state) = live_map.get(session_id)
+                && state.attached_in_acp
+            {
+                let eff_mode = state
+                    .custom_mode
+                    .as_deref()
+                    .or(Some(default_mode.as_str()));
+                let inferred_tl = if state.user_set_thought_level {
+                    None
+                } else {
+                    state
+                        .cached_model
+                        .as_deref()
+                        .and_then(infer_thought_level_from_model)
+                };
+                return Ok(augment_config_options(
+                    &state.config_options,
+                    eff_mode,
+                    inferred_tl,
+                ));
+            }
+        }
+
+        let adapter = self
+            .adapter
+            .as_ref()
+            .ok_or_else(|| CoreError::AdapterUnavailable("agy CLI not found".into()))?;
+
+        let cwd_path = {
+            let sessions = self.sessions.read().await;
+            let summary = sessions
+                .get(session_id)
+                .ok_or_else(|| CoreError::SessionNotFound(session_id.to_string()))?;
+            summary
+                .project_path
+                .as_deref()
+                .map(PathBuf::from)
+                .filter(|p| p.is_dir())
+                .or_else(dirs::home_dir)
+                .unwrap_or_else(|| PathBuf::from("."))
+        };
+
+        let handle = adapter.resume_session(session_id, &cwd_path).await?;
+        let (custom_mode, inferred_tl) = {
+            let mut live_map = self.live.write().await;
+            let state = live_map.entry(session_id.to_string()).or_default();
+            state.attached_in_acp = true;
+            state.config_options.clone_from(&handle.config_options);
+            if state.custom_mode.is_none() && !default_mode.trim().is_empty() {
+                state.custom_mode = Some(default_mode.clone());
+            }
+            let tl = if state.user_set_thought_level {
+                None
+            } else {
+                state
+                    .cached_model
+                    .as_deref()
+                    .and_then(infer_thought_level_from_model)
+            };
+            (state.custom_mode.clone(), tl)
+        };
+
+        let augmented = augment_config_options(
+            &handle.config_options,
+            custom_mode.as_deref(),
+            inferred_tl,
+        );
+        self.apply_selected_options_to_summary(session_id, &augmented, true)
+            .await;
+
+        self.event_bus
+            .emit(
+                Some(session_id.to_string()),
+                HubEventPayload::ConfigOptionsUpdated {
+                    options: augmented.clone(),
+                },
+            )
+            .await;
+
+        Ok(augmented)
+    }
+
+    pub async fn send_prompt(
+        self: &Arc<Self>,
+        session_id: &str,
+        text: String,
+        images: Vec<PromptImageAttachment>,
+    ) -> Result<(), CoreError> {
+        self.ensure_attached(session_id).await?;
+        let adapter = Arc::clone(
+            self.adapter
+                .as_ref()
+                .ok_or_else(|| CoreError::AdapterUnavailable("agy CLI not found".into()))?,
+        );
+
+        let user_item = {
+            let mut live_map = self.live.write().await;
+            let state = live_map.entry(session_id.to_string()).or_default();
+            state.in_flight_acp_turn = true;
+            let step = state.next_step_index;
+            state.next_step_index += 1;
+            state.stream_text_buf.clear();
+            state.stream_thought_buf.clear();
+            let image_urls: Vec<String> = images
+                .iter()
+                .map(|img| format!("data:{};base64,{}", img.mime_type, img.data_base64))
+                .collect();
+            let item = TimelineItem {
+                id: format!("live-{step}-user"),
+                step_index: step,
+                timestamp: Utc::now().to_rfc3339(),
+                payload: TimelineItemKind::UserMessage {
+                    text: text.clone(),
+                    images: image_urls,
+                },
+            };
+            state.live_items.push(item.clone());
+            item
+        };
+
+        {
+            let mut sessions = self.sessions.write().await;
+            if let Some(s) = sessions.get_mut(session_id) {
+                s.status = RunStatus::Running;
+                s.updated_at = Utc::now().to_rfc3339();
+                s.preview = text.chars().take(140).collect();
+            }
+        }
+
+        self.event_bus
+            .emit(
+                Some(session_id.to_string()),
+                HubEventPayload::TimelineAppended { item: user_item },
+            )
+            .await;
+        self.event_bus
+            .emit(
+                Some(session_id.to_string()),
+                HubEventPayload::SessionStatusChanged {
+                    status: RunStatus::Running,
+                    title: None,
+                },
+            )
+            .await;
+
+        let rt = Arc::clone(self);
+        let sid = session_id.to_string();
+        tokio::spawn(async move {
+            let result = adapter.send_prompt(&sid, &text, &images).await;
+            match result {
+                Ok((stop_reason, usage)) => {
+                    let final_items = {
+                        let mut live_map = rt.live.write().await;
+                        let state = live_map.entry(sid.clone()).or_default();
+                        state.in_flight_acp_turn = false;
+                        let mut produced = Vec::new();
+                        if !state.stream_thought_buf.trim().is_empty() {
+                            let step = state.next_step_index;
+                            state.next_step_index += 1;
+                            let item = TimelineItem {
+                                id: format!("live-{step}-think"),
+                                step_index: step,
+                                timestamp: Utc::now().to_rfc3339(),
+                                payload: TimelineItemKind::Thinking {
+                                    text: std::mem::take(&mut state.stream_thought_buf),
+                                },
+                            };
+                            state.live_items.push(item.clone());
+                            produced.push(item);
+                        }
+                        if !state.stream_text_buf.trim().is_empty() {
+                            let step = state.next_step_index;
+                            state.next_step_index += 1;
+                            let model = rt
+                                .sessions
+                                .read()
+                                .await
+                                .get(&sid)
+                                .and_then(|s| s.model.clone());
+                            let item = TimelineItem {
+                                id: format!("live-{step}-asst"),
+                                step_index: step,
+                                timestamp: Utc::now().to_rfc3339(),
+                                payload: TimelineItemKind::AssistantMessage {
+                                    text: std::mem::take(&mut state.stream_text_buf),
+                                    model,
+                                    usage: usage.clone(),
+                                },
+                            };
+                            state.live_items.push(item.clone());
+                            produced.push(item);
+                        }
+                        produced
+                    };
+
+                    for item in final_items {
+                        rt.event_bus
+                            .emit(
+                                Some(sid.clone()),
+                                HubEventPayload::TimelineAppended { item },
+                            )
+                            .await;
+                    }
+
+                    {
+                        let mut sessions = rt.sessions.write().await;
+                        if let Some(s) = sessions.get_mut(&sid) {
+                            s.status = RunStatus::Idle;
+                            s.updated_at = Utc::now().to_rfc3339();
+                        }
+                    }
+
+                    rt.event_bus
+                        .emit(
+                            Some(sid.clone()),
+                            HubEventPayload::TurnFinished { stop_reason, usage },
+                        )
+                        .await;
+                    rt.event_bus
+                        .emit(
+                            Some(sid.clone()),
+                            HubEventPayload::SessionStatusChanged {
+                                status: RunStatus::Idle,
+                                title: None,
+                            },
+                        )
+                        .await;
+                }
+                Err(err) => {
+                    warn!("prompt failed for {sid}: {err}");
+                    {
+                        let mut live_map = rt.live.write().await;
+                        if let Some(state) = live_map.get_mut(&sid) {
+                            state.in_flight_acp_turn = false;
+                        }
+                    }
+                    {
+                        let mut sessions = rt.sessions.write().await;
+                        if let Some(s) = sessions.get_mut(&sid) {
+                            s.status = RunStatus::Error;
+                        }
+                    }
+                    rt.event_bus
+                        .emit(
+                            Some(sid.clone()),
+                            HubEventPayload::Error {
+                                message: err.to_string(),
+                            },
+                        )
+                        .await;
+                    rt.event_bus
+                        .emit(
+                            Some(sid.clone()),
+                            HubEventPayload::SessionStatusChanged {
+                                status: RunStatus::Error,
+                                title: None,
+                            },
+                        )
+                        .await;
+                }
+            }
+        });
+
+        Ok(())
+    }
+
+    pub async fn cancel_turn(&self, session_id: &str) -> Result<(), CoreError> {
+        let adapter = self
+            .adapter
+            .as_ref()
+            .ok_or_else(|| CoreError::AdapterUnavailable("agy CLI not found".into()))?;
+        adapter.cancel_turn(session_id).await?;
+        {
+            let mut sessions = self.sessions.write().await;
+            if let Some(s) = sessions.get_mut(session_id) {
+                s.status = RunStatus::Cancelling;
+            }
+        }
+        self.event_bus
+            .emit(
+                Some(session_id.to_string()),
+                HubEventPayload::SessionStatusChanged {
+                    status: RunStatus::Cancelling,
+                    title: None,
+                },
+            )
+            .await;
+        Ok(())
+    }
+
+    pub async fn set_config_option(
+        &self,
+        session_id: &str,
+        config_id: &str,
+        value: &str,
+    ) -> Result<Vec<ConfigOption>, CoreError> {
+        self.ensure_attached(session_id).await?;
+        let adapter = self
+            .adapter
+            .as_ref()
+            .ok_or_else(|| CoreError::AdapterUnavailable("agy CLI not found".into()))?;
+
+        let custom_mode_choice = if config_id == "mode" {
+            match value {
+                "turbo" => Some(("auto", Some("turbo".to_string()))),
+                "request-review" => Some(("default", Some("request-review".to_string()))),
+                other => Some((other, None)),
+            }
+        } else {
+            None
+        };
+        let acp_value = custom_mode_choice
+            .as_ref()
+            .map_or(value, |(mapped, _)| *mapped);
+
+        let options = adapter
+            .set_config_option(session_id, config_id, acp_value)
+            .await?;
+
+        let (custom_mode, inferred_tl) = {
+            let mut live_map = self.live.write().await;
+            let state = live_map.entry(session_id.to_string()).or_default();
+            if let Some((_, cm)) = custom_mode_choice {
+                state.custom_mode = cm;
+            }
+            if config_id == "thought_level" {
+                state.user_set_thought_level = true;
+            }
+            state.config_options.clone_from(&options);
+            let tl = if state.user_set_thought_level {
+                None
+            } else {
+                state
+                    .cached_model
+                    .as_deref()
+                    .and_then(infer_thought_level_from_model)
+            };
+            (state.custom_mode.clone(), tl)
+        };
+
+        let augmented = augment_config_options(&options, custom_mode.as_deref(), inferred_tl);
+        self.apply_selected_options_to_summary(session_id, &augmented, false)
+            .await;
+        self.event_bus
+            .emit(
+                Some(session_id.to_string()),
+                HubEventPayload::ConfigOptionsUpdated {
+                    options: augmented.clone(),
+                },
+            )
+            .await;
+        Ok(augmented)
+    }
+
+    pub async fn respond_approval(
+        &self,
+        request_id: &str,
+        option_id: Option<&str>,
+        cancelled: bool,
+    ) -> Result<(), CoreError> {
+        let adapter = self
+            .adapter
+            .as_ref()
+            .ok_or_else(|| CoreError::AdapterUnavailable("agy CLI not found".into()))?;
+        let approval = self.pending_approvals.write().await.remove(request_id);
+        adapter
+            .respond_approval(request_id, option_id, cancelled)
+            .await?;
+        if let Some(req) = approval {
+            {
+                let mut sessions = self.sessions.write().await;
+                if let Some(s) = sessions.get_mut(&req.session_id) {
+                    s.status = RunStatus::Running;
+                }
+            }
+            self.event_bus
+                .emit(
+                    Some(req.session_id.clone()),
+                    HubEventPayload::ApprovalResolved {
+                        request_id: request_id.to_string(),
+                        selected_option_id: option_id.map(ToString::to_string),
+                        cancelled,
+                    },
+                )
+                .await;
+            self.event_bus
+                .emit(
+                    Some(req.session_id),
+                    HubEventPayload::SessionStatusChanged {
+                        status: RunStatus::Running,
+                        title: None,
+                    },
+                )
+                .await;
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn run_adapter_event_loop(
+        self: Arc<Self>,
+        mut rx: mpsc::Receiver<AdapterEvent>,
+    ) {
+        while let Some(ev) = rx.recv().await {
+            match ev {
+                AdapterEvent::AssistantDelta {
+                    session_id,
+                    text,
+                    is_thought,
+                } => {
+                    {
+                        let mut live_map = self.live.write().await;
+                        let state = live_map.entry(session_id.clone()).or_default();
+                        if is_thought {
+                            state.stream_thought_buf.push_str(&text);
+                        } else {
+                            state.stream_text_buf.push_str(&text);
+                        }
+                    }
+                    self.event_bus
+                        .emit(
+                            Some(session_id),
+                            HubEventPayload::AssistantDelta { text, is_thought },
+                        )
+                        .await;
+                }
+                AdapterEvent::ToolCallUpdated { session_id, tool } => {
+                    self.event_bus
+                        .emit(Some(session_id), HubEventPayload::ToolCallUpdated { tool })
+                        .await;
+                }
+                AdapterEvent::UsageUpdated {
+                    session_id,
+                    used,
+                    limit,
+                } => {
+                    {
+                        let mut sessions = self.sessions.write().await;
+                        if let Some(s) = sessions.get_mut(&session_id) {
+                            s.context_used = Some(used);
+                            s.context_limit = Some(limit);
+                        }
+                    }
+                    self.event_bus
+                        .emit(
+                            Some(session_id),
+                            HubEventPayload::UsageUpdated { used, limit },
+                        )
+                        .await;
+                }
+                AdapterEvent::TitleUpdated { session_id, title } => {
+                    let (current_status, accepted_title) = {
+                        let mut sessions = self.sessions.write().await;
+                        if let Some(s) = sessions.get_mut(&session_id) {
+                            let cur_score = title_quality_score_str(&s.title, &s.preview);
+                            let new_score = title_quality_score_str(&title, &s.preview);
+                            if new_score >= cur_score {
+                                s.title.clone_from(&title);
+                                (s.status, Some(title))
+                            } else {
+                                (s.status, None)
+                            }
+                        } else {
+                            (RunStatus::Idle, None)
+                        }
+                    };
+                    if let Some(accepted) = accepted_title {
+                        self.event_bus
+                            .emit(
+                                Some(session_id),
+                                HubEventPayload::SessionStatusChanged {
+                                    status: current_status,
+                                    title: Some(accepted),
+                                },
+                            )
+                            .await;
+                        let projects = self.list_projects().await;
+                        self.event_bus
+                            .emit(None, HubEventPayload::SessionsUpdated { projects })
+                            .await;
+                    }
+                }
+                AdapterEvent::SlashCommandsUpdated {
+                    session_id,
+                    commands,
+                } => {
+                    {
+                        let mut live_map = self.live.write().await;
+                        live_map
+                            .entry(session_id.clone())
+                            .or_default()
+                            .slash_commands
+                            .clone_from(&commands);
+                    }
+                    self.event_bus
+                        .emit(
+                            Some(session_id),
+                            HubEventPayload::SlashCommandsUpdated { commands },
+                        )
+                        .await;
+                }
+                AdapterEvent::ConfigOptionsUpdated {
+                    session_id,
+                    options,
+                } => {
+                    let (custom_mode, inferred_tl) = {
+                        let mut live_map = self.live.write().await;
+                        let entry = live_map.entry(session_id.clone()).or_default();
+                        entry.config_options.clone_from(&options);
+                        let tl = if entry.user_set_thought_level {
+                            None
+                        } else {
+                            entry
+                                .cached_model
+                                .as_deref()
+                                .and_then(infer_thought_level_from_model)
+                        };
+                        (entry.custom_mode.clone(), tl)
+                    };
+                    let augmented =
+                        augment_config_options(&options, custom_mode.as_deref(), inferred_tl);
+                    self.apply_selected_options_to_summary(&session_id, &augmented, false)
+                        .await;
+                    self.event_bus
+                        .emit(
+                            Some(session_id),
+                            HubEventPayload::ConfigOptionsUpdated { options: augmented },
+                        )
+                        .await;
+                }
+                AdapterEvent::ApprovalRequested(approval) => {
+                    let sid = approval.session_id.clone();
+                    let auto_approve = !approval.is_question
+                        && self
+                            .live
+                            .read()
+                            .await
+                            .get(&sid)
+                            .is_some_and(|s| s.custom_mode.as_deref() == Some("turbo"));
+
+                    if auto_approve
+                        && let Some(ref adapter) = self.adapter
+                        && let Some(opt) = select_turbo_allow_option(&approval)
+                    {
+                        debug!(
+                            "turbo auto-approving request {} with option {}",
+                            approval.request_id, opt.option_id
+                        );
+                        if adapter
+                            .respond_approval(&approval.request_id, Some(&opt.option_id), false)
+                            .await
+                            .is_ok()
+                        {
+                            continue;
+                        }
+                    }
+
+                    self.pending_approvals
+                        .write()
+                        .await
+                        .insert(approval.request_id.clone(), approval.clone());
+                    {
+                        let mut sessions = self.sessions.write().await;
+                        if let Some(s) = sessions.get_mut(&sid) {
+                            s.status = RunStatus::NeedsApproval;
+                        }
+                    }
+                    self.event_bus
+                        .emit(
+                            Some(sid.clone()),
+                            HubEventPayload::ApprovalRequested { approval },
+                        )
+                        .await;
+                    self.event_bus
+                        .emit(
+                            Some(sid),
+                            HubEventPayload::SessionStatusChanged {
+                                status: RunStatus::NeedsApproval,
+                                title: None,
+                            },
+                        )
+                        .await;
+                }
+            }
+        }
+    }
+
+    async fn apply_selected_options_to_summary(
+        &self,
+        session_id: &str,
+        augmented: &[ConfigOption],
+        mark_attached: bool,
+    ) {
+        let (model, mode, thought_level) = extract_selected_options(augmented);
+        let mut sessions = self.sessions.write().await;
+        if let Some(s) = sessions.get_mut(session_id) {
+            if mark_attached {
+                s.is_live_attached = true;
+            }
+            if model.is_some() {
+                s.model = model;
+            }
+            if mode.is_some() {
+                s.mode = mode;
+            }
+            if thought_level.is_some() {
+                s.thought_level = thought_level;
+            }
+        }
+    }
+}

@@ -1,33 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Check, Copy, Smartphone, X } from 'lucide-react';
-import { encode } from 'uqr';
 import { api } from '../api';
-
-function QrSvg({ value }: { value: string }) {
-  const matrix = useMemo(() => encode(value, { ecc: 'M' }).data, [value]);
-  const size = matrix.length;
-  const pad = 2;
-  const viewBox = size + pad * 2;
-
-  return (
-    <svg
-      viewBox={`0 0 ${viewBox} ${viewBox}`}
-      className="h-44 w-44 rounded-xl bg-white p-2.5"
-      shapeRendering="crispEdges"
-      role="img"
-      aria-label="Mã QR kết nối GravityHub"
-    >
-      <rect width={viewBox} height={viewBox} fill="#ffffff" />
-      {matrix.map((row, y) =>
-        row.map((cell, x) =>
-          cell ? (
-            <rect key={`${x}-${y}`} x={x + pad} y={y + pad} width={1} height={1} fill="#0c0c0d" />
-          ) : null
-        )
-      )}
-    </svg>
-  );
-}
+import { useDismissible } from '../hooks/useDismissible';
+import { QrCodeSvg } from './QrCodeSvg';
 
 export function MobilePairModal({
   open,
@@ -56,14 +31,7 @@ export function MobilePairModal({
     };
   }, [open]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  useDismissible(open, onClose);
 
   if (!open) return null;
 
@@ -106,7 +74,7 @@ export function MobilePairModal({
 
         <div className="flex flex-col items-center gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-5">
           {token ? (
-            <QrSvg value={pairUrl} />
+            <QrCodeSvg value={pairUrl} className="h-44 w-44 rounded-xl bg-white p-2.5" />
           ) : (
             <div className="h-44 w-44 rounded-xl bg-[var(--bg-hover)] animate-pulse" />
           )}

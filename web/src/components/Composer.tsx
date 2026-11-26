@@ -1,347 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ArrowRight,
-  AudioLines,
-  Check,
-  ChevronDown,
-  Compass,
-  Eye,
-  FileCheck2,
-  Lock,
-  Mic,
-  MicOff,
-  Plus,
-  Shield,
-  ShieldAlert,
-  Square,
-  X,
-} from 'lucide-react';
+import { ArrowRight, AudioLines, Mic, MicOff, Plus, Square, X } from 'lucide-react';
 import { api } from '../api';
+import { useVoiceDictation } from '../hooks/useVoiceDictation';
 import type { ConfigOption, SlashCommandInfo, WorkspaceFileEntry } from '../types';
+import {
+  ContextRing,
+  ModelAndEffortPopover,
+  PermissionsPopover,
+} from './composer/ComposerPopovers';
 import { FileTypeBadge } from './FileTypeBadge';
 
 export interface PendingImage {
   mimeType: string;
   dataBase64: string;
   name: string;
-}
-
-interface SpeechRecLike {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  onresult: ((ev: { results: ArrayLike<{ 0: { transcript: string }; isFinal: boolean }> }) => void) | null;
-  onerror: (() => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
-
-function getSpeechCtor(): (new () => SpeechRecLike) | null {
-  const w = window as unknown as {
-    SpeechRecognition?: new () => SpeechRecLike;
-    webkitSpeechRecognition?: new () => SpeechRecLike;
-  };
-  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
-}
-
-function ModeIcon({ value, className = 'h-3.5 w-3.5' }: { value: string; className?: string }) {
-  const cls = `${className} shrink-0`;
-  if (value === 'request-review') return <Eye className={cls} />;
-  if (value === 'turbo') return <ShieldAlert className={cls} />;
-  if (value === 'auto') return <Shield className={cls} />;
-  if (value === 'accept-edits') return <FileCheck2 className={cls} />;
-  if (value === 'plan') return <Compass className={cls} />;
-  return <Lock className={cls} />;
-}
-
-/** Unified Antigravity `Gemini 4 Neon  Extra High ▾` single-pill selector with inline Effort tabs. */
-function ModelAndEffortPopover({
-  modelOption,
-  effortOption,
-  onSelectModel,
-  onSelectEffort,
-}: {
-  modelOption: ConfigOption;
-  effortOption?: ConfigOption;
-  onSelectModel: (value: string) => void;
-  onSelectEffort?: (value: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDoc = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onDoc);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDoc);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-
-  const activeModel =
-    modelOption.options.find((c) => c.value === modelOption.currentValue)?.name ??
-    modelOption.currentValue;
-  const activeEffort = effortOption
-    ? effortOption.options.find((c) => c.value === effortOption.currentValue)?.name ??
-      effortOption.currentValue
-    : null;
-  const compactEffort = activeEffort === 'Extra High' ? 'XHigh' : activeEffort;
-
-  return (
-    <div ref={wrapRef} className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        className="inline-flex min-h-[34px] sm:min-h-[26px] max-w-[205px] sm:max-w-[240px] items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] transition hover:bg-[var(--bg-hover)]"
-      >
-        <span className="truncate font-medium text-[var(--ink-body)]">{activeModel}</span>
-        {activeEffort && (
-          <span className="shrink-0 font-normal text-[var(--ink-muted)]">
-            <span className="sm:hidden">{compactEffort}</span>
-            <span className="hidden sm:inline">{activeEffort}</span>
-          </span>
-        )}
-        <ChevronDown className="h-3 w-3 shrink-0 text-[var(--ink-muted)] opacity-70" />
-      </button>
-
-      {open && (
-        <>
-          <div
-            onClick={() => setOpen(false)}
-            className="fixed inset-0 z-40 bg-[var(--bg-backdrop)] sm:hidden"
-          />
-          <div
-            role="listbox"
-            aria-label="Model & Thinking"
-            className="gh-popover-in fixed inset-x-3 bottom-3 z-50 max-h-[68dvh] overflow-y-auto rounded-2xl bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:bottom-full sm:left-0 sm:mb-2 sm:w-[292px] sm:max-h-80 sm:rounded-xl sm:p-1.5"
-          >
-            <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-[var(--border-strong)] sm:hidden" />
-
-            {effortOption && onSelectEffort && (
-              <div className="mb-2 border-b border-[var(--border-subtle)] px-1 pb-2">
-                <div className="mb-1.5 px-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-                  Thinking Effort
-                </div>
-                <div className="grid grid-cols-4 gap-1 rounded-lg bg-[var(--bg-canvas)] p-0.5">
-                  {effortOption.options.map((choice) => {
-                    const active = choice.value === effortOption.currentValue;
-                    return (
-                      <button
-                        key={choice.value}
-                        type="button"
-                        onClick={() => onSelectEffort(choice.value)}
-                        className={`whitespace-nowrap rounded-md px-1 py-1 text-[11px] font-medium transition ${
-                          active
-                            ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
-                            : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-                        }`}
-                      >
-                        {choice.name}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            <div className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-              Model
-            </div>
-            {modelOption.options.map((choice) => {
-              const selected = choice.value === modelOption.currentValue;
-              return (
-                <button
-                  key={choice.value}
-                  type="button"
-                  role="option"
-                  aria-selected={selected}
-                  onClick={() => {
-                    setOpen(false);
-                    if (!selected) onSelectModel(choice.value);
-                  }}
-                  className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 sm:py-1.5 text-left text-[13px] sm:text-[12.5px] transition ${
-                    selected
-                      ? 'bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
-                      : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
-                  }`}
-                >
-                  <span className="min-w-0 flex-1 truncate">{choice.name}</span>
-                  {selected && <Check className="h-3.5 w-3.5 shrink-0 text-[var(--ink-primary)]" />}
-                </button>
-              );
-            })}
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
-/** Official Antigravity `Local Permissions` popover with per-mode icons and full unwrapped descriptions. */
-function PermissionsPopover({
-  option,
-  defaultMode,
-  onSelect,
-}: {
-  option: ConfigOption;
-  defaultMode?: string;
-  onSelect: (value: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDoc = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onDoc);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDoc);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-
-  const activeChoice = option.options.find((c) => c.value === option.currentValue);
-  const label = activeChoice?.name ?? option.currentValue;
-
-  return (
-    <div ref={wrapRef} className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        className="inline-flex min-h-[34px] sm:min-h-[26px] items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
-      >
-        <ModeIcon value={option.currentValue} className="h-3.5 w-3.5 opacity-80" />
-        <span className="truncate">{label}</span>
-        <ChevronDown className="h-3 w-3 shrink-0 opacity-55" />
-      </button>
-
-      {open && (
-        <>
-          <div
-            onClick={() => setOpen(false)}
-            className="fixed inset-0 z-40 bg-[var(--bg-backdrop)] sm:hidden"
-          />
-          <div
-            role="listbox"
-            aria-label="Local Permissions"
-            className="gh-popover-in fixed inset-x-3 bottom-3 z-50 max-h-[68dvh] overflow-y-auto rounded-2xl bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:bottom-full sm:right-0 sm:mb-2 sm:w-80 sm:rounded-xl sm:p-1.5"
-          >
-            <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-[var(--border-strong)] sm:hidden" />
-            <div className="px-2.5 py-1.5 text-[11px] font-medium text-[var(--ink-muted)]">
-              Local Permissions
-            </div>
-            <div className="space-y-0.5">
-              {option.options.map((choice) => {
-                const selected = choice.value === option.currentValue;
-                const isDefaultBadge = defaultMode
-                  ? choice.value === defaultMode
-                  : choice.value === 'turbo';
-                return (
-                  <button
-                    key={choice.value}
-                    type="button"
-                    role="option"
-                    aria-selected={selected}
-                    onClick={() => {
-                      setOpen(false);
-                      if (!selected) onSelect(choice.value);
-                    }}
-                    className={`flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition ${
-                      selected
-                        ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
-                        : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
-                    }`}
-                  >
-                    <ModeIcon
-                      value={choice.value}
-                      className="mt-0.5 h-4 w-4 text-[var(--ink-secondary)]"
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--ink-primary)]">
-                        <span>{choice.name}</span>
-                        {isDefaultBadge && (
-                          <span className="rounded bg-[var(--bg-hover)] px-1.5 py-0.5 text-[10px] font-normal text-[var(--ink-muted)]">
-                            Default
-                          </span>
-                        )}
-                      </span>
-                      {choice.description && (
-                        <span className="mt-0.5 block text-[11.5px] leading-snug text-[var(--ink-muted)]">
-                          {choice.description}
-                        </span>
-                      )}
-                    </span>
-                    {selected && (
-                      <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[var(--ink-primary)]" />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
-function ContextRing({ pct }: { pct: number }) {
-  const radius = 6.5;
-  const circumference = 2 * Math.PI * radius;
-  const clamped = Math.max(0, Math.min(100, pct));
-  const dashOffset = circumference * (1 - clamped / 100);
-  const stroke =
-    clamped >= 85
-      ? 'var(--status-error)'
-      : clamped >= 65
-        ? 'var(--status-working-accent)'
-        : 'var(--ink-secondary)';
-
-  return (
-    <div
-      title={`Ngữ cảnh đã dùng: ${clamped}%`}
-      className="inline-flex items-center gap-1 rounded-lg px-1 py-1 text-[11px] font-mono tabular-nums text-[var(--ink-muted)]"
-    >
-      <svg width="15" height="15" viewBox="0 0 18 18" className="-rotate-90">
-        <circle
-          cx="9"
-          cy="9"
-          r={radius}
-          fill="none"
-          stroke="var(--border-strong)"
-          strokeWidth="2"
-        />
-        <circle
-          cx="9"
-          cy="9"
-          r={radius}
-          fill="none"
-          stroke={stroke}
-          strokeWidth="2"
-          strokeDasharray={circumference}
-          strokeDashoffset={dashOffset}
-          strokeLinecap="round"
-        />
-      </svg>
-      <span className="hidden sm:inline">{clamped}%</span>
-    </div>
-  );
 }
 
 /** Finds an active `@query` mention token directly before the caret. */
@@ -395,7 +67,6 @@ export function Composer({
 }) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const speechRef = useRef<SpeechRecLike | null>(null);
   const [slashIdx, setSlashIdx] = useState(0);
   const [mentionIdx, setMentionIdx] = useState(0);
   const [mentionFiles, setMentionFiles] = useState<WorkspaceFileEntry[]>([]);
@@ -403,15 +74,14 @@ export function Composer({
   const [mentionDismissed, setMentionDismissed] = useState(false);
   const [caretPos, setCaretPos] = useState(0);
   const [historyIdx, setHistoryIdx] = useState<number | null>(null);
-  const [listening, setListening] = useState(false);
   const [dragging, setDragging] = useState(false);
 
-  const hasSpeech = useMemo(() => Boolean(getSpeechCtor()), []);
+  const { hasSpeech, listening, toggleVoice } = useVoiceDictation((spoken) => {
+    onPromptChange(prompt ? `${prompt.trimEnd()} ${spoken}` : spoken);
+  });
 
   useEffect(() => {
-    if (autoFocus) {
-      textareaRef.current?.focus();
-    }
+    if (autoFocus) textareaRef.current?.focus();
   }, [autoFocus]);
 
   useEffect(() => {
@@ -423,13 +93,6 @@ export function Composer({
     }
   }, [prompt]);
 
-  useEffect(() => {
-    return () => {
-      speechRef.current?.stop();
-    };
-  }, []);
-
-  // Live `@` Workspace File Mention Autocomplete
   const activeMention = useMemo(() => findActiveAtMention(prompt, caretPos), [prompt, caretPos]);
 
   useEffect(() => {
@@ -477,34 +140,6 @@ export function Composer({
     });
   };
 
-  const toggleVoice = () => {
-    if (listening) {
-      speechRef.current?.stop();
-      setListening(false);
-      return;
-    }
-    const Ctor = getSpeechCtor();
-    if (!Ctor) return;
-    const rec = new Ctor();
-    rec.lang = 'vi-VN';
-    rec.continuous = false;
-    rec.interimResults = false;
-    rec.onresult = (ev) => {
-      let spoken = '';
-      for (let i = 0; i < ev.results.length; i += 1) {
-        spoken += ev.results[i][0].transcript;
-      }
-      if (spoken.trim()) {
-        onPromptChange(prompt ? `${prompt.trimEnd()} ${spoken.trim()}` : spoken.trim());
-      }
-    };
-    rec.onerror = () => setListening(false);
-    rec.onend = () => setListening(false);
-    speechRef.current = rec;
-    setListening(true);
-    rec.start();
-  };
-
   const matchingSlash = useMemo(() => {
     if (!prompt.startsWith('/') || prompt.includes(' ') || slashCommands.length === 0) {
       return [];
@@ -538,14 +173,11 @@ export function Composer({
     e.preventDefault();
     setDragging(false);
     const files = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith('image/'));
-    if (files.length > 0) {
-      onAddImages(files);
-    }
+    if (files.length > 0) onAddImages(files);
   };
 
   const formNode = (
     <div className="relative w-full">
-      {/* `@` File Mention Autocomplete Popover */}
       {activeMention && activeCwd && !mentionDismissed && (
         <div
           role="listbox"
@@ -587,7 +219,6 @@ export function Composer({
         </div>
       )}
 
-      {/* `/` Slash Commands & Skills Popover */}
       {matchingSlash.length > 0 && !(activeMention && activeCwd && !mentionDismissed) && (
         <div
           role="listbox"
@@ -653,7 +284,7 @@ export function Composer({
             Thả ảnh vào đây để đính kèm
           </div>
         )}
-        {/* Attached Image Thumbnails */}
+
         {images.length > 0 && (
           <div className="flex flex-wrap gap-2 px-3 pt-2.5">
             {images.map((img, i) => (
@@ -750,9 +381,7 @@ export function Composer({
               ) {
                 e.preventDefault();
                 const nextIdx =
-                  historyIdx === null
-                    ? promptHistory.length - 1
-                    : Math.max(0, historyIdx - 1);
+                  historyIdx === null ? promptHistory.length - 1 : Math.max(0, historyIdx - 1);
                 setHistoryIdx(nextIdx);
                 onPromptChange(promptHistory[nextIdx]);
                 return;
@@ -913,7 +542,6 @@ export function Composer({
 
   return (
     <div className="relative shrink-0 bg-[var(--bg-canvas)] px-3 sm:px-6 pt-1.5 pb-[max(0.85rem,env(safe-area-inset-bottom))]">
-      {/* Soft top edge scroll fade so scrolling text glides cleanly beneath the composer */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 -top-6 h-6 bg-gradient-to-t from-[var(--bg-canvas)] to-transparent"

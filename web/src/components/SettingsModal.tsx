@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
-import { encode } from 'uqr';
+import { useEffect, useState } from 'react';
 import {
   Check,
   Copy,
@@ -12,33 +11,10 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../api';
+import { useDismissible } from '../hooks/useDismissible';
 import type { ThemeMode } from '../hooks/useTheme';
 import type { HubHealthResponse, HubSettings } from '../types';
-
-function InlineQrSvg({ value }: { value: string }) {
-  const matrix = useMemo(() => encode(value, { ecc: 'M' }).data, [value]);
-  const size = matrix.length;
-  const pad = 2;
-  const viewBox = size + pad * 2;
-  return (
-    <svg
-      viewBox={`0 0 ${viewBox} ${viewBox}`}
-      className="h-[140px] w-[140px]"
-      shapeRendering="crispEdges"
-      role="img"
-      aria-label="Mã QR kết nối GravityHub"
-    >
-      <rect width={viewBox} height={viewBox} fill="#ffffff" />
-      {matrix.map((row, y) =>
-        row.map((cell, x) =>
-          cell ? (
-            <rect key={`${x}-${y}`} x={x + pad} y={y + pad} width={1} height={1} fill="#0c0c0d" />
-          ) : null
-        )
-      )}
-    </svg>
-  );
-}
+import { QrCodeSvg } from './QrCodeSvg';
 
 type SettingsSection =
   | 'general'
@@ -136,14 +112,7 @@ export function SettingsModal({
     }
   }, [open, initialSection, settings]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  useDismissible(open, onClose);
 
   useEffect(() => {
     if (!open || section !== 'remote') return;
@@ -474,7 +443,7 @@ export function SettingsModal({
 
                   <div className="flex shrink-0 items-center justify-center rounded-xl bg-white p-2.5">
                     {pairUrl ? (
-                      <InlineQrSvg value={pairUrl} />
+                      <QrCodeSvg value={pairUrl} />
                     ) : (
                       <div className="flex h-[140px] w-[140px] items-center justify-center text-[11px] text-neutral-500">
                         Đang tạo QR...

@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Folder, GitBranch, Laptop, Monitor } from 'lucide-react';
 import { api } from '../api';
+import { useDismissible } from '../hooks/useDismissible';
 import type {
   ConfigOption,
   HubHealthResponse,
@@ -98,24 +99,8 @@ export function NewConversationView({
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [gitInfo, setGitInfo] = useState<WorkspaceGitInfo | null>(null);
   const projectMenuRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!projectMenuOpen) return;
-    const onDoc = (e: MouseEvent) => {
-      if (projectMenuRef.current && !projectMenuRef.current.contains(e.target as Node)) {
-        setProjectMenuOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setProjectMenuOpen(false);
-    };
-    document.addEventListener('mousedown', onDoc);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDoc);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [projectMenuOpen]);
+  const closeProjectMenu = useCallback(() => setProjectMenuOpen(false), []);
+  useDismissible(projectMenuOpen, closeProjectMenu, projectMenuRef);
 
   const selectableProjects = useMemo(
     () => projects.filter((p) => Boolean(p.path)),
