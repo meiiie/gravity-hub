@@ -351,8 +351,9 @@ export function SettingsModal({
               );
               const tierLabel = usage?.planName ?? health?.accountTier?.name ?? 'Antigravity Account';
               const tierCode = usage?.planTier ?? health?.accountTier?.id;
-              const liveModelCount =
-                health?.defaultConfigOptions?.find((o) => o.id === 'model')?.options.length ?? 0;
+              const liveModels =
+                health?.defaultConfigOptions?.find((o) => o.id === 'model')?.options ?? [];
+              const liveModelCount = liveModels.length;
 
               return (
                 <div className="space-y-4" data-models-usage-panel>
@@ -572,6 +573,31 @@ export function SettingsModal({
                       </div>
                     )}
                   </div>
+
+                  {/* Live Dynamic Account Model Catalog Chips */}
+                  {liveModels.length > 0 && (
+                    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3.5 space-y-2">
+                      <div className="flex items-center justify-between text-[12px]">
+                        <span className="font-semibold text-[var(--ink-primary)]">
+                          Catalog động của tài khoản hiện tại
+                        </span>
+                        <span className="font-mono text-[11px] tabular-nums text-[var(--ink-muted)]">
+                          {liveModels.length} models · {health?.availableModels?.length ?? liveModels.length} variants
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {liveModels.map((m) => (
+                          <span
+                            key={m.value}
+                            title={m.value}
+                            className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-code-block)] px-2 py-0.5 text-[11px] text-[var(--ink-secondary)]"
+                          >
+                            {m.name}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   <p className="text-[11.5px] leading-relaxed text-[var(--ink-muted)]">
                     Gói tài khoản (<strong className="font-medium text-[var(--ink-secondary)]">{tierLabel}</strong>) và danh sách model được đồng bộ động trực tiếp từ tài khoản <code className="font-mono text-[var(--ink-code-inline)]">agy</code> đang đăng nhập. Thống kê theo nhóm <strong className="font-medium text-[var(--ink-secondary)]">Gemini Models</strong> và <strong className="font-medium text-[var(--ink-secondary)]">Claude and GPT models</strong> được tính từ nhật ký thực tế 5 giờ và 7 ngày trên máy bạn; tỷ lệ <code className="font-mono text-[var(--ink-code-inline)]">% left</code> cloud của Google hiện chỉ hiển thị trong Desktop app hoặc lệnh <code className="font-mono text-[var(--ink-code-inline)]">/usage</code> của CLI.

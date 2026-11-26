@@ -859,6 +859,25 @@ export default function App() {
     setInspectorOpen(true);
   }, []);
 
+  const handleCommentFile = useCallback(
+    (filePath: string) => {
+      const mention = `@[${filePath}] `;
+      const key = prevDraftKeyRef.current;
+      const cur = draftsByKeyRef.current[key] ?? '';
+      const next = cur.includes(mention) ? cur : cur ? `${cur.trimEnd()} ${mention}` : mention;
+      draftsByKeyRef.current[key] = next;
+      setPrompt(next);
+      window.requestAnimationFrame(() => {
+        const ta = document.querySelector<HTMLTextAreaElement>('main textarea');
+        if (ta) {
+          ta.focus();
+          ta.setSelectionRange(next.length, next.length);
+        }
+      });
+    },
+    []
+  );
+
   const handleExportMarkdown = () => {
     if (!detail) return;
     const md = exportConversationMarkdown(detail.summary.title, detail.summary.projectName, turns);
@@ -996,6 +1015,8 @@ export default function App() {
           scrolled={activeView === 'session' && scrolledFromTop}
           progressBarRef={progressBarRef}
           sidebarVisible={desktopSidebarOpen}
+          canGoBack={navIdx > 0}
+          canGoForward={navIdx < navHistory.length - 1}
           inspectorOpen={inspectorOpen}
           inspectorTab={inspectorTab}
           theme={theme}
@@ -1005,6 +1026,7 @@ export default function App() {
             void handleSaveSettings({ ...settings, theme: next });
           }}
           onToggleDesktopSidebar={() => setDesktopSidebarOpen((v) => !v)}
+          onNavigateHistory={navigateHistory}
           onBackToMobileInbox={() => setMobileShowContent(false)}
           onOpenChangesPanel={() => {
             if (inspectorOpen && inspectorTab === 'changes') {
@@ -1197,6 +1219,7 @@ export default function App() {
               activeTab={inspectorTab}
               onChangeTab={setInspectorTab}
               onJumpToTurn={handleJumpToTurn}
+              onCommentFile={handleCommentFile}
               onClose={() => setInspectorOpen(false)}
             />
           </div>
@@ -1226,6 +1249,10 @@ export default function App() {
                     setInspectorOpen(false);
                     handleJumpToTurn(idx);
                   }}
+                  onCommentFile={(fp) => {
+                    setInspectorOpen(false);
+                    handleCommentFile(fp);
+                  }}
                   onClose={() => setInspectorOpen(false)}
                 />
               </div>
@@ -1237,12 +1264,24 @@ export default function App() {
       <CommandPalette
         open={commandOpen}
         projects={projects}
+        skills={mergedSlashCommands}
         theme={theme}
         onClose={() => setCommandOpen(false)}
         onSelectSession={(id) => void openSession(id)}
         onOpenNewConversation={(pk) => openNewConversation(pk)}
         onOpenCustomizations={() => openCustomizations()}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSettings={() => openSettings('general')}
+        onOpenUsage={() => openSettings('models')}
+        onUseSkill={(skillName) => {
+          const targetKey = activeSessionId ?? '__new__';
+          draftsByKeyRef.current[targetKey] = `/${skillName} `;
+          setPrompt(`/${skillName} `);
+          if (activeSessionId) setActiveView('session');
+          else openNewConversation();
+          window.requestAnimationFrame(() => {
+            document.querySelector<HTMLTextAreaElement>('main textarea')?.focus();
+          });
+        }}
         onToggleTheme={toggleTheme}
         onOpenPairModal={() => setPairModalOpen(true)}
         onSync={() => void handleSync()}

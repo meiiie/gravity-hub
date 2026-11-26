@@ -38,12 +38,12 @@ export const ContextualDiffRows = memo(function ContextualDiffRows({
         ) : (
           <div
             key={`${row.kind}-${i}`}
-            className={`flex ${compact ? 'px-2' : 'px-2.5'} ${
+            className={`flex border-l-2 ${compact ? 'px-2' : 'px-2.5'} ${
               row.kind === 'del'
-                ? 'bg-[var(--diff-del-bg)] text-[var(--diff-del-ink)]'
+                ? 'border-[var(--diff-del-ink)]/70 bg-[var(--diff-del-bg)] text-[var(--diff-del-ink)]'
                 : row.kind === 'add'
-                  ? 'bg-[var(--diff-add-bg)] text-[var(--diff-add-ink)]'
-                  : 'text-[var(--ink-muted)]'
+                  ? 'border-[var(--diff-add-ink)]/70 bg-[var(--diff-add-bg)] text-[var(--diff-add-ink)]'
+                  : 'border-transparent text-[var(--ink-muted)]'
             }`}
           >
             <span className="w-4 shrink-0 select-none opacity-75">

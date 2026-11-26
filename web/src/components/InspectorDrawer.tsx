@@ -1,5 +1,14 @@
 import { memo, useMemo, useState } from 'react';
-import { Check, ChevronRight, Copy, FileDiff, Info, Search, X } from 'lucide-react';
+import {
+  Check,
+  ChevronRight,
+  Copy,
+  FileDiff,
+  Info,
+  MessageSquarePlus,
+  Search,
+  X,
+} from 'lucide-react';
 import type { ConversationTurn, SessionFileChange } from '../domain/turn-grouping';
 import type { SessionDetail } from '../types';
 import { FileTypeBadge } from './FileTypeBadge';
@@ -33,6 +42,7 @@ export const InspectorDrawer = memo(function InspectorDrawer({
   activeTab,
   onChangeTab,
   onJumpToTurn,
+  onCommentFile,
   onClose,
 }: {
   detail: SessionDetail;
@@ -41,6 +51,7 @@ export const InspectorDrawer = memo(function InspectorDrawer({
   activeTab: 'info' | 'changes';
   onChangeTab: (tab: 'info' | 'changes') => void;
   onJumpToTurn: (turnIndex: number) => void;
+  onCommentFile?: (filePath: string) => void;
   onClose: () => void;
 }) {
   const [copiedId, setCopiedId] = useState(false);
@@ -207,24 +218,37 @@ export const InspectorDrawer = memo(function InspectorDrawer({
                               />
                             )}
                           </button>
-                          <button
-                            type="button"
-                            title="Sao chép đường dẫn tệp"
-                            aria-label={`Sao chép ${fc.fileName}`}
-                            onClick={() => {
-                              void navigator.clipboard?.writeText(fc.filePath).then(() => {
-                                setCopiedFile(fc.filePath);
-                                window.setTimeout(() => setCopiedFile(null), 1300);
-                              });
-                            }}
-                            className="pointer-events-none absolute right-7 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[var(--bg-elevated)]/90 text-[var(--ink-muted)] opacity-0 shadow-xs transition group-hover:pointer-events-auto group-hover:opacity-100 focus:pointer-events-auto focus:opacity-100 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
-                          >
-                            {copiedFile === fc.filePath ? (
-                              <Check className="h-3 w-3 text-[var(--status-success)]" />
-                            ) : (
-                              <Copy className="h-3 w-3" />
+                          <div className="pointer-events-none absolute right-7 inline-flex items-center gap-0.5 opacity-0 transition group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100">
+                            {onCommentFile && (
+                              <button
+                                type="button"
+                                title="Góp ý / nhắc tệp này vào ô nhập liệu"
+                                aria-label={`Góp ý ${fc.fileName}`}
+                                onClick={() => onCommentFile(fc.filePath)}
+                                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[var(--bg-elevated)]/95 text-[var(--ink-secondary)] shadow-xs hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                              >
+                                <MessageSquarePlus className="h-3 w-3" />
+                              </button>
                             )}
-                          </button>
+                            <button
+                              type="button"
+                              title="Sao chép đường dẫn tệp"
+                              aria-label={`Sao chép ${fc.fileName}`}
+                              onClick={() => {
+                                void navigator.clipboard?.writeText(fc.filePath).then(() => {
+                                  setCopiedFile(fc.filePath);
+                                  window.setTimeout(() => setCopiedFile(null), 1300);
+                                });
+                              }}
+                              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[var(--bg-elevated)]/95 text-[var(--ink-muted)] shadow-xs hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                            >
+                              {copiedFile === fc.filePath ? (
+                                <Check className="h-3 w-3 text-[var(--status-success)]" />
+                              ) : (
+                                <Copy className="h-3 w-3" />
+                              )}
+                            </button>
+                          </div>
                         </div>
 
                         {open && fc.latestDiff && (
@@ -235,6 +259,18 @@ export const InspectorDrawer = memo(function InspectorDrawer({
                               maxLinesPerSide={24}
                               compact
                             />
+                            {onCommentFile && (
+                              <div className="flex justify-end border-t border-[var(--border-subtle)] bg-[var(--bg-code-block)] px-2 py-1">
+                                <button
+                                  type="button"
+                                  onClick={() => onCommentFile(fc.filePath)}
+                                  className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                                >
+                                  <MessageSquarePlus className="h-3 w-3" />
+                                  <span>Góp ý tệp này</span>
+                                </button>
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>

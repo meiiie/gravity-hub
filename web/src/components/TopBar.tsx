@@ -1,5 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import {
+  ArrowLeft,
+  ArrowRight,
   Check,
   ChevronLeft,
   Copy,
@@ -28,11 +30,14 @@ export function TopBar({
   scrolled = false,
   progressBarRef,
   sidebarVisible,
+  canGoBack = false,
+  canGoForward = false,
   inspectorOpen,
   inspectorTab,
   theme,
   onToggleTheme,
   onToggleDesktopSidebar,
+  onNavigateHistory,
   onBackToMobileInbox,
   onOpenChangesPanel,
   onToggleInspector,
@@ -49,11 +54,14 @@ export function TopBar({
   scrolled?: boolean;
   progressBarRef?: React.RefObject<HTMLDivElement | null>;
   sidebarVisible: boolean;
+  canGoBack?: boolean;
+  canGoForward?: boolean;
   inspectorOpen: boolean;
   inspectorTab: 'info' | 'changes';
   theme: ThemeMode;
   onToggleTheme: () => void;
   onToggleDesktopSidebar: () => void;
+  onNavigateHistory?: (delta: -1 | 1) => void;
   onBackToMobileInbox: () => void;
   onOpenChangesPanel: () => void;
   onToggleInspector: () => void;
@@ -98,7 +106,7 @@ export function TopBar({
         <ChevronLeft className="h-5 w-5" />
       </button>
 
-      {/* Desktop sidebar toggle when collapsed */}
+      {/* Desktop sidebar toggle when collapsed + Antigravity Back/Forward history controls */}
       {!sidebarVisible && (
         <button
           type="button"
@@ -109,6 +117,31 @@ export function TopBar({
         >
           <SidebarToggleIcon open={false} className="h-[15px] w-[15px]" />
         </button>
+      )}
+
+      {onNavigateHistory && (canGoBack || canGoForward) && (
+        <div className="hidden md:inline-flex shrink-0 items-center gap-0.5 mr-0.5">
+          <button
+            type="button"
+            disabled={!canGoBack}
+            onClick={() => onNavigateHistory(-1)}
+            title="Quay lại phiên trước (Alt+←)"
+            aria-label="Quay lại"
+            className="gh-pressable inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-25 disabled:hover:bg-transparent"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            disabled={!canGoForward}
+            onClick={() => onNavigateHistory(1)}
+            title="Đi tiếp phiên sau (Alt+→)"
+            aria-label="Đi tiếp"
+            className="gh-pressable inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-25 disabled:hover:bg-transparent"
+          >
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
       )}
 
       {/* Breadcrumb */}

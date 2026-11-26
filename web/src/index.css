@@ -483,7 +483,7 @@
 .gh-prose th,
 .gh-prose td {
   border-bottom: 1px solid var(--border-subtle);
-  padding: 0.45rem 0.65rem;
+  padding: 7px 11px;
   text-align: left;
   white-space: nowrap;
 }
@@ -518,7 +518,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0.35rem 0.75rem;
+  padding: 6px 11px;
+  background-color: var(--bg-elevated);
   border-bottom: 1px solid var(--border-subtle);
   font-size: 11px;
   color: var(--ink-muted);

@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import {
   Blocks,
   BookOpen,
+  Check,
+  Copy,
   Plug,
   RefreshCw,
   Search,
@@ -25,6 +27,7 @@ export function CustomizationsView({
 }) {
   const [tab, setTab] = useState<CustTab>('skills');
   const [query, setQuery] = useState('');
+  const [copiedRules, setCopiedRules] = useState(false);
 
   const q = query.trim().toLowerCase();
 
@@ -80,7 +83,7 @@ export function CustomizationsView({
   ];
 
   return (
-    <div className="mx-auto w-full max-w-[52rem] space-y-5 pb-12">
+    <div className="mx-auto w-full max-w-[820px] space-y-5 pb-12" data-customizations-view>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-[19px] font-semibold tracking-tight text-[var(--ink-primary)]">
@@ -94,7 +97,7 @@ export function CustomizationsView({
         <button
           type="button"
           onClick={onRefresh}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-composer)] px-3 py-1.5 text-[12px] font-medium text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+          className="gh-pressable inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-code-block)] px-3 py-1.5 text-[12px] font-medium text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-composer)] hover:text-[var(--ink-primary)]"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
           <span>Tải lại</span>
@@ -135,7 +138,7 @@ export function CustomizationsView({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Lọc nhanh..."
-              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-composer)] py-1.5 pl-8 pr-2.5 text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-code-block)] py-1.5 pl-8 pr-2.5 text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
             />
           </div>
         )}
@@ -154,7 +157,7 @@ export function CustomizationsView({
                 key={`${sk.source}-${sk.name}`}
                 type="button"
                 onClick={() => onUseSkill?.(sk.name)}
-                className="group gh-pressable rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-composer)] p-3.5 text-left space-y-1.5 hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
+                className="group gh-pressable rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-code-block)] p-3.5 text-left space-y-1.5 hover:border-[var(--border-strong)] hover:bg-[var(--bg-composer)]"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="truncate font-mono text-[12.5px] font-semibold text-[var(--ink-primary)]">
@@ -185,7 +188,7 @@ export function CustomizationsView({
             filteredPlugins.map((pl) => (
               <div
                 key={pl.name}
-                className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-composer)] px-4 py-3"
+                className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-code-block)] px-4 py-3 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-composer)]"
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
@@ -229,7 +232,7 @@ export function CustomizationsView({
             filteredMcp.map((srv) => (
               <div
                 key={srv.name}
-                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-composer)] p-4 space-y-2.5"
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-code-block)] p-4 space-y-2.5"
               >
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-[13px] font-semibold text-[var(--ink-primary)]">
@@ -265,7 +268,7 @@ export function CustomizationsView({
             filteredHooks.map((hk, i) => (
               <div
                 key={`${hk.group}-${hk.event}-${i}`}
-                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-composer)] px-3.5 py-2.5 space-y-1"
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-code-block)] px-3.5 py-2.5 space-y-1"
               >
                 <div className="flex flex-wrap items-center gap-2 text-[12px]">
                   <span className="font-semibold text-[var(--ink-primary)]">{hk.group}</span>
@@ -291,7 +294,28 @@ export function CustomizationsView({
         <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-code-block)] overflow-hidden">
           <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3.5 py-2 text-[11.5px] text-[var(--ink-muted)]">
             <span className="font-mono">~/.gemini/config/GEMINI.md</span>
-            <span className="font-mono tabular-nums">{data?.globalRulesLines ?? 0} dòng</span>
+            <div className="flex items-center gap-2.5">
+              <span className="font-mono tabular-nums">{data?.globalRulesLines ?? 0} dòng</span>
+              {data?.globalRulesPreview && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(data.globalRulesPreview ?? '').then(() => {
+                      setCopiedRules(true);
+                      window.setTimeout(() => setCopiedRules(false), 1400);
+                    });
+                  }}
+                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                >
+                  {copiedRules ? (
+                    <Check className="h-3 w-3 text-[var(--status-success)]" />
+                  ) : (
+                    <Copy className="h-3 w-3" />
+                  )}
+                  <span>{copiedRules ? 'Đã chép' : 'Chép'}</span>
+                </button>
+              )}
+            </div>
           </div>
           <pre className="m-0 max-h-[60dvh] overflow-auto whitespace-pre-wrap p-4 font-mono text-[12px] leading-relaxed text-[var(--ink-body)]">
             {data?.globalRulesPreview || 'Không tìm thấy tệp GEMINI.md toàn cục.'}
