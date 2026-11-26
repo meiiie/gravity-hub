@@ -912,19 +912,19 @@ export default function App() {
   );
 
   return (
-    <div className="relative flex h-dvh w-screen overflow-hidden bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
+    <div className="relative flex h-dvh w-screen overflow-hidden bg-[var(--bg-shell)] text-[var(--ink-primary)]">
       {isDesktop && (
         <aside
           aria-hidden={!desktopSidebarOpen}
           style={{ width: desktopSidebarOpen ? sidebarWidth : 0 }}
-          className={`relative shrink-0 h-full overflow-hidden ${
+          className={`relative shrink-0 h-full overflow-hidden bg-[var(--bg-shell)] ${
             resizingSidebar
               ? 'transition-none'
               : 'transition-[width,opacity] duration-[220ms] ease-[var(--ease-out-expo)]'
           } ${
             desktopSidebarOpen
-              ? 'opacity-100 border-r border-[var(--border-subtle)]'
-              : 'opacity-0 border-r-0 pointer-events-none'
+              ? 'opacity-100'
+              : 'opacity-0 pointer-events-none'
           }`}
         >
           <div
@@ -948,7 +948,7 @@ export default function App() {
               className={`absolute inset-y-0 right-0 z-20 w-[5px] cursor-col-resize transition-colors duration-150 ${
                 resizingSidebar
                   ? 'bg-[var(--border-focus)]/70'
-                  : 'bg-transparent hover:bg-[var(--border-strong)]/80'
+                  : 'bg-transparent hover:bg-[var(--border-strong)]/60'
               }`}
             />
           )}
@@ -984,7 +984,9 @@ export default function App() {
         {...mainTouchHandlers}
         className={`${
           isDesktop || mobileShowContent ? 'flex' : 'hidden'
-        } relative z-10 min-w-0 flex-1 flex-col h-full bg-[var(--bg-canvas)] will-change-transform`}
+        } relative z-10 min-w-0 flex-1 flex-col h-full bg-[var(--bg-shell)] ${
+          desktopSidebarOpen ? 'md:pr-3 md:pb-3' : 'md:px-3 md:pb-3'
+        } will-change-transform`}
       >
         <TopBar
           activeView={activeView}
@@ -1025,153 +1027,159 @@ export default function App() {
           onOpenSettings={() => openSettings('general')}
         />
 
+        {/* Antigravity Framed Obsidian Canvas (#070708 dark / #ffffff light) inset inside #111114 shell */}
         <div
-          ref={scrollContainerRef}
-          onWheel={handleTimelineWheel}
-          onTouchStart={handleTimelineTouchStart}
-          onTouchMove={handleTimelineTouchMove}
-          onTouchEnd={handleTimelineTouchEnd}
-          onScroll={onCanvasScroll}
-          className="gh-scroll-canvas relative flex-1 overflow-y-auto px-4 sm:px-6 pt-6 pb-4"
+          data-workspace-frame
+          className="relative flex min-h-0 flex-1 flex-col bg-[var(--bg-canvas)] md:rounded-[12px] md:border md:border-[var(--border-frame)] md:shadow-[var(--shadow-frame)]"
         >
-          {activeView === 'new' ? (
-            <NewConversationView
-              projects={projects}
-              health={health}
-              selectedProjectKey={selectedNewProjectKey}
-              onSelectProjectKey={setSelectedNewProjectKey}
+          <div
+            ref={scrollContainerRef}
+            onWheel={handleTimelineWheel}
+            onTouchStart={handleTimelineTouchStart}
+            onTouchMove={handleTimelineTouchMove}
+            onTouchEnd={handleTimelineTouchEnd}
+            onScroll={onCanvasScroll}
+            className="gh-scroll-canvas relative flex-1 overflow-y-auto px-4 sm:px-7 pt-5 pb-4 md:rounded-t-[12px]"
+          >
+            {activeView === 'new' ? (
+              <NewConversationView
+                projects={projects}
+                health={health}
+                selectedProjectKey={selectedNewProjectKey}
+                onSelectProjectKey={setSelectedNewProjectKey}
+                prompt={prompt}
+                onPromptChange={updatePrompt}
+                promptHistory={promptHistory}
+                images={images}
+                onAddImages={handleAddImages}
+                onRemoveImage={(idx) => setImages((prev) => prev.filter((_, i) => i !== idx))}
+                slashCommands={mergedSlashCommands}
+                defaultMode={settings.defaultMode}
+                enterToSend={settings.enterToSend}
+                draftConfig={draftConfig}
+                onDraftConfigChange={updateDraftConfig}
+                creating={sending}
+                onSubmitNew={() => void handleSubmitNewConversation()}
+                onOpenUsage={() => openSettings('models')}
+              />
+            ) : activeView === 'customizations' ? (
+              <Suspense
+                fallback={
+                  <div className="flex h-full items-center justify-center text-[13px] text-[var(--ink-muted)]">
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Đang tải Customizations...
+                  </div>
+                }
+              >
+                <CustomizationsView
+                  data={customizations}
+                  loading={loadingCust}
+                  onRefresh={() => void refreshCustomizations()}
+                  onUseSkill={(skillName) => {
+                    const targetKey = activeSessionId ?? '__new__';
+                    draftsByKeyRef.current[targetKey] = `/${skillName} `;
+                    setPrompt(`/${skillName} `);
+                    if (activeSessionId) setActiveView('session');
+                    else openNewConversation();
+                    window.requestAnimationFrame(() => {
+                      document.querySelector<HTMLTextAreaElement>('main textarea')?.focus();
+                    });
+                  }}
+                />
+              </Suspense>
+            ) : loadingSession ? (
+              <div className="mx-auto w-full max-w-[46.25rem] space-y-6 py-4" aria-busy="true">
+                <div className="flex justify-end">
+                  <div className="gh-skeleton h-10 w-52 rounded-2xl" />
+                </div>
+                <div className="space-y-2.5">
+                  <div className="gh-skeleton h-3.5 w-36 rounded-md" />
+                  <div className="gh-skeleton h-3.5 w-full rounded-md" />
+                  <div className="gh-skeleton h-3.5 w-5/6 rounded-md" />
+                  <div className="gh-skeleton h-3.5 w-2/3 rounded-md" />
+                </div>
+                <div className="flex justify-end">
+                  <div className="gh-skeleton h-10 w-64 rounded-2xl" />
+                </div>
+                <div className="space-y-2.5">
+                  <div className="gh-skeleton h-3.5 w-4/5 rounded-md" />
+                  <div className="gh-skeleton h-3.5 w-3/4 rounded-md" />
+                </div>
+              </div>
+            ) : (
+              <ErrorBoundary label="cuộc hội thoại" resetKey={activeSessionId}>
+                <TurnTimeline
+                  sessionId={activeSessionId}
+                  turns={turns}
+                  liveTools={liveToolsList}
+                  streamThought={streamThought}
+                  streamText={streamText}
+                  isRunning={isRunning}
+                  hasBackgroundTasks={Boolean(detail?.summary.hasBackgroundTasks)}
+                  autoExpandActive={settings.autoExpandActive}
+                  showThoughtsByDefault={settings.showThoughtsByDefault}
+                  revealTurnIndex={revealTurnIndex}
+                  scrollContainerRef={scrollContainerRef}
+                  approvals={approvals}
+                  onRespondApproval={handleApproval}
+                  onOpenChanges={handleOpenChangesDrawer}
+                />
+                <div className="gh-scroll-anchor-none h-px" />
+              </ErrorBoundary>
+            )}
+          </div>
+
+          {activeView === 'session' && activeSessionId && showJumpPill && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-[102px] z-20 flex justify-center">
+              <button
+                type="button"
+                onClick={jumpToBottomSmooth}
+                className="gh-popover-in gh-pressable pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)]/95 px-3 py-1.5 text-[12px] font-medium text-[var(--ink-primary)] shadow-[var(--shadow-popover)] backdrop-blur-md hover:bg-[var(--bg-hover)]"
+              >
+                {hasUnseenUpdates && <span className="h-1.5 w-1.5 rounded-full bg-[#3b82f6]" />}
+                <ArrowDown className="h-3.5 w-3.5" />
+                <span>{hasUnseenUpdates ? 'Cập nhật mới' : 'Mới nhất'}</span>
+              </button>
+            </div>
+          )}
+
+          {activeView === 'session' && activeSessionId && (
+            <Composer
               prompt={prompt}
               onPromptChange={updatePrompt}
               promptHistory={promptHistory}
               images={images}
               onAddImages={handleAddImages}
               onRemoveImage={(idx) => setImages((prev) => prev.filter((_, i) => i !== idx))}
+              configOptions={detail?.configOptions ?? []}
+              availableModels={health?.availableModels}
               slashCommands={mergedSlashCommands}
+              contextPct={contextPct}
+              usageInfo={{
+                contextUsed: detail?.summary.contextUsed,
+                contextLimit: detail?.summary.contextLimit,
+                agyVersion: health?.agyVersion,
+                accountTierName: health?.accountTier?.name,
+                activeSessions: health?.activeSessions,
+                totalSessions: health?.totalSessions,
+              }}
+              activeCwd={detail?.summary.projectPath}
               defaultMode={settings.defaultMode}
               enterToSend={settings.enterToSend}
-              draftConfig={draftConfig}
-              onDraftConfigChange={updateDraftConfig}
-              creating={sending}
-              onSubmitNew={() => void handleSubmitNewConversation()}
-              onOpenUsage={() => openSettings('models')}
+              isRunning={isRunning}
+              onSend={() => void handleSend()}
+              onCancel={() => void handleCancel()}
+              onConfigChange={(opt, val) => void handleConfigChange(opt, val)}
+              onSelectModelAndEffort={(m, tl) => void handleModelAndEffortChange(m, tl)}
+              onOpenUsageInspector={() => openSettings('models')}
             />
-          ) : activeView === 'customizations' ? (
-            <Suspense
-              fallback={
-                <div className="flex h-full items-center justify-center text-[13px] text-[var(--ink-muted)]">
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Đang tải Customizations...
-                </div>
-              }
-            >
-              <CustomizationsView
-                data={customizations}
-                loading={loadingCust}
-                onRefresh={() => void refreshCustomizations()}
-                onUseSkill={(skillName) => {
-                  const targetKey = activeSessionId ?? '__new__';
-                  draftsByKeyRef.current[targetKey] = `/${skillName} `;
-                  setPrompt(`/${skillName} `);
-                  if (activeSessionId) setActiveView('session');
-                  else openNewConversation();
-                  window.requestAnimationFrame(() => {
-                    document.querySelector<HTMLTextAreaElement>('main textarea')?.focus();
-                  });
-                }}
-              />
-            </Suspense>
-          ) : loadingSession ? (
-            <div className="mx-auto w-full max-w-[46rem] space-y-6 py-4" aria-busy="true">
-              <div className="flex justify-end">
-                <div className="gh-skeleton h-10 w-52 rounded-2xl" />
-              </div>
-              <div className="space-y-2.5">
-                <div className="gh-skeleton h-3.5 w-36 rounded-md" />
-                <div className="gh-skeleton h-3.5 w-full rounded-md" />
-                <div className="gh-skeleton h-3.5 w-5/6 rounded-md" />
-                <div className="gh-skeleton h-3.5 w-2/3 rounded-md" />
-              </div>
-              <div className="flex justify-end">
-                <div className="gh-skeleton h-10 w-64 rounded-2xl" />
-              </div>
-              <div className="space-y-2.5">
-                <div className="gh-skeleton h-3.5 w-4/5 rounded-md" />
-                <div className="gh-skeleton h-3.5 w-3/4 rounded-md" />
-              </div>
-            </div>
-          ) : (
-            <ErrorBoundary label="cuộc hội thoại" resetKey={activeSessionId}>
-              <TurnTimeline
-                sessionId={activeSessionId}
-                turns={turns}
-                liveTools={liveToolsList}
-                streamThought={streamThought}
-                streamText={streamText}
-                isRunning={isRunning}
-                hasBackgroundTasks={Boolean(detail?.summary.hasBackgroundTasks)}
-                autoExpandActive={settings.autoExpandActive}
-                showThoughtsByDefault={settings.showThoughtsByDefault}
-                revealTurnIndex={revealTurnIndex}
-                scrollContainerRef={scrollContainerRef}
-                approvals={approvals}
-                onRespondApproval={handleApproval}
-                onOpenChanges={handleOpenChangesDrawer}
-              />
-              <div className="gh-scroll-anchor-none h-px" />
-            </ErrorBoundary>
           )}
         </div>
-
-        {activeView === 'session' && activeSessionId && showJumpPill && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-[104px] z-20 flex justify-center">
-            <button
-              type="button"
-              onClick={jumpToBottomSmooth}
-              className="gh-popover-in gh-pressable pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)]/92 px-3 py-1.5 text-[12px] font-medium text-[var(--ink-primary)] shadow-[var(--shadow-popover)] backdrop-blur-md hover:bg-[var(--bg-hover)]"
-            >
-              {hasUnseenUpdates && <span className="h-1.5 w-1.5 rounded-full bg-[#3b82f6]" />}
-              <ArrowDown className="h-3.5 w-3.5" />
-              <span>{hasUnseenUpdates ? 'Cập nhật mới' : 'Mới nhất'}</span>
-            </button>
-          </div>
-        )}
-
-        {activeView === 'session' && activeSessionId && (
-          <Composer
-            prompt={prompt}
-            onPromptChange={updatePrompt}
-            promptHistory={promptHistory}
-            images={images}
-            onAddImages={handleAddImages}
-            onRemoveImage={(idx) => setImages((prev) => prev.filter((_, i) => i !== idx))}
-            configOptions={detail?.configOptions ?? []}
-            availableModels={health?.availableModels}
-            slashCommands={mergedSlashCommands}
-            contextPct={contextPct}
-            usageInfo={{
-              contextUsed: detail?.summary.contextUsed,
-              contextLimit: detail?.summary.contextLimit,
-              agyVersion: health?.agyVersion,
-              accountTierName: health?.accountTier?.name,
-              activeSessions: health?.activeSessions,
-              totalSessions: health?.totalSessions,
-            }}
-            activeCwd={detail?.summary.projectPath}
-            defaultMode={settings.defaultMode}
-            enterToSend={settings.enterToSend}
-            isRunning={isRunning}
-            onSend={() => void handleSend()}
-            onCancel={() => void handleCancel()}
-            onConfigChange={(opt, val) => void handleConfigChange(opt, val)}
-            onSelectModelAndEffort={(m, tl) => void handleModelAndEffortChange(m, tl)}
-            onOpenUsageInspector={() => openSettings('models')}
-          />
-        )}
       </main>
 
       {activeView === 'session' && inspectorOpen && detail && (
         <>
-          <div className="hidden lg:block h-full">
+          <div className="hidden lg:flex h-full shrink-0 bg-[var(--bg-shell)] pt-11 pr-3 pb-3">
             <InspectorDrawer
               detail={detail}
               turns={turns}

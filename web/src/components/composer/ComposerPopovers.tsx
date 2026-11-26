@@ -262,7 +262,7 @@ export function ModelAndEffortPopover({
             aria-label="Model"
             tabIndex={-1}
             onKeyDown={handleMenuKeyDown}
-            className="gh-popover-up fixed inset-x-3 bottom-3 z-50 max-h-[76dvh] overflow-y-auto rounded-2xl bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:bottom-full sm:left-0 sm:mb-2 sm:w-[322px] sm:max-h-none sm:overflow-visible sm:rounded-[14px] sm:p-1.5"
+            className="gh-popover-up fixed inset-x-3 bottom-3 z-50 max-h-[76dvh] overflow-y-auto rounded-2xl bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:bottom-full sm:left-0 sm:mb-2 sm:w-[304px] sm:max-h-none sm:overflow-visible sm:rounded-[12px] sm:p-1.5"
           >
             <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-[var(--border-strong)] sm:hidden" />
 
@@ -270,7 +270,7 @@ export function ModelAndEffortPopover({
               Model
             </div>
 
-            <div className="space-y-0.5">
+            <div className="space-y-[1px]">
               {entries.map((entry) => {
                 const isSelected = entry.key === activeEntryKey;
                 const isHovered = entry.key === hoveredKey;
@@ -313,7 +313,7 @@ export function ModelAndEffortPopover({
                         }
                         selectPair(entry.value);
                       }}
-                      className={`group flex w-full items-center gap-1.5 rounded-[9px] px-2.5 py-2 sm:py-[7px] text-left text-[13px] sm:text-[12.5px] transition-colors ${
+                      className={`group flex w-full items-center gap-1.5 rounded-[8px] px-2.5 py-2 sm:py-[5.5px] text-left text-[13px] sm:text-[12.5px] transition-colors ${
                         isSelected
                           ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
                           : isHovered
@@ -443,7 +443,7 @@ export function ModelAndEffortPopover({
                     setHoveredKey('__usage__');
                   }
                 }}
-                className={`flex w-full items-center gap-2 rounded-[9px] px-2.5 py-2 sm:py-[7px] text-left text-[12.5px] transition-colors ${
+                className={`flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 sm:py-[5.5px] text-left text-[12.5px] transition-colors ${
                   showUsagePane
                     ? 'bg-[var(--bg-hover)] text-[var(--ink-primary)]'
                     : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
@@ -482,7 +482,7 @@ export function ModelAndEffortPopover({
                 aria-label="Thinking effort"
                 data-effort-submenu
                 style={{ top: submenuTopPx }}
-                className="gh-popover-right hidden sm:block absolute left-full ml-1.5 z-50 w-[186px] rounded-[13px] bg-[var(--bg-elevated)] p-1.5 shadow-[var(--shadow-popover)]"
+                className="gh-popover-right hidden sm:block absolute left-full ml-1.5 z-50 w-[182px] rounded-[12px] bg-[var(--bg-elevated)] p-1.5 shadow-[var(--shadow-popover)]"
               >
                 {/* Invisible safe-corridor hover bridge so diagonal mouse traversal never closes submenu */}
                 <div
@@ -569,7 +569,7 @@ export function ModelAndEffortPopover({
             {showUsagePane && (
               <div
                 data-usage-submenu
-                className="gh-popover-right hidden sm:block absolute left-full bottom-0 ml-1.5 z-50 w-[294px] rounded-[13px] bg-[var(--bg-elevated)] p-3.5 shadow-[var(--shadow-popover)] text-[12px]"
+                className="gh-popover-right hidden sm:block absolute left-full bottom-0 ml-1.5 z-50 w-[316px] rounded-[12px] bg-[var(--bg-elevated)] p-3.5 shadow-[var(--shadow-popover)] text-[12px]"
               >
                 <div aria-hidden="true" className="absolute -left-2.5 inset-y-0 w-3" />
                 <UsageCardBody
@@ -819,7 +819,7 @@ export function PermissionsPopover({
           <div
             role="listbox"
             aria-label="Local Permissions"
-            className="gh-popover-up fixed inset-x-3 bottom-3 z-50 max-h-[68dvh] overflow-y-auto rounded-2xl bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:bottom-full sm:right-0 sm:mb-2 sm:w-80 sm:rounded-[14px] sm:p-1.5"
+            className="gh-popover-up fixed inset-x-3 bottom-3 z-50 max-h-[68dvh] overflow-y-auto rounded-2xl bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:bottom-full sm:right-0 sm:mb-2 sm:w-[312px] sm:rounded-[12px] sm:p-1.5"
           >
             <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-[var(--border-strong)] sm:hidden" />
             <div className="px-2.5 py-1.5 text-[11.5px] font-medium text-[var(--ink-muted)]">
@@ -841,7 +841,7 @@ export function PermissionsPopover({
                       close();
                       if (!selected) onSelect(choice.value);
                     }}
-                    className={`flex w-full items-start gap-2.5 rounded-[9px] px-2.5 py-2 text-left transition-colors ${
+                    className={`flex w-full items-start gap-2.5 rounded-[8px] px-2.5 py-1.5 text-left transition-colors ${
                       selected
                         ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
                         : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'

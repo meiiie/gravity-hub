@@ -70,9 +70,9 @@ export function LazyAccordion({
 
 export const StepsChecklist = memo(function StepsChecklist({ steps }: { steps: PlanStep[] }) {
   return (
-    <div className="my-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/75 px-3.5 py-2.5 space-y-2">
+    <div className="my-2 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-code-block)] px-3 py-2 space-y-1.5">
       {steps.map((st, idx) => (
-        <div key={`${st.title}-${idx}`} className="flex items-center gap-2.5 text-[12.5px]">
+        <div key={`${st.title}-${idx}`} className="flex items-center gap-2.5 text-[12px]">
           {st.status === 'done' ? (
             <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[var(--status-success)]" />
           ) : st.status === 'in_progress' ? (
@@ -115,8 +115,8 @@ export const TurnChangesCard = memo(function TurnChangesCard({
   if (files.length === 0) return null;
 
   return (
-    <div className="mt-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-code-block)]/55">
-      <div className="flex items-center justify-between gap-2 px-3 py-2">
+    <div className="mt-2 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-code-block)]">
+      <div className="flex items-center justify-between gap-2 px-3 py-1.5">
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
@@ -296,7 +296,7 @@ export function ActivityCluster({
           type="button"
           disabled={!hasDetails}
           onClick={() => hasDetails && setOpenSteps((v) => !v)}
-          className="inline-flex max-w-full items-center gap-1.5 rounded-md py-0.5 text-left text-[12.5px] text-[var(--ink-secondary)] transition hover:text-[var(--ink-primary)] disabled:cursor-default"
+          className="inline-flex max-w-full items-center gap-1.5 rounded-md px-1.5 -ml-1.5 py-0.5 text-left text-[12.5px] text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:cursor-default disabled:hover:bg-transparent"
         >
           <span className="truncate">{cluster.summaryText}</span>
           {cluster.focusTitle && dur && (

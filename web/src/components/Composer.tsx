@@ -287,8 +287,8 @@ export function Composer({
         onDrop={handleDrop}
         className={`relative ${
           embedded
-            ? 'rounded-[13px] border border-[var(--border-strong)] bg-[var(--bg-canvas)]/95'
-            : 'rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-composer)] shadow-[var(--composer-halo)]'
+            ? 'rounded-[12px] border border-[var(--border-strong)]/80 bg-[var(--bg-composer)]'
+            : 'rounded-[14px] border border-[var(--border-strong)]/75 bg-[var(--bg-composer)] shadow-[var(--composer-halo)]'
         } transition-colors focus-within:border-[var(--border-focus)] ${
           dragging ? 'border-[#3b82f6] ring-2 ring-[#3b82f6]/25' : ''
         }`}
@@ -427,10 +427,10 @@ export function Composer({
           }}
           rows={1}
           placeholder="Ask anything, @ to mention, / for actions"
-          className="block min-h-[44px] w-full resize-none bg-transparent px-3.5 pt-3 pb-1.5 text-[13.5px] leading-relaxed text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none"
+          className="block min-h-[40px] w-full resize-none bg-transparent px-3.5 pt-2.5 pb-1 text-[13.5px] leading-[1.48] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none"
         />
 
-        <div className="flex items-center justify-between gap-1 px-2 pb-2 pt-0.5">
+        <div className="flex items-center justify-between gap-1 px-2 pb-1.5 pt-0.5">
           <div className="flex min-w-0 items-center gap-0.5">
             <input
               ref={fileInputRef}
@@ -540,7 +540,7 @@ export function Composer({
                 onClick={toggleVoice}
                 title="Chế độ giọng nói"
                 aria-label="Chế độ giọng nói"
-                className="gh-pressable inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full bg-[var(--cta-fill)] text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)]"
+                className="gh-pressable inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full bg-[var(--bg-composer-idle-btn)] text-[var(--ink-secondary)] hover:bg-[var(--bg-composer-idle-btn-hover)] hover:text-[var(--ink-primary)]"
               >
                 <AudioLines className="h-3.5 w-3.5" strokeWidth={2.1} />
               </button>
@@ -549,7 +549,7 @@ export function Composer({
                 type="submit"
                 disabled
                 aria-label="Gửi tin nhắn"
-                className="inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full bg-[var(--bg-hover)] text-[var(--ink-muted)]"
+                className="inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full bg-[var(--bg-composer-idle-btn)] text-[var(--ink-muted)]"
               >
                 <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.2} />
               </button>
@@ -563,12 +563,12 @@ export function Composer({
   if (embedded) return formNode;
 
   return (
-    <div className="relative shrink-0 bg-[var(--bg-canvas)] px-3 sm:px-6 pt-1.5 pb-[max(0.85rem,env(safe-area-inset-bottom))]">
+    <div className="relative shrink-0 bg-[var(--bg-canvas)] px-4 sm:px-7 pt-1 pb-[max(0.9rem,env(safe-area-inset-bottom))] md:rounded-b-[12px]">
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 -top-6 h-6 bg-gradient-to-t from-[var(--bg-canvas)] to-transparent"
       />
-      <div className="mx-auto w-full max-w-[46rem]">{formNode}</div>
+      <div className="mx-auto w-full max-w-[46.25rem]">{formNode}</div>
     </div>
   );
 }

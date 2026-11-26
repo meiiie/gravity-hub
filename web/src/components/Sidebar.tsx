@@ -303,8 +303,8 @@ export function Sidebar({
 
   return (
     <div className="flex h-full flex-col bg-[var(--bg-sidebar)] text-[var(--ink-primary)] select-none">
-      {/* Top Header: Brand wordmark + Sidebar toggle + Search (Antigravity Remote rhythm) */}
-      <div className="flex h-12 shrink-0 items-center gap-1.5 px-3.5">
+      {/* Top Header: Brand wordmark + Sidebar toggle + Search (44px aligned with TopBar chrome) */}
+      <div className="flex h-11 shrink-0 items-center gap-1.5 px-3.5">
         <button
           type="button"
           onClick={() => onOpenNewConversation()}

@@ -1,4 +1,4 @@
-/* GravityHub Design Tokens v4 — Aligned with Official Antigravity Remote Control (#101010 / #131314 / #a8c7fa) */
+/* GravityHub Design Tokens v5 — Pixel-calibrated to Antigravity Remote Control (#111114 shell / #070708 frame / #15151a composer) */
 
 :root,
 [data-theme='dark'] {
@@ -11,7 +11,9 @@
   --dur-fast: 140ms;
   --dur-base: 220ms;
 
-  --bg-canvas: #101010;
+  /* Layered Obsidian Surface Ramp (measured 1:1 from Antigravity Remote PNG) */
+  --bg-shell: #111114;
+  --bg-canvas: #070708;
   --bg-sidebar: #111114;
   --bg-sidebar-btn: #1c1c1f;
   --bg-sidebar-btn-hover: #242429;
@@ -19,34 +21,40 @@
   --bg-sidebar-hover: rgba(255, 255, 255, 0.048);
   --border-sidebar-active: rgba(255, 255, 255, 0.11);
   --bg-host-pill: #131317;
-  --bg-elevated: #1b1b1d;
-  --bg-hover: rgba(255, 255, 255, 0.065);
-  --bg-active: #1e1f22;
-  --bg-user-bubble: #1b1b1e;
-  --bg-code-block: #141416;
-  --bg-inline-code: rgba(255, 255, 255, 0.068);
+  --bg-elevated: #131317;
+  --bg-hover: rgba(255, 255, 255, 0.058);
+  --bg-active: #222226;
+  --bg-user-bubble: #17171c;
+  --bg-code-block: #0e0e12;
+  --bg-inline-code: rgba(168, 199, 250, 0.09);
   --bg-file-chip: rgba(168, 199, 250, 0.12);
-  --bg-composer: #161618;
-  --bg-backdrop: rgba(0, 0, 0, 0.64);
+  --bg-composer-tray: #0d0d11;
+  --bg-composer: #15151a;
+  --bg-composer-idle-btn: #26262b;
+  --bg-composer-idle-btn-hover: #303037;
+  --bg-backdrop: rgba(0, 0, 0, 0.68);
 
-  --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.14);
-  --border-focus: rgba(255, 255, 255, 0.24);
-  --composer-halo: 0 0 0 3px rgba(255, 255, 255, 0.025);
+  --border-frame: rgba(255, 255, 255, 0.068);
+  --border-subtle: rgba(255, 255, 255, 0.075);
+  --border-strong: rgba(255, 255, 255, 0.125);
+  --border-popover: #27272b;
+  --border-focus: rgba(255, 255, 255, 0.22);
+  --composer-halo: 0 8px 28px -12px rgba(0, 0, 0, 0.65);
+  --shadow-frame: inset 0 1px 0 rgba(255, 255, 255, 0.025);
 
-  --ink-primary: #e8e8ec;
-  --ink-body: #d4d4d9;
-  --ink-secondary: #9d9da6;
-  --ink-muted: #7f7f88;
+  --ink-primary: #f0f0f4;
+  --ink-body: #d8d8de;
+  --ink-secondary: #9c9ca6;
+  --ink-muted: #7a7a85;
   --ink-code-inline: #a8c7fa;
 
   --shine-base: #767680;
   --shine-mid: #c8c8d2;
   --shine-peak: #ffffff;
 
-  --cta-fill: #eaeaea;
+  --cta-fill: #ececf0;
   --cta-fill-hover: #ffffff;
-  --cta-ink: #101010;
+  --cta-ink: #0a0a0c;
 
   --link: #8ab4f8;
   --status-working: #d4d4dc;
@@ -74,13 +82,14 @@
   --syn-type: #ffa657;
   --syn-tag: #7ee787;
 
-  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.55), 0 0 0 1px var(--border-strong);
-  --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.72), 0 0 0 1px var(--border-strong);
+  --shadow-popover: 0 16px 40px rgba(0, 0, 0, 0.72), 0 0 0 1px var(--border-popover);
+  --shadow-modal: 0 24px 68px rgba(0, 0, 0, 0.78), 0 0 0 1px var(--border-popover);
 }
 
 [data-theme='light'] {
   color-scheme: light;
 
+  --bg-shell: #f6f6f8;
   --bg-canvas: #ffffff;
   --bg-sidebar: #f6f6f8;
   --bg-sidebar-btn: #ffffff;
@@ -90,19 +99,25 @@
   --border-sidebar-active: rgba(0, 0, 0, 0.12);
   --bg-host-pill: #ffffff;
   --bg-elevated: #ffffff;
-  --bg-hover: rgba(0, 0, 0, 0.05);
-  --bg-active: #e8e8ed;
-  --bg-user-bubble: #f3f3f5;
-  --bg-code-block: #f6f6f8;
-  --bg-inline-code: rgba(0, 0, 0, 0.055);
+  --bg-hover: rgba(0, 0, 0, 0.048);
+  --bg-active: #eaeaef;
+  --bg-user-bubble: #f4f4f7;
+  --bg-code-block: #f7f7fa;
+  --bg-inline-code: rgba(29, 78, 158, 0.075);
   --bg-file-chip: rgba(29, 91, 191, 0.08);
+  --bg-composer-tray: #f5f5f8;
   --bg-composer: #ffffff;
+  --bg-composer-idle-btn: #e7e7ec;
+  --bg-composer-idle-btn-hover: #dcdce4;
   --bg-backdrop: rgba(15, 15, 20, 0.42);
 
+  --border-frame: rgba(0, 0, 0, 0.085);
   --border-subtle: rgba(0, 0, 0, 0.08);
   --border-strong: rgba(0, 0, 0, 0.14);
-  --border-focus: rgba(0, 0, 0, 0.3);
-  --composer-halo: 0 0 0 3px rgba(0, 0, 0, 0.03);
+  --border-popover: rgba(0, 0, 0, 0.12);
+  --border-focus: rgba(0, 0, 0, 0.28);
+  --composer-halo: 0 4px 16px -8px rgba(15, 15, 25, 0.1);
+  --shadow-frame: 0 1px 3px rgba(15, 15, 25, 0.04);
 
   --ink-primary: #111113;
   --ink-body: #232329;
@@ -144,6 +159,6 @@
   --syn-type: #953800;
   --syn-tag: #116329;
 
-  --shadow-popover: 0 10px 28px rgba(15, 15, 25, 0.12), 0 0 0 1px var(--border-strong);
-  --shadow-modal: 0 24px 60px rgba(15, 15, 25, 0.18), 0 0 0 1px var(--border-strong);
+  --shadow-popover: 0 12px 32px rgba(15, 15, 25, 0.12), 0 0 0 1px var(--border-popover);
+  --shadow-modal: 0 24px 60px rgba(15, 15, 25, 0.18), 0 0 0 1px var(--border-popover);
 }

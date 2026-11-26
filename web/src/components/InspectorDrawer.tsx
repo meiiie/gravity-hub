@@ -79,7 +79,7 @@ export const InspectorDrawer = memo(function InspectorDrawer({
   };
 
   return (
-    <aside className="gh-drawer-in flex h-full w-[308px] shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-sidebar)]">
+    <aside className="gh-drawer-in flex h-full w-[308px] shrink-0 flex-col bg-[var(--bg-canvas)] lg:rounded-[12px] lg:border lg:border-[var(--border-frame)] lg:shadow-[var(--shadow-frame)] overflow-hidden">
       {/* Header with Info / Changes Tabs */}
       <div className="flex h-12 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-2.5">
         <div className="flex items-center gap-1">
