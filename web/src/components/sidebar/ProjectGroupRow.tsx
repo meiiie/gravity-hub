@@ -4,10 +4,30 @@ import { formatRelativeTime } from '../../domain/turn-grouping';
 import type { ProjectGroup } from '../../types';
 import { StatusGlyph } from '../StatusGlyph';
 
+function copyTextSafe(text: string) {
+  if (navigator.clipboard?.writeText) {
+    void navigator.clipboard.writeText(text).catch(() => {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        // clipboard unavailable in restricted context
+      }
+    });
+  }
+}
+
 export const ProjectGroupRow = memo(function ProjectGroupRow({
   group,
   isCollapsed,
   menuOpen,
+  openMenuUpward,
   activeViewIsSession,
   activeSessionId,
   onToggleCollapse,
@@ -15,6 +35,7 @@ export const ProjectGroupRow = memo(function ProjectGroupRow({
   onCloseMenu,
   onOpenNewConversation,
   onUnpinProject,
+  onCopyPath,
   onSelectSession,
   onSchedulePrefetch,
   onCancelPrefetch,
@@ -23,13 +44,15 @@ export const ProjectGroupRow = memo(function ProjectGroupRow({
   group: ProjectGroup;
   isCollapsed: boolean;
   menuOpen: boolean;
+  openMenuUpward: boolean;
   activeViewIsSession: boolean;
   activeSessionId: string | null;
   onToggleCollapse: () => void;
-  onToggleMenu: () => void;
+  onToggleMenu: (triggerEl?: HTMLElement | null) => void;
   onCloseMenu: () => void;
   onOpenNewConversation: (projectKey: string) => void;
   onUnpinProject: (key: string) => Promise<void>;
+  onCopyPath?: (path: string) => void;
   onSelectSession: (sessionId: string) => void;
   onSchedulePrefetch: (sessionId: string) => void;
   onCancelPrefetch: () => void;
@@ -39,38 +62,54 @@ export const ProjectGroupRow = memo(function ProjectGroupRow({
     <div className="space-y-0.5">
       <div
         data-project-menu
-        className="group relative flex items-center gap-0.5 rounded-md px-1.5 py-1 text-[12.5px] text-[var(--ink-muted)] transition-colors hover:text-[var(--ink-secondary)]"
+        className="group relative flex items-center gap-0.5 rounded-[7px] px-2 py-[5px] text-[13px] text-[var(--ink-muted)] transition-colors duration-150 hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--ink-secondary)]"
       >
         <button
           type="button"
+          data-sidebar-nav="project"
+          data-project-key={group.key}
+          aria-expanded={!isCollapsed}
           onClick={onToggleCollapse}
-          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+          className="flex min-w-0 flex-1 items-center gap-2 text-left outline-none"
         >
-          <Folder className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
-          <span className="truncate font-normal text-[var(--ink-secondary)] group-hover:text-[var(--ink-primary)]">
+          <Folder
+            strokeWidth={1.75}
+            className="h-[14px] w-[14px] shrink-0 text-[var(--ink-muted)]/85 transition-colors duration-150 group-hover:text-[var(--ink-secondary)]"
+          />
+          <span className="truncate font-normal text-[var(--ink-muted)] transition-colors duration-150 group-hover:text-[var(--ink-primary)]">
             {group.name}
           </span>
           {isCollapsed && (
-            <ChevronRight className="ml-auto h-3 w-3 shrink-0 text-[var(--ink-muted)]" />
+            <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-[11px] tabular-nums text-[var(--ink-muted)]/80">
+              {group.sessions.length > 0 && <span>{group.sessions.length}</span>}
+              <ChevronRight className="h-3 w-3" />
+            </span>
           )}
         </button>
 
         {group.path && (
-          <div className="flex shrink-0 items-center gap-0.5 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100">
+          <div
+            className={`flex shrink-0 items-center gap-0.5 transition-opacity duration-150 ${
+              menuOpen
+                ? 'opacity-100'
+                : 'sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100'
+            }`}
+          >
             <button
               type="button"
-              onClick={onToggleMenu}
+              onClick={(e) => onToggleMenu(e.currentTarget)}
               aria-label={`Tùy chọn ${group.name}`}
-              className="inline-flex h-5 w-5 items-center justify-center rounded text-[var(--ink-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+              aria-expanded={menuOpen}
+              className="gh-pressable inline-flex h-[22px] w-[22px] items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
             >
-              <MoreVertical className="h-3 w-3" />
+              <MoreVertical className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
               onClick={() => onOpenNewConversation(group.key)}
               title={`Tạo phiên mới trong ${group.name}`}
               aria-label={`Tạo phiên mới trong ${group.name}`}
-              className="inline-flex h-5 w-5 items-center justify-center rounded text-[var(--ink-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+              className="gh-pressable inline-flex h-[22px] w-[22px] items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
             >
               <Plus className="h-3.5 w-3.5" />
             </button>
@@ -78,25 +117,36 @@ export const ProjectGroupRow = memo(function ProjectGroupRow({
         )}
 
         {menuOpen && group.path && (
-          <div className="gh-popover-in absolute right-1 top-full mt-1 z-30 w-44 rounded-xl bg-[var(--bg-elevated)] p-1 shadow-[var(--shadow-popover)] text-[12px]">
+          <div
+            role="menu"
+            className={`${
+              openMenuUpward
+                ? 'gh-popover-up bottom-full mb-1'
+                : 'gh-popover-down top-full mt-1'
+            } absolute right-1 z-30 w-48 rounded-xl bg-[var(--bg-elevated)] p-1 shadow-[var(--shadow-popover)] text-[12.5px]`}
+          >
             <button
               type="button"
+              role="menuitem"
               onClick={() => {
                 onCloseMenu();
                 onOpenNewConversation(group.key);
               }}
-              className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-hover)]"
             >
               <Plus className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
               <span>New Conversation</span>
             </button>
             <button
               type="button"
+              role="menuitem"
               onClick={() => {
-                void navigator.clipboard?.writeText(group.path!);
+                const p = group.path!;
+                copyTextSafe(p);
+                onCopyPath?.(p);
                 onCloseMenu();
               }}
-              className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
             >
               <Copy className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
               <span>Copy folder path</span>
@@ -104,11 +154,12 @@ export const ProjectGroupRow = memo(function ProjectGroupRow({
             {group.sessions.length === 0 && (
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => {
                   onCloseMenu();
                   void onUnpinProject(group.key);
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[var(--status-error)] hover:bg-[var(--status-error-bg)]"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--status-error)] transition-colors hover:bg-[var(--status-error-bg)]"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>Bỏ ghim dự án</span>
@@ -118,59 +169,74 @@ export const ProjectGroupRow = memo(function ProjectGroupRow({
         )}
       </div>
 
-      {!isCollapsed && (
-        <div className="space-y-0.5">
-          {group.sessions.length === 0 ? (
-            <button
-              type="button"
-              onClick={() => onOpenNewConversation(group.key)}
-              className="w-full rounded-lg pl-7 pr-2.5 py-1.5 text-left text-[12px] text-[var(--ink-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-secondary)]"
-            >
-              No conversations yet
-            </button>
-          ) : (
-            group.sessions.map((s) => {
-              const selected = activeViewIsSession && s.id === activeSessionId;
-              const isActive =
-                s.status === 'running' ||
-                s.status === 'cancelling' ||
-                s.status === 'needs_approval' ||
-                s.status === 'error';
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  onPointerEnter={() => onSchedulePrefetch(s.id)}
-                  onPointerLeave={onCancelPrefetch}
-                  onPointerDown={() => onPrefetchImmediate?.(s.id)}
-                  onClick={() => onSelectSession(s.id)}
-                  className={`flex min-h-[34px] sm:min-h-[30px] w-full items-center gap-2 rounded-lg pl-[calc(1.75rem-1px)] pr-2.5 py-1 text-left text-[12.5px] transition ${
-                    selected
-                      ? 'border border-[var(--border-strong)] bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
-                      : 'border border-transparent text-[var(--ink-body)]/90 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
-                  }`}
-                >
-                  <span className="min-w-0 flex-1 truncate">{s.title}</span>
-                  {isActive ? (
-                    <StatusGlyph status={s.status} />
-                  ) : s.hasBackgroundTasks ? (
-                    <span
-                      title="Tác vụ nền đang chạy"
-                      className="inline-flex shrink-0 items-center text-[var(--ink-muted)]"
-                    >
-                      <Terminal className="h-3 w-3" />
-                    </span>
-                  ) : (
-                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-[var(--ink-muted)]">
-                      {formatRelativeTime(s.updatedAt)}
-                    </span>
-                  )}
-                </button>
-              );
-            })
-          )}
+      <div
+        className="gh-sidebar-accordion"
+        data-open={isCollapsed ? 'false' : 'true'}
+        aria-hidden={isCollapsed}
+      >
+        <div className="gh-sidebar-accordion-inner">
+          <div className="space-y-0.5 pt-0.5">
+            {group.sessions.length === 0 ? (
+              <button
+                type="button"
+                tabIndex={isCollapsed ? -1 : 0}
+                data-sidebar-nav={isCollapsed ? undefined : 'empty'}
+                data-project-key={group.key}
+                onClick={() => onOpenNewConversation(group.key)}
+                className="gh-pressable-subtle w-full rounded-[8px] pl-[27px] pr-2.5 py-1.5 text-left text-[12.5px] text-[var(--ink-muted)]/75 hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--ink-secondary)]"
+              >
+                No conversations yet
+              </button>
+            ) : (
+              group.sessions.map((s) => {
+                const selected = activeViewIsSession && s.id === activeSessionId;
+                const isActive =
+                  s.status === 'running' ||
+                  s.status === 'cancelling' ||
+                  s.status === 'needs_approval' ||
+                  s.status === 'error';
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    tabIndex={isCollapsed ? -1 : 0}
+                    data-sidebar-nav={isCollapsed ? undefined : 'session'}
+                    data-project-key={group.key}
+                    data-session-id={s.id}
+                    aria-current={selected ? 'page' : undefined}
+                    title={s.title}
+                    onPointerEnter={() => onSchedulePrefetch(s.id)}
+                    onPointerLeave={onCancelPrefetch}
+                    onPointerDown={() => onPrefetchImmediate?.(s.id)}
+                    onClick={() => onSelectSession(s.id)}
+                    className={`group/session gh-pressable-subtle flex min-h-[34px] sm:min-h-[32px] w-full items-center gap-2 rounded-[8px] pl-[26px] pr-2.5 py-1 text-left text-[13px] leading-[1.35] ${
+                      selected
+                        ? 'border border-[var(--border-sidebar-active)] bg-[var(--bg-sidebar-active)] text-[var(--ink-primary)] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]'
+                        : 'border border-transparent text-[var(--ink-body)]/90 hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    <span className="min-w-0 flex-1 truncate">{s.title}</span>
+                    {isActive ? (
+                      <StatusGlyph status={s.status} />
+                    ) : s.hasBackgroundTasks ? (
+                      <span
+                        title="Tác vụ nền đang chạy"
+                        className="inline-flex shrink-0 items-center text-[var(--ink-muted)]"
+                      >
+                        <Terminal className="h-3 w-3" />
+                      </span>
+                    ) : (
+                      <span className="shrink-0 text-[12px] tabular-nums text-[var(--ink-muted)] transition-colors duration-150 group-hover/session:text-[var(--ink-secondary)]">
+                        {formatRelativeTime(s.updatedAt)}
+                      </span>
+                    )}
+                  </button>
+                );
+              })
+            )}
+          </div>
         </div>
-      )}
+      </div>
     </div>
   );
 });

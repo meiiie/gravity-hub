@@ -20,6 +20,7 @@ import { useIsDesktop } from './hooks/useIsDesktop';
 import { useKeyboardNavigation } from './hooks/useKeyboardNavigation';
 import { useMobileGestures } from './hooks/useMobileGestures';
 import { useSessionCache } from './hooks/useSessionCache';
+import { useSidebarResize } from './hooks/useSidebarResize';
 import { useSmartAutoScroll, type ScrollSnapshot } from './hooks/useSmartAutoScroll';
 import { useTheme } from './hooks/useTheme';
 import type {
@@ -105,6 +106,12 @@ export default function App() {
 
   const [toast, setToast] = useState<{ msg: string; kind: 'info' | 'error' } | null>(null);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
+  const {
+    width: sidebarWidth,
+    resizing: resizingSidebar,
+    startResize: startSidebarResize,
+    resetWidth: resetSidebarWidth,
+  } = useSidebarResize(desktopSidebarOpen);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [inspectorTab, setInspectorTab] = useState<'info' | 'changes'>('info');
   const [commandOpen, setCommandOpen] = useState(false);
@@ -713,10 +720,6 @@ export default function App() {
       activeView={activeView}
       activeSessionId={activeSessionId}
       wsConnected={wsConnected}
-      canGoBack={navIdx > 0}
-      canGoForward={navIdx < navHistory.length - 1}
-      onGoBack={() => navigateHistory(-1)}
-      onGoForward={() => navigateHistory(1)}
       onToggleDesktopSidebar={() => setDesktopSidebarOpen((v) => !v)}
       onOpenNewConversation={(pk) => openNewConversation(pk)}
       onOpenCustomizations={() => openCustomizations()}
@@ -724,6 +727,7 @@ export default function App() {
       onPrefetchSession={prefetchSession}
       onPinProject={handlePinProject}
       onUnpinProject={handleUnpinProject}
+      onCopyPath={() => showToast('Đã sao chép đường dẫn dự án', 'info')}
       onSync={handleSync}
       onOpenCommandPalette={() => setCommandOpen(true)}
       onOpenSettings={() => setSettingsOpen(true)}
@@ -736,13 +740,42 @@ export default function App() {
       {isDesktop && (
         <aside
           aria-hidden={!desktopSidebarOpen}
-          className={`shrink-0 h-full overflow-hidden transition-[width,opacity] duration-200 ease-[var(--ease-out-expo)] ${
+          style={{ width: desktopSidebarOpen ? sidebarWidth : 0 }}
+          className={`relative shrink-0 h-full overflow-hidden ${
+            resizingSidebar
+              ? 'transition-none'
+              : 'transition-[width,opacity] duration-[220ms] ease-[var(--ease-out-expo)]'
+          } ${
             desktopSidebarOpen
-              ? 'w-[272px] opacity-100 border-r border-[var(--border-subtle)]'
-              : 'w-0 opacity-0 border-r-0 pointer-events-none'
+              ? 'opacity-100 border-r border-[var(--border-subtle)]'
+              : 'opacity-0 border-r-0 pointer-events-none'
           }`}
         >
-          <div className="h-full w-[272px]">{sidebarNode}</div>
+          <div
+            style={{ width: sidebarWidth }}
+            className={`h-full ${
+              resizingSidebar
+                ? 'transition-none'
+                : 'transition-[transform,opacity] duration-[220ms] ease-[var(--ease-out-expo)]'
+            } ${desktopSidebarOpen ? 'translate-x-0 opacity-100' : '-translate-x-3 opacity-0'}`}
+          >
+            {sidebarNode}
+          </div>
+          {desktopSidebarOpen && (
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Kéo để đổi chiều rộng thanh bên (nhấp đúp để đặt lại)"
+              title="Kéo để đổi chiều rộng • Nhấp đúp để đặt lại 260px"
+              onPointerDown={startSidebarResize}
+              onDoubleClick={resetSidebarWidth}
+              className={`absolute inset-y-0 right-0 z-20 w-[5px] cursor-col-resize transition-colors duration-150 ${
+                resizingSidebar
+                  ? 'bg-[var(--border-focus)]/70'
+                  : 'bg-transparent hover:bg-[var(--border-strong)]/80'
+              }`}
+            />
+          )}
         </aside>
       )}
 

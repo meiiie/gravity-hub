@@ -7,7 +7,6 @@ import {
   FileDiff,
   Moon,
   MoreVertical,
-  PanelLeft,
   PanelRight,
   QrCode,
   RefreshCw,
@@ -18,6 +17,7 @@ import { useDismissible } from '../hooks/useDismissible';
 import type { ThemeMode } from '../hooks/useTheme';
 import type { SessionSummary } from '../types';
 import type { MainViewKind } from './Sidebar';
+import { SidebarToggleIcon } from './sidebar/SidebarIcons';
 import { StatusGlyph } from './StatusGlyph';
 
 export function TopBar({
@@ -102,9 +102,9 @@ export function TopBar({
           onClick={onToggleDesktopSidebar}
           title="Hiện thanh bên (Ctrl+B)"
           aria-label="Hiện thanh bên"
-          className="hidden md:inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+          className="gh-pressable hidden md:inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
         >
-          <PanelLeft className="h-4 w-4" />
+          <SidebarToggleIcon open={false} className="h-[15px] w-[15px]" />
         </button>
       )}
 

@@ -6,6 +6,7 @@ import type { HubHealthResponse } from '../../types';
 export function HostStatusFooter({
   health,
   wsConnected,
+  syncing = false,
   totalSessions,
   activeSessions,
   onOpenSettings,
@@ -14,6 +15,7 @@ export function HostStatusFooter({
 }: {
   health: HubHealthResponse | null;
   wsConnected: boolean;
+  syncing?: boolean;
   totalSessions: number;
   activeSessions: number;
   onOpenSettings: () => void;
@@ -28,39 +30,54 @@ export function HostStatusFooter({
   const hostLabel = health?.hostname || 'gravity-host';
 
   return (
-    <div className="shrink-0 border-t border-[var(--border-subtle)] p-2 space-y-1.5">
+    <div className="shrink-0 bg-[var(--bg-sidebar)] px-2 pt-1.5 pb-2.5 space-y-1.5">
       <button
         type="button"
         onClick={onOpenSettings}
         aria-label="Settings"
-        className="flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-[12.5px] text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+        className="gh-pressable-subtle flex h-[34px] w-full items-center gap-2.5 rounded-[8px] px-2.5 text-[13px] text-[var(--ink-secondary)] hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--ink-primary)]"
       >
-        <Settings className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
+        <Settings strokeWidth={1.75} className="h-[15px] w-[15px] shrink-0 text-[var(--ink-muted)]" />
         <span>Settings</span>
       </button>
 
       <div ref={hostRef} className="relative">
         <button
           type="button"
+          aria-expanded={hostMenuOpen}
           onClick={() => setHostMenuOpen((v) => !v)}
-          className="flex h-9 w-full items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-composer)] px-2.5 text-left text-[12px] transition hover:border-[var(--border-strong)]"
+          className={`gh-pressable-subtle flex h-[36px] w-full items-center gap-2.5 rounded-[9px] border px-3 text-left text-[13px] ${
+            hostMenuOpen
+              ? 'border-[var(--border-strong)] bg-[var(--bg-sidebar-btn)]'
+              : 'border-[var(--border-subtle)] bg-[var(--bg-host-pill)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-sidebar-btn)]'
+          }`}
         >
           <span
-            className={`h-2 w-2 shrink-0 rounded-full ${
-              wsConnected ? 'bg-[var(--status-success)]' : 'bg-[var(--status-error)]'
+            className={`h-[7px] w-[7px] shrink-0 rounded-full ${
+              wsConnected
+                ? 'bg-[var(--status-online-dot)] ring-2 ring-[var(--status-online-dot)]/20'
+                : 'animate-pulse bg-[var(--status-error)] ring-2 ring-[var(--status-error)]/25'
             }`}
           />
           <span className="min-w-0 flex-1 truncate font-medium text-[var(--ink-primary)]">
             {hostLabel}
           </span>
-          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
+          <ChevronDown
+            className={`h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)] transition-transform duration-200 ease-[var(--ease-out-expo)] ${
+              hostMenuOpen ? 'rotate-180 text-[var(--ink-primary)]' : ''
+            }`}
+          />
         </button>
 
         {hostMenuOpen && (
-          <div className="gh-popover-in absolute inset-x-0 bottom-full mb-1.5 z-40 rounded-xl bg-[var(--bg-elevated)] p-2.5 shadow-[var(--shadow-popover)] text-[12px] space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="font-medium text-[var(--ink-primary)]">{hostLabel}</span>
-              <span className="font-mono text-[10.5px] text-[var(--status-success)]">
+          <div className="gh-popover-up absolute inset-x-0 bottom-full mb-1.5 z-40 rounded-xl bg-[var(--bg-elevated)] p-2.5 shadow-[var(--shadow-popover)] text-[12px] space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate font-medium text-[var(--ink-primary)]">{hostLabel}</span>
+              <span
+                className={`shrink-0 font-mono text-[10.5px] ${
+                  wsConnected ? 'text-[var(--status-online-dot)]' : 'text-[var(--status-error)]'
+                }`}
+              >
                 {wsConnected ? 'Online' : 'Reconnecting'}
               </span>
             </div>
@@ -85,20 +102,20 @@ export function HostStatusFooter({
                   closeHostMenu();
                   onOpenPairModal();
                 }}
-                className="flex items-center justify-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 py-1.5 text-[11.5px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+                className="gh-pressable flex items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 py-1.5 text-[11.5px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
               >
-                <QrCode className="h-3 w-3" />
+                <QrCode className="h-3.5 w-3.5" />
                 <span>Mã QR</span>
               </button>
               <button
                 type="button"
                 onClick={() => {
-                  closeHostMenu();
                   onSync();
+                  closeHostMenu();
                 }}
-                className="flex items-center justify-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 py-1.5 text-[11.5px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+                className="gh-pressable flex items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 py-1.5 text-[11.5px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
               >
-                <RefreshCw className="h-3 w-3" />
+                <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
                 <span>Đồng bộ</span>
               </button>
             </div>

@@ -1,6 +1,6 @@
 import type { RunStatus } from '../types';
 
-/** Antigravity's signature 2x2 pulsing matrix indicator. */
+/** Antigravity's signature 2x2 pulsing circular dot matrix indicator. */
 export function MatrixSpinner({ className = 'h-3 w-3' }: { className?: string }) {
   return (
     <svg
@@ -9,10 +9,10 @@ export function MatrixSpinner({ className = 'h-3 w-3' }: { className?: string })
       aria-label="Đang chạy"
       className={`${className} shrink-0 text-[var(--status-working)]`}
     >
-      <rect x="1.2" y="1.2" width="3.6" height="3.6" rx="1" className="gh-matrix-dot gh-matrix-dot-1" />
-      <rect x="7.2" y="1.2" width="3.6" height="3.6" rx="1" className="gh-matrix-dot gh-matrix-dot-2" />
-      <rect x="7.2" y="7.2" width="3.6" height="3.6" rx="1" className="gh-matrix-dot gh-matrix-dot-3" />
-      <rect x="1.2" y="7.2" width="3.6" height="3.6" rx="1" className="gh-matrix-dot gh-matrix-dot-4" />
+      <circle cx="3.1" cy="3.1" r="1.45" className="gh-matrix-dot gh-matrix-dot-1" />
+      <circle cx="8.9" cy="3.1" r="1.45" className="gh-matrix-dot gh-matrix-dot-2" />
+      <circle cx="8.9" cy="8.9" r="1.45" className="gh-matrix-dot gh-matrix-dot-3" />
+      <circle cx="3.1" cy="8.9" r="1.45" className="gh-matrix-dot gh-matrix-dot-4" />
     </svg>
   );
 }

@@ -12,7 +12,13 @@
   --dur-base: 220ms;
 
   --bg-canvas: #101010;
-  --bg-sidebar: #131314;
+  --bg-sidebar: #111114;
+  --bg-sidebar-btn: #1c1c1f;
+  --bg-sidebar-btn-hover: #242429;
+  --bg-sidebar-active: #1f1f24;
+  --bg-sidebar-hover: rgba(255, 255, 255, 0.048);
+  --border-sidebar-active: rgba(255, 255, 255, 0.11);
+  --bg-host-pill: #131317;
   --bg-elevated: #1b1b1d;
   --bg-hover: rgba(255, 255, 255, 0.065);
   --bg-active: #1e1f22;
@@ -50,6 +56,7 @@
   --status-approval-ink: #fdba74;
   --status-approval-bg: #2a160a;
   --status-success: #4ade80;
+  --status-online-dot: #73b464;
   --status-error: #f87171;
   --status-error-bg: #2b1215;
 
@@ -75,7 +82,13 @@
   color-scheme: light;
 
   --bg-canvas: #ffffff;
-  --bg-sidebar: #f7f7f8;
+  --bg-sidebar: #f6f6f8;
+  --bg-sidebar-btn: #ffffff;
+  --bg-sidebar-btn-hover: #efeff3;
+  --bg-sidebar-active: #eaeaf0;
+  --bg-sidebar-hover: rgba(0, 0, 0, 0.045);
+  --border-sidebar-active: rgba(0, 0, 0, 0.12);
+  --bg-host-pill: #ffffff;
   --bg-elevated: #ffffff;
   --bg-hover: rgba(0, 0, 0, 0.05);
   --bg-active: #e8e8ed;
@@ -113,6 +126,7 @@
   --status-approval-ink: #9a3412;
   --status-approval-bg: #fff7ed;
   --status-success: #15803d;
+  --status-online-dot: #16a34a;
   --status-error: #b91c1c;
   --status-error-bg: #fef2f2;
 

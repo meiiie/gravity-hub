@@ -1,22 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ArrowLeft,
-  ArrowRight,
-  FolderPlus,
-  ListFilter,
-  PanelLeft,
-  Plus,
-  RefreshCw,
-  Search,
-  SlidersHorizontal,
-} from 'lucide-react';
+import { FolderPlus, ListFilter, Plus, Search } from 'lucide-react';
 import { useDismissible } from '../hooks/useDismissible';
 import type { HubHealthResponse, ProjectGroup } from '../types';
-import { BrandMark } from './BrandMark';
 import { HostStatusFooter } from './sidebar/HostStatusFooter';
 import { ProjectGroupRow } from './sidebar/ProjectGroupRow';
+import { CustomizationsIcon, SidebarToggleIcon } from './sidebar/SidebarIcons';
 
 export type MainViewKind = 'new' | 'session' | 'customizations';
+
+const COLLAPSED_STORAGE_KEY = 'gh_sidebar_collapsed_v1';
+
+function readStoredCollapsed(): Record<string, boolean> {
+  try {
+    const raw = window.localStorage.getItem(COLLAPSED_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
 
 export function Sidebar({
   projects,
@@ -24,10 +27,6 @@ export function Sidebar({
   activeView,
   activeSessionId,
   wsConnected,
-  canGoBack,
-  canGoForward,
-  onGoBack,
-  onGoForward,
   onToggleDesktopSidebar,
   onOpenNewConversation,
   onOpenCustomizations,
@@ -35,6 +34,7 @@ export function Sidebar({
   onPrefetchSession,
   onPinProject,
   onUnpinProject,
+  onCopyPath,
   onSync,
   onOpenCommandPalette,
   onOpenSettings,
@@ -45,10 +45,6 @@ export function Sidebar({
   activeView: MainViewKind;
   activeSessionId: string | null;
   wsConnected: boolean;
-  canGoBack: boolean;
-  canGoForward: boolean;
-  onGoBack: () => void;
-  onGoForward: () => void;
   onToggleDesktopSidebar: () => void;
   onOpenNewConversation: (projectKey?: string) => void;
   onOpenCustomizations: () => void;
@@ -56,6 +52,7 @@ export function Sidebar({
   onPrefetchSession?: (sessionId: string) => void;
   onPinProject: (path: string) => Promise<void>;
   onUnpinProject: (key: string) => Promise<void>;
+  onCopyPath?: (path: string) => void;
   onSync: () => Promise<void>;
   onOpenCommandPalette: () => void;
   onOpenSettings: () => void;
@@ -63,16 +60,37 @@ export function Sidebar({
 }) {
   const [filterMode, setFilterMode] = useState<'app' | 'all' | 'active' | 'cli'>('app');
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(readStoredCollapsed);
   const [showPinForm, setShowPinForm] = useState(false);
   const [pinPath, setPinPath] = useState('');
   const [syncing, setSyncing] = useState(false);
-  const [openProjectMenu, setOpenProjectMenu] = useState<string | null>(null);
+  const [openProjectMenu, setOpenProjectMenu] = useState<{ key: string; upward: boolean } | null>(
+    null
+  );
+  const [fadeTop, setFadeTop] = useState(false);
+  const [fadeBottom, setFadeBottom] = useState(false);
+
   const filterRef = useRef<HTMLDivElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const pinInputRef = useRef<HTMLInputElement | null>(null);
   const prefetchTimerRef = useRef<number | null>(null);
 
   const closeFilterMenu = useCallback(() => setFilterMenuOpen(false), []);
   useDismissible(filterMenuOpen, closeFilterMenu, filterRef);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(COLLAPSED_STORAGE_KEY, JSON.stringify(collapsed));
+    } catch {
+      // ignore private-mode quota failures
+    }
+  }, [collapsed]);
+
+  useEffect(() => {
+    if (!showPinForm) return;
+    const t = window.setTimeout(() => pinInputRef.current?.focus(), 40);
+    return () => window.clearTimeout(t);
+  }, [showPinForm]);
 
   useEffect(() => {
     if (!openProjectMenu) return;
@@ -91,6 +109,28 @@ export function Sidebar({
       document.removeEventListener('keydown', onKey);
     };
   }, [openProjectMenu]);
+
+  const updateScrollFades = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const top = el.scrollTop > 3;
+    const bottom = el.scrollHeight - el.clientHeight - el.scrollTop > 6;
+    setFadeTop((prev) => (prev === top ? prev : top));
+    setFadeBottom((prev) => (prev === bottom ? prev : bottom));
+  }, []);
+
+  useEffect(() => {
+    updateScrollFades();
+  }, [projects, filterMode, collapsed, updateScrollFades]);
+
+  // Keep active session smoothly visible inside the sidebar scroll viewport
+  useEffect(() => {
+    if (!activeSessionId || !scrollRef.current) return;
+    const activeBtn = scrollRef.current.querySelector<HTMLElement>(
+      `[data-session-id="${CSS.escape(activeSessionId)}"]`
+    );
+    activeBtn?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [activeSessionId]);
 
   const schedulePrefetch = useCallback(
     (sessionId: string) => {
@@ -113,14 +153,20 @@ export function Sidebar({
 
   const counts = useMemo(() => {
     let total = 0;
+    let app = 0;
+    let cli = 0;
     let active = 0;
     for (const g of projects) {
-      total += g.sessions.length;
-      active += g.sessions.filter(
-        (s) => s.status === 'running' || s.status === 'needs_approval' || s.status === 'cancelling'
-      ).length;
+      for (const s of g.sessions) {
+        total += 1;
+        if (s.origin === 'antigravity_cli') cli += 1;
+        else app += 1;
+        if (s.status === 'running' || s.status === 'needs_approval' || s.status === 'cancelling') {
+          active += 1;
+        }
+      }
     }
-    return { total, active };
+    return { total, app, cli, active };
   }, [projects]);
 
   const visibleProjects = useMemo(() => {
@@ -173,115 +219,261 @@ export function Sidebar({
     setShowPinForm(false);
   };
 
+  const handleToggleProjectMenu = useCallback(
+    (projectKey: string, triggerEl?: HTMLElement | null) => {
+      setOpenProjectMenu((cur) => {
+        if (cur?.key === projectKey) return null;
+        let upward = false;
+        if (triggerEl && scrollRef.current) {
+          const triggerRect = triggerEl.getBoundingClientRect();
+          const containerRect = scrollRef.current.getBoundingClientRect();
+          upward = containerRect.bottom - triggerRect.bottom < 145;
+        }
+        return { key: projectKey, upward };
+      });
+    },
+    []
+  );
+
+  // Roving keyboard tree navigation (ArrowUp/Down/Home/End/ArrowLeft/ArrowRight)
+  const handleTreeKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      if (
+        e.key !== 'ArrowDown' &&
+        e.key !== 'ArrowUp' &&
+        e.key !== 'Home' &&
+        e.key !== 'End' &&
+        e.key !== 'ArrowLeft' &&
+        e.key !== 'ArrowRight'
+      ) {
+        return;
+      }
+      const container = scrollRef.current;
+      if (!container) return;
+      const target = e.target as HTMLElement | null;
+      if (!target || target.tagName === 'INPUT') return;
+
+      const items = Array.from(container.querySelectorAll<HTMLElement>('[data-sidebar-nav]'));
+      const idx = items.indexOf(target);
+      if (idx === -1) return;
+
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        const next = items[Math.min(items.length - 1, idx + 1)];
+        next?.focus();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        const prev = items[Math.max(0, idx - 1)];
+        prev?.focus();
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        items[0]?.focus();
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        items[items.length - 1]?.focus();
+      } else if (e.key === 'ArrowLeft') {
+        const navType = target.dataset.sidebarNav;
+        const pKey = target.dataset.projectKey;
+        if (!pKey) return;
+        e.preventDefault();
+        if (navType === 'project') {
+          setCollapsed((prev) => ({ ...prev, [pKey]: true }));
+        } else {
+          const parentBtn = container.querySelector<HTMLElement>(
+            `[data-sidebar-nav="project"][data-project-key="${CSS.escape(pKey)}"]`
+          );
+          parentBtn?.focus();
+        }
+      } else if (e.key === 'ArrowRight') {
+        const navType = target.dataset.sidebarNav;
+        const pKey = target.dataset.projectKey;
+        if (navType === 'project' && pKey) {
+          e.preventDefault();
+          if (collapsed[pKey]) {
+            setCollapsed((prev) => ({ ...prev, [pKey]: false }));
+          } else {
+            const next = items[idx + 1];
+            if (next && next.dataset.projectKey === pKey) next.focus();
+          }
+        }
+      }
+    },
+    [collapsed]
+  );
+
   return (
     <div className="flex h-full flex-col bg-[var(--bg-sidebar)] text-[var(--ink-primary)] select-none">
-      <div className="flex h-11 shrink-0 items-center justify-between px-3">
-        <div className="flex items-center gap-1 min-w-0">
-          <button
-            type="button"
-            onClick={() => onOpenNewConversation()}
-            title="GravityHub Home"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-primary)] transition hover:bg-[var(--bg-hover)]"
-          >
-            <BrandMark size={18} />
-          </button>
-          <button
-            type="button"
-            onClick={onToggleDesktopSidebar}
-            title="Ẩn thanh bên (Ctrl+B)"
-            aria-label="Ẩn thanh bên"
-            className="hidden md:inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
-          >
-            <PanelLeft className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            disabled={!canGoBack}
-            onClick={onGoBack}
-            title="Quay lại"
-            aria-label="Quay lại"
-            className="hidden md:inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-30 disabled:hover:bg-transparent"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            disabled={!canGoForward}
-            onClick={onGoForward}
-            title="Đi tiếp"
-            aria-label="Đi tiếp"
-            className="hidden md:inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-30 disabled:hover:bg-transparent"
-          >
-            <ArrowRight className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={onOpenCommandPalette}
-            title="Tìm nhanh (Ctrl+K)"
-            aria-label="Tìm nhanh"
-            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
-          >
-            <Search className="h-3.5 w-3.5" />
-          </button>
-        </div>
-
-        <span className="text-[11px] font-medium tracking-tight text-[var(--ink-muted)]">
-          GravityHub
-        </span>
-      </div>
-
-      <div className="px-2.5 pb-1.5 space-y-1">
+      {/* Top Header: Brand wordmark + Sidebar toggle + Search (Antigravity Remote rhythm) */}
+      <div className="flex h-12 shrink-0 items-center gap-1.5 px-3.5">
         <button
           type="button"
           onClick={() => onOpenNewConversation()}
-          className={`flex h-8 w-full items-center gap-2 rounded-lg border px-2.5 text-[12.5px] font-medium transition ${
+          title="GravityHub Home"
+          className="gh-pressable-subtle mr-2 text-[15.5px] font-semibold tracking-[-0.025em] text-[var(--ink-primary)] hover:opacity-90"
+        >
+          GravityHub
+        </button>
+
+        <button
+          type="button"
+          onClick={onToggleDesktopSidebar}
+          title="Ẩn thanh bên (Ctrl+B)"
+          aria-label="Ẩn thanh bên"
+          className="gh-pressable hidden md:inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-secondary)] hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--ink-primary)]"
+        >
+          <SidebarToggleIcon open className="h-[15px] w-[15px]" />
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenCommandPalette}
+          title="Tìm nhanh (Ctrl+K)"
+          aria-label="Tìm nhanh"
+          className="gh-pressable inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-secondary)] hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--ink-primary)]"
+        >
+          <Search strokeWidth={1.85} className="h-[15px] w-[15px]" />
+        </button>
+      </div>
+
+      {/* Primary Actions */}
+      <div className="px-2 space-y-1.5">
+        <button
+          type="button"
+          onClick={() => onOpenNewConversation()}
+          className={`gh-pressable-subtle flex h-[34px] w-full items-center gap-2.5 rounded-[8px] border px-2.5 text-[13px] font-medium ${
             activeView === 'new'
-              ? 'border-[var(--border-strong)] bg-[var(--bg-active)] text-[var(--ink-primary)]'
-              : 'border-[var(--border-subtle)] bg-[var(--bg-hover)]/45 text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
+              ? 'border-[var(--border-sidebar-active)] bg-[var(--bg-sidebar-active)] text-[var(--ink-primary)] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]'
+              : 'border-[var(--border-subtle)] bg-[var(--bg-sidebar-btn)] text-[var(--ink-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-sidebar-btn-hover)]'
           }`}
         >
-          <Plus className="h-3.5 w-3.5 text-[var(--ink-secondary)]" />
+          <Plus strokeWidth={1.85} className="h-[15px] w-[15px] text-[var(--ink-secondary)]" />
           <span>New Conversation</span>
         </button>
 
         <button
           type="button"
           onClick={onOpenCustomizations}
-          className={`flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-[12.5px] transition ${
+          className={`gh-pressable-subtle flex h-[32px] w-full items-center gap-2.5 rounded-[8px] px-2.5 text-[13px] ${
             activeView === 'customizations'
-              ? 'bg-[var(--bg-active)] font-medium text-[var(--ink-primary)]'
-              : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+              ? 'bg-[var(--bg-sidebar-active)] font-medium text-[var(--ink-primary)]'
+              : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--ink-primary)]'
           }`}
         >
-          <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
+          <CustomizationsIcon className="h-[15px] w-[15px] text-[var(--ink-muted)]" />
           <span>Customizations</span>
         </button>
       </div>
 
+      {/* Projects Section Header */}
+      <div className="mt-6 flex items-center justify-between px-3 pb-1.5 text-[12px] font-semibold tracking-[-0.005em] text-[var(--ink-muted)]">
+        <span>Projects</span>
+        <div className="flex items-center gap-1">
+          <div ref={filterRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setFilterMenuOpen((v) => !v)}
+              title="Lọc nguồn phiên (Antigravity / Tất cả / Đang chạy / CLI)"
+              aria-label="Lọc nguồn phiên"
+              aria-expanded={filterMenuOpen}
+              className={`gh-pressable inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] font-medium tabular-nums ${
+                filterMode !== 'app' || filterMenuOpen
+                  ? 'bg-[var(--bg-sidebar-active)] text-[var(--ink-primary)]'
+                  : 'text-[var(--ink-muted)] hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              <ListFilter className="h-3.5 w-3.5" />
+              {filterMode === 'all' && <span>All</span>}
+              {filterMode === 'cli' && <span>CLI</span>}
+              {filterMode === 'active' && <span>{counts.active}</span>}
+            </button>
+
+            {filterMenuOpen && (
+              <div
+                role="menu"
+                className="gh-popover-down absolute right-0 top-full mt-1 z-30 w-48 rounded-xl bg-[var(--bg-elevated)] p-1 shadow-[var(--shadow-popover)] text-[12px] font-normal"
+              >
+                {(
+                  [
+                    ['app', 'Antigravity', counts.app],
+                    ['all', 'Tất cả (App + CLI)', counts.total],
+                    ['active', 'Đang chạy', counts.active],
+                    ['cli', 'CLI History', counts.cli],
+                  ] as const
+                ).map(([id, label, count]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={filterMode === id}
+                    onClick={() => {
+                      setFilterMode(id);
+                      closeFilterMenu();
+                    }}
+                    className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left transition-colors ${
+                      filterMode === id
+                        ? 'bg-[var(--bg-active)] font-medium text-[var(--ink-primary)]'
+                        : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    <span>{label}</span>
+                    <span className="flex items-center gap-1.5 tabular-nums text-[11px] text-[var(--ink-muted)]">
+                      <span>{count}</span>
+                      {filterMode === id && (
+                        <span className="h-1.5 w-1.5 rounded-full bg-[var(--ink-primary)]" />
+                      )}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowPinForm((v) => !v)}
+            title="Ghim thư mục dự án"
+            aria-label="Ghim thư mục dự án"
+            aria-expanded={showPinForm}
+            className={`gh-pressable inline-flex h-6 w-6 items-center justify-center rounded-md ${
+              showPinForm
+                ? 'bg-[var(--bg-sidebar-active)] text-[var(--ink-primary)]'
+                : 'text-[var(--ink-muted)] hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--ink-primary)]'
+            }`}
+          >
+            <FolderPlus strokeWidth={1.75} className="h-[14px] w-[14px]" />
+          </button>
+        </div>
+      </div>
+
+      {/* Smooth Inline Pin Folder Form (mounted on demand for clean DOM & a11y) */}
       {showPinForm && (
         <form
+          data-pin-form
           onSubmit={handlePinSubmit}
-          className="mx-2.5 mb-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-2 space-y-2"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setShowPinForm(false);
+          }}
+          className="gh-popover-down mx-2 mb-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/75 p-2 space-y-2"
         >
           <input
+            ref={pinInputRef}
             type="text"
             value={pinPath}
             onChange={(e) => setPinPath(e.target.value)}
             placeholder="E:\Sach\Test\conmeo"
-            autoFocus
-            className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono text-[12px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+            className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono text-[12px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none transition-colors focus:border-[var(--border-focus)]"
           />
           <div className="flex justify-end gap-1.5">
             <button
               type="button"
               onClick={() => setShowPinForm(false)}
-              className="rounded-md px-2 py-1 text-[11.5px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]"
+              className="rounded-md px-2 py-1 text-[11.5px] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)]"
             >
               Hủy
             </button>
             <button
               type="submit"
-              className="rounded-md bg-[var(--cta-fill)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)]"
+              className="gh-pressable rounded-md bg-[var(--cta-fill)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)]"
             >
               Thêm
             </button>
@@ -289,115 +481,70 @@ export function Sidebar({
         </form>
       )}
 
-      <div className="flex items-center justify-between px-3 pt-2 pb-1 text-[11.5px] font-medium text-[var(--ink-muted)]">
-        <span>Projects</span>
-        <div className="flex items-center gap-0.5">
-          <div ref={filterRef} className="relative">
-            <button
-              type="button"
-              onClick={() => setFilterMenuOpen((v) => !v)}
-              title="Lọc nguồn phiên (Antigravity / Tất cả / Đang chạy / CLI)"
-              aria-expanded={filterMenuOpen}
-              className={`inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] tabular-nums transition ${
-                filterMode !== 'app'
-                  ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
-                  : 'text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
-              }`}
-            >
-              <ListFilter className="h-3 w-3" />
-              {filterMode === 'all' && <span>All</span>}
-              {filterMode === 'cli' && <span>CLI</span>}
-              {filterMode === 'active' && <span>{counts.active}</span>}
-            </button>
+      {/* Scrollable Projects List with Soft Top & Bottom Edge Fades */}
+      <div className="relative flex-1 min-h-0">
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-x-0 top-0 z-10 h-3.5 bg-gradient-to-b from-[var(--bg-sidebar)] to-transparent transition-opacity duration-150 ${
+            fadeTop ? 'opacity-100' : 'opacity-0'
+          }`}
+        />
 
-            {filterMenuOpen && (
-              <div className="gh-popover-in absolute right-0 top-full mt-1 z-30 w-44 rounded-xl bg-[var(--bg-elevated)] p-1 shadow-[var(--shadow-popover)] text-[12px]">
-                {(
-                  [
-                    ['app', 'Antigravity (Mặc định)'],
-                    ['all', 'Tất cả (App + CLI)'],
-                    ['active', `Đang chạy (${counts.active})`],
-                    ['cli', 'CLI History'],
-                  ] as const
-                ).map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => {
-                      setFilterMode(id);
-                      closeFilterMenu();
-                    }}
-                    className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left transition ${
-                      filterMode === id
-                        ? 'bg-[var(--bg-active)] font-medium text-[var(--ink-primary)]'
-                        : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
-                    }`}
-                  >
-                    <span>{label}</span>
-                    {filterMode === id && (
-                      <span className="h-1.5 w-1.5 rounded-full bg-[var(--ink-primary)]" />
-                    )}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowPinForm((v) => !v)}
-            title="Ghim thư mục dự án"
-            aria-label="Ghim thư mục dự án"
-            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
-          >
-            <FolderPlus className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleSyncClick()}
-            title="Đồng bộ ngay"
-            aria-label="Đồng bộ danh sách phiên"
-            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
-          >
-            <RefreshCw className={`h-3 w-3 ${syncing ? 'animate-spin' : ''}`} />
-          </button>
+        <div
+          ref={scrollRef}
+          role="tree"
+          aria-label="Danh sách dự án và cuộc hội thoại"
+          onScroll={updateScrollFades}
+          onKeyDown={handleTreeKeyDown}
+          className="gh-sidebar-scroll h-full overflow-y-auto px-2 pt-0.5 pb-4 space-y-3"
+        >
+          {visibleProjects.length === 0 ? (
+            <div className="px-3 py-8 text-center text-[12px] text-[var(--ink-muted)]">
+              {filterMode === 'active'
+                ? 'Hiện không có phiên nào đang chạy.'
+                : 'Chưa có phiên nào.'}
+            </div>
+          ) : (
+            visibleProjects.map((group) => (
+              <ProjectGroupRow
+                key={group.key}
+                group={group}
+                isCollapsed={Boolean(collapsed[group.key])}
+                menuOpen={openProjectMenu?.key === group.key}
+                openMenuUpward={
+                  openProjectMenu?.key === group.key ? openProjectMenu.upward : false
+                }
+                activeViewIsSession={activeView === 'session'}
+                activeSessionId={activeSessionId}
+                onToggleCollapse={() =>
+                  setCollapsed((prev) => ({ ...prev, [group.key]: !prev[group.key] }))
+                }
+                onToggleMenu={(el) => handleToggleProjectMenu(group.key, el)}
+                onCloseMenu={() => setOpenProjectMenu(null)}
+                onOpenNewConversation={onOpenNewConversation}
+                onUnpinProject={onUnpinProject}
+                onCopyPath={onCopyPath}
+                onSelectSession={onSelectSession}
+                onSchedulePrefetch={schedulePrefetch}
+                onCancelPrefetch={cancelPrefetch}
+                onPrefetchImmediate={onPrefetchSession}
+              />
+            ))
+          )}
         </div>
-      </div>
 
-      <div className="flex-1 overflow-y-auto px-2 pb-3 space-y-2.5">
-        {visibleProjects.length === 0 ? (
-          <div className="px-3 py-8 text-center text-[12px] text-[var(--ink-muted)]">
-            {filterMode === 'active' ? 'Hiện không có phiên nào đang chạy.' : 'Chưa có phiên nào.'}
-          </div>
-        ) : (
-          visibleProjects.map((group) => (
-            <ProjectGroupRow
-              key={group.key}
-              group={group}
-              isCollapsed={Boolean(collapsed[group.key])}
-              menuOpen={openProjectMenu === group.key}
-              activeViewIsSession={activeView === 'session'}
-              activeSessionId={activeSessionId}
-              onToggleCollapse={() =>
-                setCollapsed((prev) => ({ ...prev, [group.key]: !prev[group.key] }))
-              }
-              onToggleMenu={() =>
-                setOpenProjectMenu((cur) => (cur === group.key ? null : group.key))
-              }
-              onCloseMenu={() => setOpenProjectMenu(null)}
-              onOpenNewConversation={onOpenNewConversation}
-              onUnpinProject={onUnpinProject}
-              onSelectSession={onSelectSession}
-              onSchedulePrefetch={schedulePrefetch}
-              onCancelPrefetch={cancelPrefetch}
-              onPrefetchImmediate={onPrefetchSession}
-            />
-          ))
-        )}
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-x-0 bottom-0 z-10 h-5 bg-gradient-to-t from-[var(--bg-sidebar)] to-transparent transition-opacity duration-150 ${
+            fadeBottom ? 'opacity-100' : 'opacity-0'
+          }`}
+        />
       </div>
 
       <HostStatusFooter
         health={health}
         wsConnected={wsConnected}
+        syncing={syncing}
         totalSessions={counts.total}
         activeSessions={counts.active}
         onOpenSettings={onOpenSettings}
