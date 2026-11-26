@@ -88,13 +88,15 @@ const PERMISSION_MODES: { value: string; name: string; desc: string }[] = [
 
 const SHORTCUTS: { keys: string; desc: string }[] = [
   { keys: 'Ctrl + K', desc: 'Mở bảng tìm nhanh phiên và thao tác' },
+  { keys: '/', desc: 'Đưa con trỏ thẳng vào ô nhập tin nhắn' },
   { keys: 'Ctrl + N', desc: 'Mở màn hình New Conversation' },
   { keys: 'Ctrl + B', desc: 'Ẩn / hiện thanh dự án bên trái' },
   { keys: 'Ctrl + .', desc: 'Mở / đóng bảng Chi tiết & Thay đổi' },
   { keys: 'Ctrl + ,', desc: 'Mở cửa sổ Cài đặt (Settings)' },
+  { keys: 'Alt + ← / →', desc: 'Quay lại / đi tiếp lịch sử phiên' },
   { keys: 'Enter / Shift+Enter', desc: 'Gửi tin nhắn / Xuống dòng' },
   { keys: '@ / /', desc: 'Gắn tệp trong dự án / Gọi lệnh slash & skill' },
-  { keys: 'Esc', desc: 'Đóng hộp thoại hoặc menu đang mở' },
+  { keys: 'Esc', desc: 'Đóng hộp thoại, lightbox hoặc menu đang mở' },
 ];
 
 export function SettingsModal({
@@ -183,7 +185,7 @@ export function SettingsModal({
         role="dialog"
         aria-modal="true"
         aria-label="Settings"
-        className="relative z-10 flex h-[min(600px,86dvh)] w-full max-w-[780px] flex-col overflow-hidden rounded-2xl bg-[var(--bg-elevated)] shadow-[var(--shadow-modal)] sm:flex-row"
+        className="gh-popover-in relative z-10 flex h-[min(600px,86dvh)] w-full max-w-[780px] flex-col overflow-hidden rounded-2xl bg-[var(--bg-elevated)] shadow-[var(--shadow-modal)] sm:flex-row"
       >
         {/* Left Navigation (Official Antigravity Settings sidebar) */}
         <nav className="flex shrink-0 flex-row gap-1 overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] p-2 sm:w-[204px] sm:flex-col sm:border-b-0 sm:border-r sm:p-3">

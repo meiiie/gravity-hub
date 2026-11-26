@@ -24,6 +24,7 @@ export function TopBar({
   summary,
   changedFilesCount,
   scrolled = false,
+  progressBarRef,
   sidebarVisible,
   inspectorOpen,
   inspectorTab,
@@ -42,6 +43,7 @@ export function TopBar({
   summary: SessionSummary | null;
   changedFilesCount: number;
   scrolled?: boolean;
+  progressBarRef?: React.RefObject<HTMLDivElement | null>;
   sidebarVisible: boolean;
   inspectorOpen: boolean;
   inspectorTab: 'info' | 'changes';
@@ -268,6 +270,18 @@ export function TopBar({
           )}
         </div>
       </div>
+      {activeView === 'session' && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] overflow-hidden"
+        >
+          <div
+            ref={progressBarRef}
+            style={{ transform: 'scaleX(0)' }}
+            className="h-full w-full origin-left bg-[var(--ink-secondary)]/45 will-change-transform"
+          />
+        </div>
+      )}
     </header>
   );
 }

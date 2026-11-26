@@ -16,10 +16,12 @@ export function CustomizationsView({
   data,
   loading,
   onRefresh,
+  onUseSkill,
 }: {
   data: CustomizationsResponse | null;
   loading: boolean;
   onRefresh: () => void;
+  onUseSkill?: (skillName: string) => void;
 }) {
   const [tab, setTab] = useState<CustTab>('skills');
   const [query, setQuery] = useState('');
@@ -148,16 +150,18 @@ export function CustomizationsView({
             </div>
           ) : (
             filteredSkills.map((sk) => (
-              <div
+              <button
                 key={`${sk.source}-${sk.name}`}
-                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-composer)] p-3.5 space-y-1.5 transition hover:border-[var(--border-strong)]"
+                type="button"
+                onClick={() => onUseSkill?.(sk.name)}
+                className="group gh-pressable rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-composer)] p-3.5 text-left space-y-1.5 hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="truncate font-mono text-[12.5px] font-semibold text-[var(--ink-primary)]">
                     /{sk.name}
                   </span>
-                  <span className="shrink-0 rounded bg-[var(--bg-hover)] px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-[var(--ink-muted)]">
-                    {sk.source}
+                  <span className="shrink-0 rounded bg-[var(--bg-hover)] px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-[var(--ink-muted)] group-hover:text-[var(--ink-primary)]">
+                    {onUseSkill ? 'Dùng →' : sk.source}
                   </span>
                 </div>
                 {sk.description && (
@@ -165,7 +169,7 @@ export function CustomizationsView({
                     {sk.description}
                   </p>
                 )}
-              </div>
+              </button>
             ))
           )}
         </div>

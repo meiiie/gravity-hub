@@ -40,6 +40,7 @@ export function Sidebar({
   onOpenNewConversation,
   onOpenCustomizations,
   onSelectSession,
+  onPrefetchSession,
   onPinProject,
   onUnpinProject,
   onSync,
@@ -60,6 +61,7 @@ export function Sidebar({
   onOpenNewConversation: (projectKey?: string) => void;
   onOpenCustomizations: () => void;
   onSelectSession: (sessionId: string) => void;
+  onPrefetchSession?: (sessionId: string) => void;
   onPinProject: (path: string) => Promise<void>;
   onUnpinProject: (key: string) => Promise<void>;
   onSync: () => Promise<void>;
@@ -77,6 +79,25 @@ export function Sidebar({
   const [openProjectMenu, setOpenProjectMenu] = useState<string | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const filterRef = useRef<HTMLDivElement | null>(null);
+  const prefetchTimerRef = useRef<number | null>(null);
+
+  const schedulePrefetch = (sessionId: string) => {
+    if (!onPrefetchSession || sessionId === activeSessionId) return;
+    if (prefetchTimerRef.current !== null) {
+      window.clearTimeout(prefetchTimerRef.current);
+    }
+    prefetchTimerRef.current = window.setTimeout(() => {
+      prefetchTimerRef.current = null;
+      onPrefetchSession(sessionId);
+    }, 85);
+  };
+
+  const cancelPrefetch = () => {
+    if (prefetchTimerRef.current !== null) {
+      window.clearTimeout(prefetchTimerRef.current);
+      prefetchTimerRef.current = null;
+    }
+  };
 
   useEffect(() => {
     if (!hostMenuOpen && !openProjectMenu && !filterMenuOpen) return;
@@ -483,6 +504,9 @@ export function Sidebar({
                           <button
                             key={s.id}
                             type="button"
+                            onPointerEnter={() => schedulePrefetch(s.id)}
+                            onPointerLeave={cancelPrefetch}
+                            onPointerDown={() => onPrefetchSession?.(s.id)}
                             onClick={() => onSelectSession(s.id)}
                             className={`flex min-h-[34px] sm:min-h-[30px] w-full items-center gap-2 rounded-lg pl-[calc(1.75rem-1px)] pr-2.5 py-1 text-left text-[12.5px] transition ${
                               selected

@@ -124,7 +124,7 @@ export default function App() {
   const [revealTurnIndex, setRevealTurnIndex] = useState<number | null>(null);
 
   const [wsConnected, setWsConnected] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ msg: string; kind: 'info' | 'error' } | null>(null);
 
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
   const [inspectorOpen, setInspectorOpen] = useState(false);
@@ -142,6 +142,9 @@ export default function App() {
   const streamThoughtBufRef = useRef('');
   const rafFlushRef = useRef<number | null>(null);
   const draftsByKeyRef = useRef<Record<string, string>>({});
+  const sessionCacheRef = useRef<Map<string, SessionDetail>>(new Map());
+  const prefetchingRef = useRef<Set<string>>(new Set());
+  const progressBarRef = useRef<HTMLDivElement | null>(null);
   const mainRef = useRef<HTMLElement | null>(null);
   const edgeSwipeRef = useRef<{ x: number; y: number; t: number; locked: 'x' | 'y' | null } | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
@@ -249,10 +252,54 @@ export default function App() {
     };
   }, []);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3800);
+  const showToast = useCallback((msg: string, kind: 'info' | 'error' = 'error') => {
+    setToast({ msg, kind });
+    window.setTimeout(
+      () => setToast((cur) => (cur?.msg === msg ? null : cur)),
+      kind === 'info' ? 2400 : 3800
+    );
   }, []);
+
+  // Bounded LRU cache (12 sessions) for 1-frame (<20ms) instant switching + SWR background refresh
+  const storeSessionCache = useCallback((d: SessionDetail) => {
+    const cache = sessionCacheRef.current;
+    cache.delete(d.summary.id);
+    cache.set(d.summary.id, d);
+    if (cache.size > 12) {
+      const oldest = cache.keys().next().value;
+      if (oldest !== undefined) cache.delete(oldest);
+    }
+  }, []);
+
+  const prefetchSession = useCallback(
+    (sessionId: string) => {
+      if (sessionCacheRef.current.has(sessionId) || prefetchingRef.current.has(sessionId)) return;
+      prefetchingRef.current.add(sessionId);
+      api
+        .getSession(sessionId)
+        .then((d) => storeSessionCache(d))
+        .catch(() => undefined)
+        .finally(() => {
+          prefetchingRef.current.delete(sessionId);
+        });
+    },
+    [storeSessionCache]
+  );
+
+  // 120Hz GPU reading progress hairline updated via direct ref transform (0 React re-renders)
+  const onCanvasScroll = useCallback(() => {
+    handleTimelineScroll();
+    const scroller = scrollContainerRef.current;
+    const bar = progressBarRef.current;
+    if (!scroller || !bar) return;
+    const scrollable = scroller.scrollHeight - scroller.clientHeight;
+    if (scrollable <= 160) {
+      bar.style.transform = 'scaleX(0)';
+    } else {
+      const ratio = Math.max(0, Math.min(1, scroller.scrollTop / scrollable));
+      bar.style.transform = `scaleX(${ratio.toFixed(4)})`;
+    }
+  }, [handleTimelineScroll, scrollContainerRef]);
 
   const pushNav = useCallback((entry: NavEntry) => {
     setNavHistory((prev) => {
@@ -461,7 +508,9 @@ export default function App() {
               setDetail((cur) => {
                 if (!cur) return cur;
                 if (cur.items.some((i) => i.id === payload.item.id)) return cur;
-                return { ...cur, items: [...cur.items, payload.item] };
+                const next = { ...cur, items: [...cur.items, payload.item] };
+                storeSessionCache(next);
+                return next;
               });
               if (payload.item.payload.kind === 'assistant_message') {
                 streamTextBufRef.current = '';
@@ -561,24 +610,62 @@ export default function App() {
     };
   }, [authenticated, refreshProjects, showToast, scheduleStreamFlush, resetStreamBuffers, followIfPinned]);
 
-  // 3. Open session + background ACP attach
+  // 3. Open session with instant SWR cache hit (<20ms) + silent background revalidation & ACP attach
   const openSession = useCallback(
     async (sessionId: string, recordHistory = true) => {
+      const prevId = activeIdRef.current;
+      if (prevId && prevId !== sessionId && wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ type: 'unsubscribe', session_id: prevId }));
+      }
       setActiveView('session');
       setMobileShowContent(true);
       setActiveSessionId(sessionId);
-      setLoadingSession(true);
       resetStreamBuffers();
       setLiveTools({});
       if (recordHistory) {
         pushNav({ view: 'session', sessionId });
       }
+
+      const cached = sessionCacheRef.current.get(sessionId);
+      if (cached) {
+        setDetail(cached);
+        setApprovals(cached.pendingApprovals);
+        setLoadingSession(false);
+        lastSeqRef.current = cached.latestSeq;
+        if (wsRef.current?.readyState === WebSocket.OPEN) {
+          wsRef.current.send(
+            JSON.stringify({ type: 'subscribe', session_id: sessionId, after_seq: cached.latestSeq })
+          );
+        }
+      } else {
+        setLoadingSession(true);
+      }
+
       try {
         const d = await api.getSession(sessionId);
-        setDetail(d);
+        storeSessionCache(d);
+        if (activeIdRef.current !== sessionId) return;
+        setDetail((cur) => {
+          if (
+            cur &&
+            cur.summary.id === d.summary.id &&
+            cur.items.length === d.items.length &&
+            cur.summary.status === d.summary.status &&
+            cur.summary.updatedAt === d.summary.updatedAt &&
+            cur.summary.title === d.summary.title &&
+            cur.summary.hasBackgroundTasks === d.summary.hasBackgroundTasks
+          ) {
+            return cur.configOptions.length > 0 || d.configOptions.length === 0
+              ? cur
+              : { ...cur, configOptions: d.configOptions };
+          }
+          return cur && cur.configOptions.length > 0 && d.configOptions.length === 0
+            ? { ...d, configOptions: cur.configOptions }
+            : d;
+        });
         setApprovals(d.pendingApprovals);
         lastSeqRef.current = d.latestSeq;
-        if (wsRef.current?.readyState === WebSocket.OPEN) {
+        if (!cached && wsRef.current?.readyState === WebSocket.OPEN) {
           wsRef.current.send(
             JSON.stringify({ type: 'subscribe', session_id: sessionId, after_seq: d.latestSeq })
           );
@@ -587,21 +674,24 @@ export default function App() {
           .attachSession(sessionId)
           .then((res) => {
             if (res.configOptions.length > 0) {
-              setDetail((cur) =>
-                cur && cur.summary.id === sessionId
-                  ? { ...cur, configOptions: res.configOptions }
-                  : cur
-              );
+              setDetail((cur) => {
+                if (!cur || cur.summary.id !== sessionId) return cur;
+                const updated = { ...cur, configOptions: res.configOptions };
+                storeSessionCache(updated);
+                return updated;
+              });
             }
           })
           .catch(() => undefined);
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Không thể mở phiên');
+        if (!cached) {
+          showToast(err instanceof Error ? err.message : 'Không thể mở phiên');
+        }
       } finally {
         setLoadingSession(false);
       }
     },
-    [showToast, resetStreamBuffers, pushNav]
+    [showToast, resetStreamBuffers, pushNav, storeSessionCache]
   );
 
   // Guaranteed post-commit snap-to-bottom whenever a session finishes loading
@@ -679,6 +769,19 @@ export default function App() {
         return;
       }
 
+      if (!inEditable && e.altKey && !e.ctrlKey && !e.metaKey) {
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          navigateHistory(-1);
+          return;
+        }
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          navigateHistory(1);
+          return;
+        }
+      }
+
       if (!(e.ctrlKey || e.metaKey)) return;
       const key = e.key.toLowerCase();
       if (key === 'k') {
@@ -700,7 +803,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [openNewConversation, activeView, detail]);
+  }, [openNewConversation, navigateHistory, activeView, detail]);
 
   const detailItems = detail?.items;
   const turns = useMemo(
@@ -800,6 +903,7 @@ export default function App() {
     try {
       const res = await api.sync();
       setProjects(res.projects);
+      showToast('Đã đồng bộ toàn bộ phiên', 'info');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Đồng bộ thất bại');
     }
@@ -897,6 +1001,7 @@ export default function App() {
     a.download = `${detail.summary.title.replace(/[^a-zA-Z0-9_-]+/g, '-').slice(0, 48) || 'conversation'}.md`;
     a.click();
     URL.revokeObjectURL(url);
+    showToast('Đã xuất hội thoại ra tệp Markdown', 'info');
   };
 
   const handleJumpToTurn = useCallback((turnIndex: number) => {
@@ -978,6 +1083,7 @@ export default function App() {
       onOpenNewConversation={(pk) => openNewConversation(pk)}
       onOpenCustomizations={() => openCustomizations()}
       onSelectSession={(id) => void openSession(id)}
+      onPrefetchSession={prefetchSession}
       onPinProject={handlePinProject}
       onUnpinProject={handleUnpinProject}
       onSync={handleSync}
@@ -1063,6 +1169,7 @@ export default function App() {
           summary={detail?.summary ?? null}
           changedFilesCount={fileChanges.length}
           scrolled={activeView === 'session' && scrolledFromTop}
+          progressBarRef={progressBarRef}
           sidebarVisible={desktopSidebarOpen}
           inspectorOpen={inspectorOpen}
           inspectorTab={inspectorTab}
@@ -1103,7 +1210,7 @@ export default function App() {
           onTouchStart={handleTimelineTouchStart}
           onTouchMove={handleTimelineTouchMove}
           onTouchEnd={handleTimelineTouchEnd}
-          onScroll={handleTimelineScroll}
+          onScroll={onCanvasScroll}
           className="gh-scroll-canvas relative flex-1 overflow-y-auto px-4 sm:px-6 pt-6 pb-4"
         >
           {activeView === 'new' ? (
@@ -1138,6 +1245,19 @@ export default function App() {
                 data={customizations}
                 loading={loadingCust}
                 onRefresh={() => void refreshCustomizations()}
+                onUseSkill={(skillName) => {
+                  const targetKey = activeSessionId ?? '__new__';
+                  draftsByKeyRef.current[targetKey] = `/${skillName} `;
+                  setPrompt(`/${skillName} `);
+                  if (activeSessionId) {
+                    setActiveView('session');
+                  } else {
+                    openNewConversation();
+                  }
+                  window.requestAnimationFrame(() => {
+                    document.querySelector<HTMLTextAreaElement>('main textarea')?.focus();
+                  });
+                }}
               />
             </Suspense>
           ) : loadingSession ? (
@@ -1182,13 +1302,13 @@ export default function App() {
           )}
         </div>
 
-        {/* Floating jump-to-latest pill when scrolled up */}
+        {/* Floating jump-to-latest pill perched cleanly inside the bottom composer fade margin */}
         {activeView === 'session' && activeSessionId && showJumpPill && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-36 z-20 flex justify-center">
+          <div className="pointer-events-none absolute inset-x-0 bottom-[104px] z-20 flex justify-center">
             <button
               type="button"
               onClick={jumpToBottomSmooth}
-              className="gh-popover-in gh-pressable pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[12px] font-medium text-[var(--ink-primary)] shadow-[var(--shadow-popover)] hover:bg-[var(--bg-hover)]"
+              className="gh-popover-in gh-pressable pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)]/92 px-3 py-1.5 text-[12px] font-medium text-[var(--ink-primary)] shadow-[var(--shadow-popover)] backdrop-blur-md hover:bg-[var(--bg-hover)]"
             >
               {hasUnseenUpdates && (
                 <span className="h-1.5 w-1.5 rounded-full bg-[#3b82f6]" />
@@ -1330,8 +1450,14 @@ export default function App() {
       </Suspense>
 
       {toast && (
-        <div className="gh-popover-in fixed bottom-4 right-4 z-50 rounded-xl border border-[var(--status-error)]/35 bg-[var(--status-error-bg)] px-3.5 py-2.5 text-[12.5px] text-[var(--status-error)] shadow-[var(--shadow-popover)]">
-          {toast}
+        <div
+          className={`gh-popover-in fixed bottom-4 right-4 z-50 rounded-xl border px-3.5 py-2.5 text-[12.5px] shadow-[var(--shadow-popover)] backdrop-blur-md ${
+            toast.kind === 'error'
+              ? 'border-[var(--status-error)]/35 bg-[var(--status-error-bg)] text-[var(--status-error)]'
+              : 'border-[var(--border-strong)] bg-[var(--bg-elevated)]/95 text-[var(--ink-primary)]'
+          }`}
+        >
+          {toast.msg}
         </div>
       )}
     </div>

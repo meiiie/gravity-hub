@@ -14,7 +14,9 @@ use serde_json::Value;
 use crate::db::VaultError;
 
 const MAX_RECORD_BYTES: usize = 4 * 1024 * 1024;
-const MAX_TOOL_OUTPUT_CHARS: usize = 8_000;
+const MAX_TOOL_OUTPUT_CHARS: usize = 2_400;
+const MAX_READ_OUTPUT_CHARS: usize = 320;
+const MAX_EDIT_SNIPPET_CHARS: usize = 4_000;
 
 #[derive(Debug, Default)]
 pub struct TranscriptParseStats {
@@ -284,6 +286,33 @@ fn trim_ascii_whitespace(mut bytes: &[u8]) -> &[u8] {
         }
     }
     bytes
+}
+
+/// Strips redundant multi-kilobyte file body payloads from `write_file` after `diff_stats`
+/// has already been computed, and caps gigantic `edit_file` snippets to keep timeline JSON lean.
+fn compact_tool_args(name: &str, args: Option<Value>) -> Option<Value> {
+    let mut val = args?;
+    let Some(map) = val.as_object_mut() else {
+        return Some(val);
+    };
+    match name {
+        "write_file" | "write_to_file" => {
+            map.remove("Content");
+            map.remove("CodeContent");
+        }
+        "edit_file" | "replace_file_content" => {
+            for key in ["Target", "Replacement", "TargetContent", "ReplacementContent"] {
+                if let Some(v) = map.get_mut(key)
+                    && let Some(s) = v.as_str()
+                    && s.len() > MAX_EDIT_SNIPPET_CHARS
+                {
+                    *v = Value::String(clip_chars(s, MAX_EDIT_SNIPPET_CHARS));
+                }
+            }
+        }
+        _ => {}
+    }
+    Some(val)
 }
 
 fn is_file_mutation_tool(name: &str) -> bool {
@@ -560,6 +589,7 @@ fn convert_record(
                 truncated_diff_steps.insert(step);
             }
             let diff_stats = compute_diff_stats(tc.name.as_ref(), tc.args.as_ref());
+            let compact_input = compact_tool_args(tc.name.as_ref(), tc.args);
             let call_id = tc
                 .id
                 .map_or_else(|| format!("step-{step}-tool-{idx}"), Cow::into_owned);
@@ -574,7 +604,7 @@ fn convert_record(
                         title: None,
                         kind: None,
                         status: Some("completed".to_string()),
-                        input: tc.args,
+                        input: compact_input,
                         output: None,
                         diff_stats,
                     },
@@ -616,7 +646,15 @@ fn convert_record(
         if trimmed.is_empty() || trimmed == "OK" || trimmed.starts_with("<SYSTEM_MESSAGE>") {
             return;
         }
-        let clipped = clip_chars(trimmed, MAX_TOOL_OUTPUT_CHARS);
+        // Raw `read_file` dumps account for >60% of heavy transcript bytes and are never
+        // displayed inline; keep a compact header preview while preserving full command logs.
+        let limit = if trimmed.contains("Showing lines ") || trimmed.contains("Showing binary file")
+        {
+            MAX_READ_OUTPUT_CHARS
+        } else {
+            MAX_TOOL_OUTPUT_CHARS
+        };
+        let clipped = clip_chars(trimmed, limit);
         out.push(TimelineItem {
             id: format!("step-{step}-out"),
             step_index: step,

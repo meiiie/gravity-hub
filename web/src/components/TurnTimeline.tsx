@@ -92,6 +92,7 @@ const UserMessageBubble = memo(function UserMessageBubble({
                 src={src}
                 alt={`Ảnh đính kèm ${i + 1}`}
                 loading="lazy"
+                decoding="async"
                 className="h-16 w-24 sm:h-20 sm:w-28 object-cover transition group-hover:scale-[1.03]"
               />
             </button>
