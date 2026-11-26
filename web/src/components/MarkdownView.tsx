@@ -99,6 +99,34 @@ const renderer = {
 const markedInstance = new Marked({ gfm: true, breaks: true });
 markedInstance.use({ renderer: renderer as never });
 
+// Bounded LRU HTML cache for completed markdown blocks: eliminates redundant
+// marked + highlight.js + DOMPurify CPU work during session switches and upward scroll reveals.
+const MAX_MD_CACHE = 256;
+const markdownHtmlCache = new Map<string, string>();
+
+function renderSanitizedMarkdown(input: string, cacheable: boolean): string {
+  if (cacheable) {
+    const hit = markdownHtmlCache.get(input);
+    if (hit !== undefined) {
+      markdownHtmlCache.delete(input);
+      markdownHtmlCache.set(input, hit);
+      return hit;
+    }
+  }
+  const rendered = markedInstance.parse(input) as string;
+  const clean = DOMPurify.sanitize(rendered, {
+    ADD_ATTR: ['target', 'rel', 'data-copy-code', 'class'],
+  });
+  if (cacheable) {
+    if (markdownHtmlCache.size >= MAX_MD_CACHE) {
+      const oldest = markdownHtmlCache.keys().next().value;
+      if (oldest !== undefined) markdownHtmlCache.delete(oldest);
+    }
+    markdownHtmlCache.set(input, clean);
+  }
+  return clean;
+}
+
 function healPartialMarkdown(text: string): string {
   const fenceCount = (text.match(/(?:^|\n)```/g) ?? []).length;
   if (fenceCount % 2 === 1) {
@@ -116,10 +144,7 @@ export const MarkdownView = memo(function MarkdownView({
 }) {
   const html = useMemo(() => {
     const input = isStreaming ? healPartialMarkdown(text) : text;
-    const rendered = markedInstance.parse(input) as string;
-    return DOMPurify.sanitize(rendered, {
-      ADD_ATTR: ['target', 'rel', 'data-copy-code', 'class'],
-    });
+    return renderSanitizedMarkdown(input, !isStreaming);
   }, [text, isStreaming]);
 
   const handleClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {

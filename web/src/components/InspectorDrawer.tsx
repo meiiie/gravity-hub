@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Check, ChevronRight, Copy, FileDiff, Info, X } from 'lucide-react';
+import { memo, useMemo, useState } from 'react';
+import { Check, ChevronRight, Copy, FileDiff, Info, Search, X } from 'lucide-react';
 import type { ConversationTurn, SessionFileChange } from '../domain/turn-grouping';
 import type { SessionDetail } from '../types';
 import { FileTypeBadge } from './FileTypeBadge';
@@ -10,7 +10,7 @@ function originLabel(origin: SessionDetail['summary']['origin']): string {
   return 'GravityHub ACP';
 }
 
-export function InspectorDrawer({
+export const InspectorDrawer = memo(function InspectorDrawer({
   detail,
   turns,
   fileChanges,
@@ -28,17 +28,32 @@ export function InspectorDrawer({
   onClose: () => void;
 }) {
   const [copiedId, setCopiedId] = useState(false);
+  const [copiedFile, setCopiedFile] = useState<string | null>(null);
+  const [fileQuery, setFileQuery] = useState('');
   const [expandedFile, setExpandedFile] = useState<string | null>(null);
   const { summary } = detail;
 
-  const userTurns = turns.filter((t) => Boolean(t.userMessage));
+  const userTurns = useMemo(() => turns.filter((t) => Boolean(t.userMessage)), [turns]);
   const ctxPct =
     summary.contextUsed && summary.contextLimit
       ? Math.min(100, Math.round((summary.contextUsed / summary.contextLimit) * 100))
       : null;
 
-  const totalAdded = fileChanges.reduce((acc, f) => acc + f.added, 0);
-  const totalRemoved = fileChanges.reduce((acc, f) => acc + f.removed, 0);
+  const { totalAdded, totalRemoved } = useMemo(
+    () => ({
+      totalAdded: fileChanges.reduce((acc, f) => acc + f.added, 0),
+      totalRemoved: fileChanges.reduce((acc, f) => acc + f.removed, 0),
+    }),
+    [fileChanges]
+  );
+
+  const filteredChanges = useMemo(() => {
+    const q = fileQuery.trim().toLowerCase();
+    if (!q) return fileChanges;
+    return fileChanges.filter(
+      (fc) => fc.fileName.toLowerCase().includes(q) || fc.filePath.toLowerCase().includes(q)
+    );
+  }, [fileChanges, fileQuery]);
 
   const copyId = () => {
     void navigator.clipboard?.writeText(summary.id).then(() => {
@@ -48,7 +63,7 @@ export function InspectorDrawer({
   };
 
   return (
-    <aside className="flex h-full w-[300px] shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-sidebar)]">
+    <aside className="gh-drawer-in flex h-full w-[308px] shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-sidebar)]">
       {/* Header with Info / Changes Tabs */}
       <div className="flex h-12 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-2.5">
         <div className="flex items-center gap-1">
@@ -112,8 +127,31 @@ export function InspectorDrawer({
                   </span>
                 </div>
 
+                {fileChanges.length > 6 && (
+                  <div className="relative flex items-center">
+                    <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--ink-muted)]" />
+                    <input
+                      type="text"
+                      value={fileQuery}
+                      onChange={(e) => setFileQuery(e.target.value)}
+                      placeholder="Lọc nhanh tệp..."
+                      className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-1.5 pl-8 pr-7 text-[12px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+                    />
+                    {fileQuery && (
+                      <button
+                        type="button"
+                        aria-label="Xóa lọc tệp"
+                        onClick={() => setFileQuery('')}
+                        className="absolute right-2 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 <div className="space-y-1">
-                  {fileChanges.map((fc) => {
+                  {filteredChanges.map((fc) => {
                     const open = expandedFile === fc.filePath;
                     const hasDiff = Boolean(fc.latestDiff);
                     return (
@@ -121,28 +159,49 @@ export function InspectorDrawer({
                         key={fc.filePath}
                         className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/50 overflow-hidden"
                       >
-                        <button
-                          type="button"
-                          disabled={!hasDiff}
-                          onClick={() => hasDiff && setExpandedFile(open ? null : fc.filePath)}
-                          className="flex w-full items-center gap-2 px-2.5 py-2 text-left text-[12px] transition hover:bg-[var(--bg-hover)] disabled:cursor-default"
-                        >
-                          <FileTypeBadge fileName={fc.fileName} />
-                          <span className="min-w-0 flex-1 truncate font-medium text-[var(--ink-primary)]">
-                            {fc.fileName}
-                          </span>
-                          <span className="shrink-0 font-mono text-[11px] tabular-nums">
-                            <span className="text-[var(--diff-add-ink)]">+{fc.added}</span>{' '}
-                            <span className="text-[var(--diff-del-ink)]">-{fc.removed}</span>
-                          </span>
-                          {hasDiff && (
-                            <ChevronRight
-                              className={`h-3 w-3 shrink-0 text-[var(--ink-muted)] transition-transform ${
-                                open ? 'rotate-90' : ''
-                              }`}
-                            />
-                          )}
-                        </button>
+                        <div className="group flex items-center">
+                          <button
+                            type="button"
+                            disabled={!hasDiff}
+                            onClick={() => hasDiff && setExpandedFile(open ? null : fc.filePath)}
+                            title={fc.filePath}
+                            className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-2 text-left text-[12px] transition hover:bg-[var(--bg-hover)] disabled:cursor-default"
+                          >
+                            <FileTypeBadge fileName={fc.fileName} />
+                            <span className="min-w-0 flex-1 truncate font-medium text-[var(--ink-primary)]">
+                              {fc.fileName}
+                            </span>
+                            <span className="shrink-0 font-mono text-[11px] tabular-nums">
+                              <span className="text-[var(--diff-add-ink)]">+{fc.added}</span>{' '}
+                              <span className="text-[var(--diff-del-ink)]">-{fc.removed}</span>
+                            </span>
+                            {hasDiff && (
+                              <ChevronRight
+                                className={`h-3 w-3 shrink-0 text-[var(--ink-muted)] transition-transform ${
+                                  open ? 'rotate-90' : ''
+                                }`}
+                              />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            title="Sao chép đường dẫn tệp"
+                            aria-label={`Sao chép ${fc.fileName}`}
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(fc.filePath).then(() => {
+                                setCopiedFile(fc.filePath);
+                                window.setTimeout(() => setCopiedFile(null), 1300);
+                              });
+                            }}
+                            className="mr-1.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--ink-muted)] opacity-0 transition group-hover:opacity-100 focus:opacity-100 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                          >
+                            {copiedFile === fc.filePath ? (
+                              <Check className="h-3 w-3 text-[var(--status-success)]" />
+                            ) : (
+                              <Copy className="h-3 w-3" />
+                            )}
+                          </button>
+                        </div>
 
                         {open && fc.latestDiff && (
                           <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-code-block)] max-h-48 overflow-auto py-1 font-mono text-[10.5px]">
@@ -283,4 +342,4 @@ export function InspectorDrawer({
       </div>
     </aside>
   );
-}
+});

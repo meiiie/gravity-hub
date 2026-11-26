@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Moon,
   Plus,
@@ -18,6 +18,7 @@ interface PaletteItem {
   id: string;
   label: string;
   sublabel: string;
+  shortcut?: string;
   kind: 'session' | 'action';
   session?: SessionSummary;
   onSelect: () => void;
@@ -50,6 +51,7 @@ export function CommandPalette({
 }) {
   const [query, setQuery] = useState('');
   const [activeIdx, setActiveIdx] = useState(0);
+  const listRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -58,19 +60,27 @@ export function CommandPalette({
     }
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return;
+    const activeEl = listRef.current?.querySelector(`[data-palette-idx="${activeIdx}"]`);
+    activeEl?.scrollIntoView({ block: 'nearest' });
+  }, [open, activeIdx]);
+
   const items = useMemo<PaletteItem[]>(() => {
     const q = query.trim().toLowerCase();
-    const list: PaletteItem[] = [];
+    const sessions: PaletteItem[] = [];
 
     for (const g of projects) {
       for (const s of g.sessions) {
+        // Keep idle view clean by showing App/ACP sessions first; reveal CLI history when searching
+        if (!q && s.origin === 'antigravity_cli') continue;
         if (
           !q ||
           s.title.toLowerCase().includes(q) ||
           g.name.toLowerCase().includes(q) ||
           s.preview.toLowerCase().includes(q)
         ) {
-          list.push({
+          sessions.push({
             id: `s-${s.id}`,
             label: s.title,
             sublabel: `${g.name} · ${formatRelativeTime(s.updatedAt)}`,
@@ -89,7 +99,8 @@ export function CommandPalette({
       {
         id: 'act-new',
         label: 'New Conversation',
-        sublabel: 'Tạo hội thoại mới (Ctrl+N)',
+        sublabel: 'Tạo hội thoại mới',
+        shortcut: 'Ctrl+N',
         kind: 'action',
         onSelect: () => {
           onClose();
@@ -98,8 +109,8 @@ export function CommandPalette({
       },
       {
         id: 'act-cust',
-        label: 'Customizations (Skills, Plugins, MCP, Hooks)',
-        sublabel: 'Mở trình duyệt tùy biến cục bộ',
+        label: 'Customizations',
+        sublabel: 'Skills, Plugins, MCP, Hooks',
         kind: 'action',
         onSelect: () => {
           onClose();
@@ -109,7 +120,8 @@ export function CommandPalette({
       {
         id: 'act-settings',
         label: 'Settings',
-        sublabel: 'Cài đặt giao diện, quyền & Remote Control (Ctrl+,)',
+        sublabel: 'Giao diện, quyền & Remote Control',
+        shortcut: 'Ctrl+,',
         kind: 'action',
         onSelect: () => {
           onClose();
@@ -118,7 +130,7 @@ export function CommandPalette({
       },
       {
         id: 'act-pair',
-        label: 'Kết nối điện thoại bằng mã QR',
+        label: 'Kết nối điện thoại (QR)',
         sublabel: 'Quét QR & Cloudflare Tunnel',
         kind: 'action',
         onSelect: () => {
@@ -141,7 +153,7 @@ export function CommandPalette({
       },
       {
         id: 'act-sync',
-        label: 'Đồng bộ lại toàn bộ phiên Antigravity',
+        label: 'Đồng bộ ngay toàn bộ phiên',
         sublabel: 'Quét SQLite và ACP session/list',
         kind: 'action',
         onSelect: () => {
@@ -151,13 +163,11 @@ export function CommandPalette({
       },
     ];
 
-    for (const act of actions) {
-      if (!q || act.label.toLowerCase().includes(q) || act.sublabel.toLowerCase().includes(q)) {
-        list.push(act);
-      }
-    }
+    const matchedActions = actions.filter(
+      (act) => !q || act.label.toLowerCase().includes(q) || act.sublabel.toLowerCase().includes(q)
+    );
 
-    return list.slice(0, 16);
+    return [...sessions.slice(0, 10), ...matchedActions];
   }, [
     projects,
     query,
@@ -222,51 +232,71 @@ export function CommandPalette({
           </kbd>
         </div>
 
-        <div className="max-h-80 overflow-y-auto p-1.5">
+        <div ref={listRef} className="max-h-80 overflow-y-auto p-1.5">
           {items.length === 0 ? (
             <div className="py-8 text-center text-[12.5px] text-[var(--ink-muted)]">
               Không tìm thấy kết quả.
             </div>
           ) : (
-            items.map((item, idx) => (
-              <button
-                key={item.id}
-                type="button"
-                onMouseEnter={() => setActiveIdx(idx)}
-                onClick={item.onSelect}
-                className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition ${
-                  idx === activeIdx
-                    ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
-                    : 'text-[var(--ink-secondary)]'
-                }`}
-              >
-                {item.session ? (
-                  <StatusGlyph status={item.session.status} showIdle />
-                ) : item.id === 'act-new' ? (
-                  <Plus className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
-                ) : item.id === 'act-cust' ? (
-                  <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
-                ) : item.id === 'act-settings' ? (
-                  <Settings className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
-                ) : item.id === 'act-pair' ? (
-                  <QrCode className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
-                ) : item.id === 'act-theme' ? (
-                  theme === 'dark' ? (
-                    <Sun className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
-                  ) : (
-                    <Moon className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
-                  )
-                ) : (
-                  <RefreshCw className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
-                )}
-                <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
-                  {item.label}
-                </span>
-                <span className="shrink-0 font-mono text-[11px] tabular-nums text-[var(--ink-muted)]">
-                  {item.sublabel}
-                </span>
-              </button>
-            ))
+            items.map((item, idx) => {
+              const prevKind = idx > 0 ? items[idx - 1].kind : null;
+              const showSectionHeader = prevKind !== item.kind;
+              return (
+                <div key={item.id}>
+                  {showSectionHeader && (
+                    <div
+                      className={`px-2.5 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--ink-muted)] ${
+                        idx === 0 ? 'pt-1 pb-1' : 'mt-2 border-t border-[var(--border-subtle)] pt-2 pb-1'
+                      }`}
+                    >
+                      {item.kind === 'session' ? 'Hội thoại' : 'Thao tác nhanh'}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    data-palette-idx={idx}
+                    onMouseEnter={() => setActiveIdx(idx)}
+                    onClick={item.onSelect}
+                    className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition ${
+                      idx === activeIdx
+                        ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                        : 'text-[var(--ink-secondary)]'
+                    }`}
+                  >
+                    {item.session ? (
+                      <StatusGlyph status={item.session.status} showIdle />
+                    ) : item.id === 'act-new' ? (
+                      <Plus className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
+                    ) : item.id === 'act-cust' ? (
+                      <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
+                    ) : item.id === 'act-settings' ? (
+                      <Settings className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
+                    ) : item.id === 'act-pair' ? (
+                      <QrCode className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
+                    ) : item.id === 'act-theme' ? (
+                      theme === 'dark' ? (
+                        <Sun className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
+                      ) : (
+                        <Moon className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
+                      )
+                    ) : (
+                      <RefreshCw className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
+                    )}
+                    <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
+                      {item.label}
+                    </span>
+                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-[var(--ink-muted)]">
+                      {item.sublabel}
+                    </span>
+                    {item.shortcut && (
+                      <kbd className="hidden sm:inline-block shrink-0 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-1.5 py-0.5 font-mono text-[10px] text-[var(--ink-muted)]">
+                        {item.shortcut}
+                      </kbd>
+                    )}
+                  </button>
+                </div>
+              );
+            })
           )}
         </div>
       </div>

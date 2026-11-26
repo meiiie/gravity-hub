@@ -23,6 +23,7 @@ export function TopBar({
   activeView,
   summary,
   changedFilesCount,
+  scrolled = false,
   sidebarVisible,
   inspectorOpen,
   inspectorTab,
@@ -40,6 +41,7 @@ export function TopBar({
   activeView: MainViewKind;
   summary: SessionSummary | null;
   changedFilesCount: number;
+  scrolled?: boolean;
   sidebarVisible: boolean;
   inspectorOpen: boolean;
   inspectorTab: 'info' | 'changes';
@@ -83,7 +85,13 @@ export function TopBar({
   };
 
   return (
-    <header className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/92 px-3 sm:px-4 backdrop-blur-md">
+    <header
+      className={`relative z-10 flex h-12 shrink-0 items-center gap-2 border-b bg-[var(--bg-canvas)]/92 px-3 sm:px-4 backdrop-blur-md transition-shadow duration-200 ${
+        scrolled
+          ? 'border-[var(--border-strong)]/70 shadow-[0_6px_18px_-12px_rgba(0,0,0,0.55)]'
+          : 'border-[var(--border-subtle)]'
+      }`}
+    >
       {/* Mobile back button */}
       <button
         type="button"

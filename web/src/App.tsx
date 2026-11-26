@@ -141,13 +141,21 @@ export default function App() {
   const streamTextBufRef = useRef('');
   const streamThoughtBufRef = useRef('');
   const rafFlushRef = useRef<number | null>(null);
-  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const draftsByKeyRef = useRef<Record<string, string>>({});
+  const mainRef = useRef<HTMLElement | null>(null);
+  const edgeSwipeRef = useRef<{ x: number; y: number; t: number; locked: 'x' | 'y' | null } | null>(null);
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const sheetDragRef = useRef<{ y: number; t: number } | null>(null);
 
   const {
     containerRef: scrollContainerRef,
     showJumpPill,
     hasUnseenUpdates,
+    scrolledFromTop,
     onWheel: handleTimelineWheel,
+    onTouchStart: handleTimelineTouchStart,
+    onTouchMove: handleTimelineTouchMove,
+    onTouchEnd: handleTimelineTouchEnd,
     onScroll: handleTimelineScroll,
     followIfPinned,
     jumpToBottomInstant,
@@ -156,6 +164,43 @@ export default function App() {
 
   activeIdRef.current = activeSessionId;
   soundEnabledRef.current = settings.soundNotifications;
+
+  // Persist composer draft per session/new-conversation so switching chats never leaks prompts
+  const activeDraftKey = activeView === 'session' && activeSessionId ? activeSessionId : '__new__';
+  const prevDraftKeyRef = useRef(activeDraftKey);
+  const updatePrompt = useCallback(
+    (next: string) => {
+      draftsByKeyRef.current[prevDraftKeyRef.current] = next;
+      setPrompt(next);
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (prevDraftKeyRef.current !== activeDraftKey) {
+      prevDraftKeyRef.current = activeDraftKey;
+      setPrompt(draftsByKeyRef.current[activeDraftKey] ?? '');
+    }
+  }, [activeDraftKey]);
+
+  // Pre-warm lazy Settings & Customizations chunks during browser idle time for 0 ms open latency
+  useEffect(() => {
+    if (!authenticated) return;
+    const warm = () => {
+      void import('./components/SettingsModal');
+      void import('./components/CustomizationsView');
+    };
+    const ric = (window as unknown as { requestIdleCallback?: (cb: () => void) => number })
+      .requestIdleCallback;
+    if (ric) {
+      const id = ric(warm);
+      return () => {
+        (window as unknown as { cancelIdleCallback?: (h: number) => void }).cancelIdleCallback?.(id);
+      };
+    }
+    const timer = window.setTimeout(warm, 1400);
+    return () => window.clearTimeout(timer);
+  }, [authenticated]);
 
   // Apply font scale preference to <html>
   useEffect(() => {
@@ -615,9 +660,25 @@ export default function App() {
     [navIdx, navHistory, openSession, openCustomizations, openNewConversation]
   );
 
-  // Global keyboard shortcuts (Ctrl+K, Ctrl+N, Ctrl+B, Ctrl+., Ctrl+,)
+  // Global keyboard shortcuts (Ctrl+K, Ctrl+N, Ctrl+B, Ctrl+., Ctrl+,, `/` to focus composer)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inEditable =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable);
+
+      if (!inEditable && !e.ctrlKey && !e.metaKey && !e.altKey && e.key === '/') {
+        const composerTa = document.querySelector<HTMLTextAreaElement>('main textarea');
+        if (composerTa) {
+          e.preventDefault();
+          composerTa.focus();
+        }
+        return;
+      }
+
       if (!(e.ctrlKey || e.metaKey)) return;
       const key = e.key.toLowerCase();
       if (key === 'k') {
@@ -641,9 +702,10 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [openNewConversation, activeView, detail]);
 
+  const detailItems = detail?.items;
   const turns = useMemo(
-    () => (detail ? groupTimelineIntoTurns(detail.items) : []),
-    [detail]
+    () => (detailItems ? groupTimelineIntoTurns(detailItems) : []),
+    [detailItems]
   );
 
   const fileChanges = useMemo(() => extractSessionFileChanges(turns), [turns]);
@@ -695,6 +757,7 @@ export default function App() {
     const text = prompt.trim();
     const attached = images.map(({ mimeType, dataBase64 }) => ({ mimeType, dataBase64 }));
 
+    draftsByKeyRef.current['__new__'] = '';
     setPrompt('');
     setImages([]);
     setSending(true);
@@ -773,6 +836,7 @@ export default function App() {
     if (!activeSessionId || (!prompt.trim() && images.length === 0)) return;
     const text = prompt.trim();
     const attached = images.map(({ mimeType, dataBase64 }) => ({ mimeType, dataBase64 }));
+    draftsByKeyRef.current[activeSessionId] = '';
     setPrompt('');
     setImages([]);
     setSending(true);
@@ -937,31 +1001,68 @@ export default function App() {
         <div className="h-full w-full md:hidden">{sidebarNode}</div>
       )}
 
-      {/* Main canvas with mobile right-edge swipe-back gesture */}
+      {/* Main canvas with 120Hz GPU-tracked mobile edge swipe-back */}
       <main
+        ref={mainRef}
         onTouchStart={(e) => {
           const t = e.touches[0];
-          if (t && t.clientX <= 28) {
-            touchStartRef.current = { x: t.clientX, y: t.clientY };
+          if (t && t.clientX <= 32) {
+            edgeSwipeRef.current = { x: t.clientX, y: t.clientY, t: performance.now(), locked: null };
+            if (mainRef.current) {
+              mainRef.current.style.transition = 'none';
+            }
+          }
+        }}
+        onTouchMove={(e) => {
+          const st = edgeSwipeRef.current;
+          const t = e.touches[0];
+          if (!st || !t || !mainRef.current) return;
+          const dx = t.clientX - st.x;
+          const dy = t.clientY - st.y;
+          if (!st.locked) {
+            if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
+              st.locked = Math.abs(dx) > Math.abs(dy) && dx > 0 ? 'x' : 'y';
+            }
+          }
+          if (st.locked === 'x' && dx > 0) {
+            mainRef.current.style.transform = `translate3d(${Math.min(dx, window.innerWidth)}px, 0, 0)`;
           }
         }}
         onTouchEnd={(e) => {
-          const start = touchStartRef.current;
-          touchStartRef.current = null;
-          if (!start) return;
+          const st = edgeSwipeRef.current;
+          edgeSwipeRef.current = null;
+          const el = mainRef.current;
+          if (!st || !el) return;
           const t = e.changedTouches[0];
-          if (t && t.clientX - start.x > 68 && Math.abs(t.clientY - start.y) < 48) {
-            setMobileShowContent(false);
+          const dx = t ? t.clientX - st.x : 0;
+          const dt = Math.max(1, performance.now() - st.t);
+          const velocity = dx / dt;
+          const shouldBack = st.locked === 'x' && (dx > 84 || (dx > 36 && velocity > 0.45));
+          el.style.transition = 'transform 220ms var(--ease-out-expo)';
+          if (shouldBack) {
+            el.style.transform = `translate3d(${window.innerWidth}px, 0, 0)`;
+            window.setTimeout(() => {
+              el.style.transition = '';
+              el.style.transform = '';
+              setMobileShowContent(false);
+            }, 200);
+          } else {
+            el.style.transform = 'translate3d(0, 0, 0)';
+            window.setTimeout(() => {
+              el.style.transition = '';
+              el.style.transform = '';
+            }, 220);
           }
         }}
         className={`${
           mobileShowContent ? 'flex' : 'hidden md:flex'
-        } relative min-w-0 flex-1 flex-col h-full`}
+        } relative min-w-0 flex-1 flex-col h-full will-change-transform`}
       >
         <TopBar
           activeView={activeView}
           summary={detail?.summary ?? null}
           changedFilesCount={fileChanges.length}
+          scrolled={activeView === 'session' && scrolledFromTop}
           sidebarVisible={desktopSidebarOpen}
           inspectorOpen={inspectorOpen}
           inspectorTab={inspectorTab}
@@ -999,6 +1100,9 @@ export default function App() {
         <div
           ref={scrollContainerRef}
           onWheel={handleTimelineWheel}
+          onTouchStart={handleTimelineTouchStart}
+          onTouchMove={handleTimelineTouchMove}
+          onTouchEnd={handleTimelineTouchEnd}
           onScroll={handleTimelineScroll}
           className="gh-scroll-canvas relative flex-1 overflow-y-auto px-4 sm:px-6 pt-6 pb-4"
         >
@@ -1009,7 +1113,7 @@ export default function App() {
               selectedProjectKey={selectedNewProjectKey}
               onSelectProjectKey={setSelectedNewProjectKey}
               prompt={prompt}
-              onPromptChange={setPrompt}
+              onPromptChange={updatePrompt}
               images={images}
               onAddImages={handleAddImages}
               onRemoveImage={(idx) => setImages((prev) => prev.filter((_, i) => i !== idx))}
@@ -1037,9 +1141,23 @@ export default function App() {
               />
             </Suspense>
           ) : loadingSession ? (
-            <div className="flex h-full items-center justify-center text-[13px] text-[var(--ink-muted)]">
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              Đang tải hội thoại...
+            <div className="mx-auto w-full max-w-[46rem] space-y-6 py-4" aria-busy="true">
+              <div className="flex justify-end">
+                <div className="gh-skeleton h-10 w-52 rounded-2xl" />
+              </div>
+              <div className="space-y-2.5">
+                <div className="gh-skeleton h-3.5 w-36 rounded-md" />
+                <div className="gh-skeleton h-3.5 w-full rounded-md" />
+                <div className="gh-skeleton h-3.5 w-5/6 rounded-md" />
+                <div className="gh-skeleton h-3.5 w-2/3 rounded-md" />
+              </div>
+              <div className="flex justify-end">
+                <div className="gh-skeleton h-10 w-64 rounded-2xl" />
+              </div>
+              <div className="space-y-2.5">
+                <div className="gh-skeleton h-3.5 w-4/5 rounded-md" />
+                <div className="gh-skeleton h-3.5 w-3/4 rounded-md" />
+              </div>
             </div>
           ) : (
             <>
@@ -1054,6 +1172,7 @@ export default function App() {
                 autoExpandActive={settings.autoExpandActive}
                 showThoughtsByDefault={settings.showThoughtsByDefault}
                 revealTurnIndex={revealTurnIndex}
+                scrollContainerRef={scrollContainerRef}
                 approvals={approvals}
                 onRespondApproval={handleApproval}
                 onOpenChanges={handleOpenChangesDrawer}
@@ -1069,7 +1188,7 @@ export default function App() {
             <button
               type="button"
               onClick={jumpToBottomSmooth}
-              className="gh-popover-in pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[12px] font-medium text-[var(--ink-primary)] shadow-[var(--shadow-popover)] transition hover:bg-[var(--bg-hover)]"
+              className="gh-popover-in gh-pressable pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[12px] font-medium text-[var(--ink-primary)] shadow-[var(--shadow-popover)] hover:bg-[var(--bg-hover)]"
             >
               {hasUnseenUpdates && (
                 <span className="h-1.5 w-1.5 rounded-full bg-[#3b82f6]" />
@@ -1084,7 +1203,7 @@ export default function App() {
         {activeView === 'session' && activeSessionId && (
           <Composer
             prompt={prompt}
-            onPromptChange={setPrompt}
+            onPromptChange={updatePrompt}
             images={images}
             onAddImages={handleAddImages}
             onRemoveImage={(idx) => setImages((prev) => prev.filter((_, i) => i !== idx))}
@@ -1102,7 +1221,7 @@ export default function App() {
         )}
       </main>
 
-      {/* Desktop toggleable Right Changes/Inspector Drawer + Mobile Bottom Sheet */}
+      {/* Desktop toggleable Right Changes/Inspector Drawer + Vaul-style Drag-to-Dismiss Mobile Sheet */}
       {activeView === 'session' && inspectorOpen && detail && (
         <>
           <div className="hidden lg:block h-full">
@@ -1118,8 +1237,46 @@ export default function App() {
           </div>
           <div className="fixed inset-0 z-40 flex items-end bg-[var(--bg-backdrop)] lg:hidden">
             <div onClick={() => setInspectorOpen(false)} className="fixed inset-0" />
-            <div className="gh-popover-in relative z-10 max-h-[76dvh] w-full overflow-hidden rounded-t-2xl bg-[var(--bg-sidebar)] shadow-[var(--shadow-modal)]">
-              <div className="mx-auto mt-2 h-1 w-9 rounded-full bg-[var(--border-strong)]" />
+            <div
+              ref={sheetRef}
+              className="gh-sheet-in relative z-10 max-h-[78dvh] w-full overflow-hidden rounded-t-2xl bg-[var(--bg-sidebar)] shadow-[var(--shadow-modal)] will-change-transform"
+            >
+              <div
+                onTouchStart={(e) => {
+                  const t = e.touches[0];
+                  if (!t || !sheetRef.current) return;
+                  sheetDragRef.current = { y: t.clientY, t: performance.now() };
+                  sheetRef.current.style.transition = 'none';
+                }}
+                onTouchMove={(e) => {
+                  const st = sheetDragRef.current;
+                  const t = e.touches[0];
+                  if (!st || !t || !sheetRef.current) return;
+                  const dy = t.clientY - st.y;
+                  const offset = dy > 0 ? dy : dy * 0.18;
+                  sheetRef.current.style.transform = `translate3d(0, ${offset}px, 0)`;
+                }}
+                onTouchEnd={(e) => {
+                  const st = sheetDragRef.current;
+                  sheetDragRef.current = null;
+                  const el = sheetRef.current;
+                  if (!st || !el) return;
+                  const t = e.changedTouches[0];
+                  const dy = t ? t.clientY - st.y : 0;
+                  const dt = Math.max(1, performance.now() - st.t);
+                  const shouldDismiss = dy > 88 || (dy > 32 && dy / dt > 0.45);
+                  el.style.transition = 'transform 220ms var(--ease-out-expo)';
+                  if (shouldDismiss) {
+                    el.style.transform = 'translate3d(0, 100%, 0)';
+                    window.setTimeout(() => setInspectorOpen(false), 200);
+                  } else {
+                    el.style.transform = 'translate3d(0, 0, 0)';
+                  }
+                }}
+                className="flex cursor-grab items-center justify-center py-2.5 active:cursor-grabbing"
+              >
+                <div className="h-1 w-10 rounded-full bg-[var(--border-strong)]" />
+              </div>
               <div className="h-[72dvh] [&>aside]:w-full [&>aside]:border-l-0">
                 <InspectorDrawer
                   detail={detail}

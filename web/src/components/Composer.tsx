@@ -803,7 +803,7 @@ export function Composer({
                     onClick={toggleVoice}
                     title="Chế độ giọng nói"
                     aria-label="Chế độ giọng nói"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--cta-fill)] text-[var(--cta-ink)] transition hover:bg-[var(--cta-fill-hover)]"
+                    className="gh-pressable inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--cta-fill)] text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)]"
                   >
                     <AudioLines className="h-3.5 w-3.5" strokeWidth={2.1} />
                   </button>
@@ -813,7 +813,7 @@ export function Composer({
                   onClick={onCancel}
                   title="Dừng lượt hiện tại"
                   aria-label="Dừng lượt hiện tại"
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#dc2626] text-white transition hover:bg-[#ef4444]"
+                  className="gh-pressable inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#dc2626] text-white hover:bg-[#ef4444]"
                 >
                   <Square className="h-2.5 w-2.5 fill-current" />
                 </button>
@@ -822,7 +822,7 @@ export function Composer({
               <button
                 type="submit"
                 aria-label="Gửi tin nhắn"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#3b82f6] text-white transition hover:bg-[#60a5fa]"
+                className="gh-pressable inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#3b82f6] text-white hover:bg-[#60a5fa]"
               >
                 <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.2} />
               </button>
@@ -832,7 +832,7 @@ export function Composer({
                 onClick={toggleVoice}
                 title="Chế độ giọng nói"
                 aria-label="Chế độ giọng nói"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--cta-fill)] text-[var(--cta-ink)] transition hover:bg-[var(--cta-fill-hover)]"
+                className="gh-pressable inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--cta-fill)] text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)]"
               >
                 <AudioLines className="h-3.5 w-3.5" strokeWidth={2.1} />
               </button>
@@ -855,7 +855,12 @@ export function Composer({
   if (embedded) return formNode;
 
   return (
-    <div className="shrink-0 bg-[var(--bg-canvas)] px-3 sm:px-6 pt-1.5 pb-[max(0.85rem,env(safe-area-inset-bottom))]">
+    <div className="relative shrink-0 bg-[var(--bg-canvas)] px-3 sm:px-6 pt-1.5 pb-[max(0.85rem,env(safe-area-inset-bottom))]">
+      {/* Soft top edge scroll fade so scrolling text glides cleanly beneath the composer */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 -top-6 h-6 bg-gradient-to-t from-[var(--bg-canvas)] to-transparent"
+      />
       <div className="mx-auto w-full max-w-[46rem]">{formNode}</div>
     </div>
   );

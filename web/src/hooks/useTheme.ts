@@ -19,6 +19,10 @@ export function useTheme() {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', theme === 'dark' ? '#101010' : '#ffffff');
+    }
     try {
       window.localStorage.setItem(STORAGE_KEY, theme);
     } catch {

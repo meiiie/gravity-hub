@@ -17,11 +17,13 @@
     background-color: var(--bg-canvas);
     color: var(--ink-primary);
     font-family: var(--font-sans);
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
     font-size: 13.5px;
     line-height: 1.55;
     letter-spacing: -0.006em;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    -webkit-tap-highlight-color: transparent;
     overscroll-behavior: none;
   }
 
@@ -30,16 +32,25 @@
   kbd,
   .font-mono {
     font-family: var(--font-mono);
+    font-feature-settings: normal;
     letter-spacing: 0;
   }
 
   button,
   [role='button'] {
     cursor: pointer;
+    touch-action: manipulation;
   }
 
   button:disabled {
     cursor: not-allowed;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid var(--border-focus);
+    outline-offset: 1px;
   }
 }
 
@@ -71,9 +82,67 @@
   will-change: transform, opacity;
 }
 
+@keyframes gh-drawer-enter {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.gh-drawer-in {
+  animation: gh-drawer-enter var(--dur-base) var(--ease-out-expo) both;
+  will-change: transform, opacity;
+}
+
+@keyframes gh-sheet-enter {
+  from {
+    opacity: 0.4;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.gh-sheet-in {
+  animation: gh-sheet-enter var(--dur-base) var(--ease-out-expo) both;
+  will-change: transform, opacity;
+}
+
+@keyframes gh-skeleton-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.68;
+  }
+}
+
+.gh-skeleton {
+  background: var(--bg-active);
+  animation: gh-skeleton-pulse 1.5s ease-in-out infinite;
+}
+
+/* Tactile micro-press feedback on interactive controls */
+.gh-pressable {
+  transition: transform 110ms var(--ease-out-expo), background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease, color var(--dur-fast) ease, opacity var(--dur-fast) ease;
+}
+
+.gh-pressable:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
 /* Scroll anchoring & font-scale preference modes */
 .gh-scroll-canvas {
   overflow-anchor: auto;
+  scrollbar-gutter: stable;
   -webkit-overflow-scrolling: touch;
 }
 
@@ -195,6 +264,7 @@
 
 .gh-prose p {
   margin: 0.58em 0;
+  text-wrap: pretty;
 }
 
 .gh-prose strong,
@@ -213,6 +283,7 @@
   margin-top: 1.2em;
   margin-bottom: 0.42em;
   line-height: 1.35;
+  text-wrap: balance;
 }
 
 .gh-prose h1 {
@@ -325,6 +396,14 @@
   border-bottom: 0;
 }
 
+.gh-prose tbody tr {
+  transition: background-color var(--dur-fast) ease;
+}
+
+.gh-prose tbody tr:hover td {
+  background-color: var(--bg-hover);
+}
+
 .gh-prose th {
   background-color: var(--bg-code-block);
   color: var(--ink-primary);
@@ -423,10 +502,10 @@
   color: var(--syn-tag);
 }
 
-/* Quiet scrollbars */
+/* Whisper-quiet precision scrollbars (zero universal *:hover invalidation overhead) */
 ::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
@@ -434,10 +513,13 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--border-strong);
+  background: color-mix(in srgb, var(--border-strong) 75%, transparent);
   border-radius: 9999px;
+  border: 1.5px solid transparent;
+  background-clip: content-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--ink-muted);
+  background-clip: content-box;
 }

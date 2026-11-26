@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Brain,
@@ -278,7 +278,7 @@ const TurnChangesCard = memo(function TurnChangesCard({
         <button
           type="button"
           onClick={onReview}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-2.5 py-1 text-[12px] font-medium text-[var(--ink-primary)] transition hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
+          className="gh-pressable inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-2.5 py-1 text-[12px] font-medium text-[var(--ink-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
         >
           <FileDiff className="h-3.5 w-3.5 text-[var(--ink-secondary)]" />
           <span>Review</span>
@@ -728,7 +728,7 @@ export function LiveApprovalCard({
 }
 
 const INITIAL_VISIBLE_TURNS = 8;
-const LOAD_MORE_BATCH = 8;
+const LOAD_MORE_BATCH = 4;
 
 const TurnSection = memo(function TurnSection({
   turn,
@@ -829,6 +829,7 @@ export const TurnTimeline = memo(function TurnTimeline({
   autoExpandActive = true,
   showThoughtsByDefault = false,
   revealTurnIndex = null,
+  scrollContainerRef,
   approvals,
   onRespondApproval,
   onOpenChanges,
@@ -843,16 +844,50 @@ export const TurnTimeline = memo(function TurnTimeline({
   autoExpandActive?: boolean;
   showThoughtsByDefault?: boolean;
   revealTurnIndex?: number | null;
+  scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
   approvals: ApprovalRequest[];
   onRespondApproval: (requestId: string, optionId: string | null, cancelled: boolean) => void;
   onOpenChanges: () => void;
 }) {
   const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_TURNS);
+  const topSentinelRef = useRef<HTMLDivElement | null>(null);
+  const prependScrollHeightRef = useRef<number | null>(null);
+  const autoRevealReadyRef = useRef(false);
 
   // Reset window cleanly on session switch so initial paint stays < 800 DOM nodes
   useEffect(() => {
     setVisibleCount(INITIAL_VISIBLE_TURNS);
+    autoRevealReadyRef.current = false;
+    const timer = window.setTimeout(() => {
+      autoRevealReadyRef.current = true;
+    }, 450);
+    return () => window.clearTimeout(timer);
   }, [sessionId]);
+
+  const lastAutoLoadAtRef = useRef(0);
+
+  const loadOlderTurns = useCallback(() => {
+    const scroller = scrollContainerRef?.current;
+    if (scroller) {
+      prependScrollHeightRef.current = scroller.scrollHeight;
+    }
+    startTransition(() => {
+      setVisibleCount((c) => c + LOAD_MORE_BATCH);
+    });
+  }, [scrollContainerRef]);
+
+  // Preserve exact scroll viewport anchor whenever older turns prepend at the top
+  useLayoutEffect(() => {
+    const prevHeight = prependScrollHeightRef.current;
+    if (prevHeight === null) return;
+    prependScrollHeightRef.current = null;
+    const scroller = scrollContainerRef?.current;
+    if (!scroller) return;
+    const delta = scroller.scrollHeight - prevHeight;
+    if (delta > 0) {
+      scroller.scrollTop += delta;
+    }
+  }, [visibleCount, scrollContainerRef]);
 
   // If the user jumps to an older turn from Inspector, reveal up to that turn immediately
   useEffect(() => {
@@ -864,6 +899,31 @@ export const TurnTimeline = memo(function TurnTimeline({
   }, [revealTurnIndex, turns.length, visibleCount]);
 
   const hiddenCount = Math.max(0, turns.length - visibleCount);
+
+  // Seamless zero-jank infinite upward glide when scrolling near the top (cooldown-guarded)
+  useEffect(() => {
+    if (hiddenCount <= 0) return;
+    const sentinel = topSentinelRef.current;
+    const root = scrollContainerRef?.current ?? null;
+    if (!sentinel || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        const now = performance.now();
+        if (
+          entries[0]?.isIntersecting &&
+          autoRevealReadyRef.current &&
+          now - lastAutoLoadAtRef.current > 320
+        ) {
+          lastAutoLoadAtRef.current = now;
+          loadOlderTurns();
+        }
+      },
+      { root, rootMargin: '120px 0px 0px 0px' }
+    );
+    io.observe(sentinel);
+    return () => io.disconnect();
+  }, [hiddenCount, scrollContainerRef, loadOlderTurns]);
+
   const visibleTurns = useMemo(
     () => (hiddenCount > 0 ? turns.slice(hiddenCount) : turns),
     [turns, hiddenCount]
@@ -878,13 +938,13 @@ export const TurnTimeline = memo(function TurnTimeline({
     : lastTurn?.latestFocus || 'Working';
 
   return (
-    <div className="mx-auto w-full max-w-[46rem] space-y-6 pb-8">
+    <div className="mx-auto w-full max-w-[46rem] space-y-6 pb-10">
       {hiddenCount > 0 && (
-        <div className="flex justify-center">
+        <div ref={topSentinelRef} className="flex justify-center">
           <button
             type="button"
-            onClick={() => setVisibleCount((c) => c + LOAD_MORE_BATCH)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/80 px-3.5 py-1.5 text-[12px] text-[var(--ink-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
+            onClick={loadOlderTurns}
+            className="gh-pressable inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/80 px-3.5 py-1.5 text-[12px] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
           >
             <History className="h-3.5 w-3.5 opacity-75" />
             <span>
