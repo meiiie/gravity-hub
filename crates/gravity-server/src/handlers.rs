@@ -1,4 +1,6 @@
-use axum::extract::{Path, Query, State};
+use std::sync::Arc;
+
+use axum::extract::{Extension, Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -6,8 +8,48 @@ use gravity_core::{CoreError, SessionDetailFetch};
 use gravity_protocol::{CreateSessionRequest, HubSettings, PromptImageAttachment};
 use serde::Deserialize;
 use serde_json::json;
+use tokio::sync::RwLock;
 
 use crate::{AppState, SESSION_COOKIE_NAME};
+
+const MAX_SERIALIZED_CACHE_ENTRIES: usize = 4;
+
+struct CachedJsonBytes {
+    session_id: String,
+    etag: String,
+    body: axum::body::Bytes,
+}
+
+/// Bounded 4-slot HTTP transport cache storing pre-serialized JSON `Bytes` keyed by
+/// `(session_id, etag)` so F5 reloads and multi-device opens skip `Vec<TimelineItem>` cloning
+/// and `serde_json::to_vec` completely.
+#[derive(Clone, Default)]
+pub(crate) struct SessionJsonCache {
+    entries: Arc<RwLock<Vec<CachedJsonBytes>>>,
+}
+
+impl SessionJsonCache {
+    async fn get(&self, session_id: &str, etag: &str) -> Option<axum::body::Bytes> {
+        let guard = self.entries.read().await;
+        guard
+            .iter()
+            .find(|e| e.session_id == session_id && e.etag == etag)
+            .map(|e| e.body.clone())
+    }
+
+    async fn insert(&self, session_id: String, etag: String, body: axum::body::Bytes) {
+        let mut guard = self.entries.write().await;
+        guard.retain(|e| e.session_id != session_id);
+        if guard.len() >= MAX_SERIALIZED_CACHE_ENTRIES {
+            guard.remove(0);
+        }
+        guard.push(CachedJsonBytes {
+            session_id,
+            etag,
+            body,
+        });
+    }
+}
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct PairRequest {
@@ -192,6 +234,7 @@ pub(crate) async fn api_create_session(
 
 pub(crate) async fn api_get_session(
     State(state): State<AppState>,
+    Extension(json_cache): Extension<SessionJsonCache>,
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
@@ -205,6 +248,26 @@ pub(crate) async fn api_get_session(
     let if_none_match = headers
         .get(header::IF_NONE_MATCH)
         .and_then(|v| v.to_str().ok());
+
+    // Fast path: check live ETag under shared read locks before cloning or serializing.
+    let live_etag = match state.runtime.peek_session_etag(&id).await {
+        Ok(tag) => tag,
+        Err(err) => return map_core_error(&err),
+    };
+    if if_none_match.is_some_and(|inm| inm.trim() == live_etag) {
+        return (
+            StatusCode::NOT_MODIFIED,
+            [
+                (header::ETAG, live_etag),
+                (header::CACHE_CONTROL, "private, no-cache".to_string()),
+            ],
+        )
+            .into_response();
+    }
+    if let Some(cached_body) = json_cache.get(&id, &live_etag).await {
+        return cached_json_response(cached_body, &live_etag);
+    }
+
     match state
         .runtime
         .get_session_detail_conditional(&id, if_none_match)
@@ -219,18 +282,37 @@ pub(crate) async fn api_get_session(
         )
             .into_response(),
         Ok(SessionDetailFetch::Modified { detail, etag }) => {
-            let mut resp = Json(*detail).into_response();
-            if let Ok(val) = HeaderValue::from_str(&etag) {
-                resp.headers_mut().insert(header::ETAG, val);
-            }
-            resp.headers_mut().insert(
-                header::CACHE_CONTROL,
-                HeaderValue::from_static("private, no-cache"),
-            );
-            resp
+            let Ok(vec_bytes) = serde_json::to_vec(&*detail) else {
+                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+            };
+            let body = axum::body::Bytes::from(vec_bytes);
+            json_cache.insert(id, etag.clone(), body.clone()).await;
+            cached_json_response(body, &etag)
         }
         Err(err) => map_core_error(&err),
     }
+}
+
+fn cached_json_response(body: axum::body::Bytes, etag: &str) -> Response {
+    let mut resp = (
+        StatusCode::OK,
+        [
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/json"),
+            ),
+            (
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("private, no-cache"),
+            ),
+        ],
+        body,
+    )
+        .into_response();
+    if let Ok(val) = HeaderValue::from_str(etag) {
+        resp.headers_mut().insert(header::ETAG, val);
+    }
+    resp
 }
 
 pub(crate) async fn api_get_session_media(

@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use gravity_protocol::{
@@ -12,11 +12,13 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::db::VaultError;
+use crate::diff_stats::{
+    clip_chars, compact_tool_args, compute_diff_stats, is_file_mutation_tool,
+};
 
 const MAX_RECORD_BYTES: usize = 4 * 1024 * 1024;
 const MAX_TOOL_OUTPUT_CHARS: usize = 2_400;
 const MAX_READ_OUTPUT_CHARS: usize = 320;
-const MAX_EDIT_SNIPPET_CHARS: usize = 4_000;
 
 #[derive(Debug, Default)]
 pub struct TranscriptParseStats {
@@ -288,138 +290,6 @@ fn trim_ascii_whitespace(mut bytes: &[u8]) -> &[u8] {
     bytes
 }
 
-/// Strips redundant multi-kilobyte file body payloads from `write_file` after `diff_stats`
-/// has already been computed, and caps gigantic `edit_file` snippets to keep timeline JSON lean.
-fn compact_tool_args(name: &str, args: Option<Value>) -> Option<Value> {
-    let mut val = args?;
-    let Some(map) = val.as_object_mut() else {
-        return Some(val);
-    };
-    match name {
-        "write_file" | "write_to_file" => {
-            map.remove("Content");
-            map.remove("CodeContent");
-        }
-        "edit_file" | "replace_file_content" => {
-            for key in ["Target", "Replacement", "TargetContent", "ReplacementContent"] {
-                if let Some(v) = map.get_mut(key)
-                    && let Some(s) = v.as_str()
-                    && s.len() > MAX_EDIT_SNIPPET_CHARS
-                {
-                    *v = Value::String(clip_chars(s, MAX_EDIT_SNIPPET_CHARS));
-                }
-            }
-        }
-        _ => {}
-    }
-    Some(val)
-}
-
-fn is_file_mutation_tool(name: &str) -> bool {
-    matches!(
-        name,
-        "write_file"
-            | "write_to_file"
-            | "edit_file"
-            | "replace_file_content"
-            | "multi_replace_file_content"
-    )
-}
-
-fn unwrap_json_string(val: &Value) -> Option<String> {
-    let s = val.as_str()?;
-    let trimmed = s.trim();
-    if trimmed.starts_with('"')
-        && trimmed.ends_with('"')
-        && let Ok(decoded) = serde_json::from_str::<String>(trimmed)
-    {
-        return Some(decoded);
-    }
-    Some(s.to_string())
-}
-
-fn unwrap_json_bool(val: &Value) -> bool {
-    if let Some(b) = val.as_bool() {
-        return b;
-    }
-    val.as_str().is_some_and(|s| s.trim() == "true")
-}
-
-fn compute_diff_stats(name: &str, args: Option<&Value>) -> Option<DiffStats> {
-    let map = args?.as_object()?;
-    match name {
-        "edit_file" | "replace_file_content" => {
-            let target = map
-                .get("Target")
-                .or_else(|| map.get("TargetContent"))
-                .and_then(unwrap_json_string)
-                .unwrap_or_default();
-            let replacement = map
-                .get("Replacement")
-                .or_else(|| map.get("ReplacementContent"))
-                .and_then(unwrap_json_string)
-                .unwrap_or_default();
-            let (added, removed) = count_changed_lines(&target, &replacement);
-            Some(DiffStats {
-                added,
-                removed,
-                is_new_file: false,
-            })
-        }
-        "write_file" | "write_to_file" => {
-            let content = map
-                .get("Content")
-                .or_else(|| map.get("CodeContent"))
-                .and_then(unwrap_json_string)
-                .unwrap_or_default();
-            let overwrite = map.get("Overwrite").is_some_and(unwrap_json_bool);
-            let lines = if content.is_empty() {
-                0
-            } else {
-                u32::try_from(content.split('\n').count()).unwrap_or(u32::MAX)
-            };
-            Some(DiffStats {
-                added: lines,
-                removed: 0,
-                is_new_file: !overwrite,
-            })
-        }
-        _ => None,
-    }
-}
-
-fn count_changed_lines(old_str: &str, new_str: &str) -> (u32, u32) {
-    let old_lines: Vec<&str> = if old_str.is_empty() {
-        Vec::new()
-    } else {
-        old_str.split('\n').collect()
-    };
-    let new_lines: Vec<&str> = if new_str.is_empty() {
-        Vec::new()
-    } else {
-        new_str.split('\n').collect()
-    };
-
-    let mut prefix = 0usize;
-    while prefix < old_lines.len()
-        && prefix < new_lines.len()
-        && old_lines[prefix] == new_lines[prefix]
-    {
-        prefix += 1;
-    }
-
-    let mut old_end = old_lines.len();
-    let mut new_end = new_lines.len();
-    while old_end > prefix && new_end > prefix && old_lines[old_end - 1] == new_lines[new_end - 1] {
-        old_end -= 1;
-        new_end -= 1;
-    }
-
-    let removed = u32::try_from(old_end.saturating_sub(prefix)).unwrap_or(u32::MAX);
-    let added = u32::try_from(new_end.saturating_sub(prefix)).unwrap_or(u32::MAX);
-    (added, removed)
-}
-
 /// Fast zero-deserialization extractor for `"step_index":<u64>` near the start of a JSONL line.
 fn extract_step_index_fast(line: &[u8]) -> Option<u64> {
     const NEEDLE: &[u8] = b"\"step_index\":";
@@ -448,35 +318,39 @@ fn extract_step_index_fast(line: &[u8]) -> Option<u64> {
     (digits > 0).then_some(num)
 }
 
+/// Streams `transcript_full.jsonl` with a reusable 64 KiB line buffer and early-exits
+/// as soon as every requested truncated step has been enriched (1,000× lower peak RAM).
 fn enrich_truncated_from_full(
     full_path: &Path,
     wanted_diff_steps: &HashSet<u64>,
     wanted_user_steps: &HashSet<u64>,
     items: &mut [TimelineItem],
 ) {
-    let Ok(mut file) = File::open(full_path) else {
+    let Ok(file) = File::open(full_path) else {
         return;
     };
     let Ok(meta) = file.metadata() else {
         return;
     };
-    // Guard against multi-hundred-MB pathological full logs on constrained machines.
     if meta.len() > 64 * 1024 * 1024 {
         return;
     }
-    let mut data = Vec::with_capacity(usize::try_from(meta.len()).unwrap_or(0));
-    if file.read_to_end(&mut data).is_err() {
-        return;
-    }
 
-    // Map (step_index, tool_idx) -> exact DiffStats and step_index -> full user text
+    let mut reader = BufReader::with_capacity(64 * 1024, file);
+    let mut line_buf = Vec::with_capacity(16 * 1024);
     let mut exact_stats: HashMap<(u64, usize), DiffStats> = HashMap::new();
     let mut exact_user_text: HashMap<u64, String> = HashMap::new();
-    let mut pos = 0usize;
-    for nl in memchr_iter(b'\n', &data) {
-        let line = &data[pos..nl];
-        pos = nl + 1;
-        let Some(step) = extract_step_index_fast(line) else {
+    let mut resolved_diff_steps = 0usize;
+
+    loop {
+        line_buf.clear();
+        let Ok(n) = reader.read_until(b'\n', &mut line_buf) else {
+            break;
+        };
+        if n == 0 {
+            break;
+        }
+        let Some(step) = extract_step_index_fast(&line_buf) else {
             continue;
         };
         let need_diff = wanted_diff_steps.contains(&step);
@@ -485,9 +359,10 @@ fn enrich_truncated_from_full(
             continue;
         }
         if let Ok(parsed) =
-            serde_json::from_slice::<FullStepLine<'_>>(trim_ascii_whitespace(line))
+            serde_json::from_slice::<FullStepLine<'_>>(trim_ascii_whitespace(&line_buf))
         {
             if need_diff {
+                resolved_diff_steps += 1;
                 for (idx, tc) in parsed.tool_calls.iter().enumerate() {
                     if let Some(ds) = compute_diff_stats(tc.name.as_ref(), tc.args.as_ref()) {
                         exact_stats.insert((parsed.step_index, idx), ds);
@@ -498,6 +373,11 @@ fn enrich_truncated_from_full(
                 && let Some(full_text) = parsed.content.as_deref().and_then(extract_user_request)
             {
                 exact_user_text.insert(parsed.step_index, full_text);
+            }
+            if resolved_diff_steps >= wanted_diff_steps.len()
+                && exact_user_text.len() >= wanted_user_steps.len()
+            {
+                break;
             }
         }
     }
@@ -705,18 +585,6 @@ pub fn extract_user_request(content: &str) -> Option<String> {
     } else {
         Some(trimmed.to_string())
     }
-}
-
-fn clip_chars(s: &str, max_chars: usize) -> String {
-    if s.len() <= max_chars {
-        return s.to_string();
-    }
-    if s.chars().count() <= max_chars {
-        return s.to_string();
-    }
-    let mut out: String = s.chars().take(max_chars).collect();
-    out.push_str("\n… [truncated]");
-    out
 }
 
 #[cfg(test)]

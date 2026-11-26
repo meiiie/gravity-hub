@@ -1,4 +1,5 @@
 pub mod acp_client;
+mod acp_codec;
 
 use std::path::{Path, PathBuf};
 

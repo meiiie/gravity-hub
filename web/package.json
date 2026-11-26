@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --port 5173",
     "typecheck": "tsc --noEmit",
+    "test": "node --test src/domain/domain.test.ts",
     "build": "vite build"
   },
   "dependencies": {

@@ -1,10 +1,12 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, Loader2, Lock } from 'lucide-react';
+import { ArrowDown, Loader2 } from 'lucide-react';
 import { api } from './api';
 import { CommandPalette } from './components/CommandPalette';
 import { Composer, type PendingImage } from './components/Composer';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { InspectorDrawer } from './components/InspectorDrawer';
 import { NewConversationView } from './components/NewConversationView';
+import { ConnectingScreen, PairingGate } from './components/PairingGate';
 import { type MainViewKind, Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { TurnTimeline } from './components/TurnTimeline';
@@ -18,7 +20,7 @@ import { useIsDesktop } from './hooks/useIsDesktop';
 import { useKeyboardNavigation } from './hooks/useKeyboardNavigation';
 import { useMobileGestures } from './hooks/useMobileGestures';
 import { useSessionCache } from './hooks/useSessionCache';
-import { useSmartAutoScroll } from './hooks/useSmartAutoScroll';
+import { useSmartAutoScroll, type ScrollSnapshot } from './hooks/useSmartAutoScroll';
 import { useTheme } from './hooks/useTheme';
 import type {
   ApprovalRequest,
@@ -72,8 +74,6 @@ export default function App() {
 
   const [authReady, setAuthReady] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
-  const [tokenInput, setTokenInput] = useState('');
-  const [authError, setAuthError] = useState<string | null>(null);
 
   const [health, setHealth] = useState<HubHealthResponse | null>(null);
   const [settings, setSettings] = useState<HubSettings>(DEFAULT_SETTINGS);
@@ -113,9 +113,7 @@ export default function App() {
 
   const activeIdRef = useRef<string | null>(null);
   const draftsByKeyRef = useRef<Record<string, string>>({});
-  const scrollPosBySessionRef = useRef<Map<string, { scrollTop: number; pinned: boolean }>>(
-    new Map()
-  );
+  const scrollPosBySessionRef = useRef<Map<string, ScrollSnapshot>>(new Map());
   const progressBarRef = useRef<HTMLDivElement | null>(null);
 
   activeIdRef.current = activeSessionId;
@@ -404,12 +402,16 @@ export default function App() {
   useLayoutEffect(() => {
     if (activeView !== 'session' || loadingSession || !detail) return;
     const saved = scrollPosBySessionRef.current.get(detail.summary.id);
-    if (saved && !saved.pinned && saved.scrollTop > 0) {
-      restoreScrollPosition(saved.scrollTop);
+    if (saved && !saved.pinned && (saved.anchorTurnId || saved.scrollTop > 0)) {
+      restoreScrollPosition(saved);
       syncProgressBar();
       const id = window.requestAnimationFrame(() => {
-        restoreScrollPosition(saved.scrollTop);
+        restoreScrollPosition(saved);
         syncProgressBar();
+        window.requestAnimationFrame(() => {
+          restoreScrollPosition(saved);
+          syncProgressBar();
+        });
       });
       return () => window.cancelAnimationFrame(id);
     }
@@ -529,18 +531,6 @@ export default function App() {
     setPromptHistory((prev) =>
       prev[prev.length - 1] === text ? prev : [...prev.slice(-29), text]
     );
-  };
-
-  const handlePairSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthError(null);
-    try {
-      await api.pair(tokenInput.trim());
-      setAuthenticated(true);
-      setTokenInput('');
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Mã ghép nối không hợp lệ');
-    }
   };
 
   const handleSubmitNewConversation = async () => {
@@ -706,52 +696,8 @@ export default function App() {
     });
   }, []);
 
-  if (!authReady) {
-    return (
-      <div className="flex h-dvh items-center justify-center bg-[var(--bg-canvas)] text-[13px] text-[var(--ink-muted)]">
-        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-        Đang kết nối GravityHub...
-      </div>
-    );
-  }
-
-  if (!authenticated) {
-    return (
-      <div className="flex min-h-dvh items-center justify-center bg-[var(--bg-canvas)] p-4">
-        <form
-          onSubmit={handlePairSubmit}
-          className="w-full max-w-sm rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-6 shadow-[var(--shadow-modal)] space-y-4"
-        >
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--cta-fill)] text-[var(--cta-ink)]">
-              <Lock className="h-4 w-4" />
-            </div>
-            <div>
-              <h1 className="text-[15px] font-semibold text-[var(--ink-primary)]">GravityHub</h1>
-              <p className="text-[12px] text-[var(--ink-muted)]">
-                Nhập mã ghép nối từ terminal máy chủ
-              </p>
-            </div>
-          </div>
-          <input
-            type="password"
-            value={tokenInput}
-            onChange={(e) => setTokenInput(e.target.value)}
-            placeholder="Token 64 ký tự hex"
-            autoFocus
-            className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 py-2.5 font-mono text-[13px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
-          />
-          {authError && <p className="text-[12px] text-[var(--status-error)]">{authError}</p>}
-          <button
-            type="submit"
-            className="w-full rounded-xl bg-[var(--cta-fill)] py-2.5 text-[13px] font-semibold text-[var(--cta-ink)] transition hover:bg-[var(--cta-fill-hover)]"
-          >
-            Kết nối
-          </button>
-        </form>
-      </div>
-    );
-  }
+  if (!authReady) return <ConnectingScreen />;
+  if (!authenticated) return <PairingGate onAuthenticated={() => setAuthenticated(true)} />;
 
   const isRunning =
     detail?.summary.status === 'running' || detail?.summary.status === 'cancelling' || sending;
@@ -944,7 +890,7 @@ export default function App() {
               </div>
             </div>
           ) : (
-            <>
+            <ErrorBoundary label="cuộc hội thoại" resetKey={activeSessionId}>
               <TurnTimeline
                 sessionId={activeSessionId}
                 turns={turns}
@@ -962,7 +908,7 @@ export default function App() {
                 onOpenChanges={handleOpenChangesDrawer}
               />
               <div className="gh-scroll-anchor-none h-px" />
-            </>
+            </ErrorBoundary>
           )}
         </div>
 

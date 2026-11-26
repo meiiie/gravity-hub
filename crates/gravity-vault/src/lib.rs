@@ -1,4 +1,5 @@
 pub mod db;
+mod diff_stats;
 pub mod registry;
 pub mod transcript;
 pub mod watcher;

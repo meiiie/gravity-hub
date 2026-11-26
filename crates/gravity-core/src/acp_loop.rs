@@ -96,6 +96,8 @@ impl HubRuntime {
             &norm.display_path,
             &norm.project_name,
         );
+        self.record_pinned_in_memory(&norm.group_key, &norm.display_path, &norm.project_name)
+            .await;
 
         let projects = self.list_projects().await;
         self.event_bus

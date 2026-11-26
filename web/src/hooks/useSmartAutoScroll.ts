@@ -1,5 +1,12 @@
 import { useCallback, useRef, useState } from 'react';
 
+export interface ScrollSnapshot {
+  scrollTop: number;
+  pinned: boolean;
+  anchorTurnId?: string;
+  anchorOffset?: number;
+}
+
 const PIN_THRESHOLD_PX = 84;
 const TOP_SHADOW_THRESHOLD_PX = 8;
 
@@ -120,21 +127,48 @@ export function useSmartAutoScroll() {
     el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
   }, []);
 
-  /** Captures exact scroll state so switching sessions preserves mid-history reading depth. */
-  const getScrollSnapshot = useCallback(() => {
+  /**
+   * Captures turn-anchored scroll state so switching sessions restores the exact reading
+   * line even after `content-visibility: auto` resets estimated heights on remount.
+   */
+  const getScrollSnapshot = useCallback((): ScrollSnapshot => {
     const el = containerRef.current;
+    if (!el) return { scrollTop: 0, pinned: pinnedRef.current };
+    let anchorTurnId: string | undefined;
+    let anchorOffset: number | undefined;
+    if (!pinnedRef.current) {
+      const topEdge = el.getBoundingClientRect().top;
+      const sections = el.querySelectorAll<HTMLElement>('section[id^="turn-"]');
+      for (const sec of sections) {
+        const rect = sec.getBoundingClientRect();
+        if (rect.bottom > topEdge + 4) {
+          anchorTurnId = sec.id;
+          anchorOffset = Math.round(rect.top - topEdge);
+          break;
+        }
+      }
+    }
     return {
-      scrollTop: el ? el.scrollTop : 0,
+      scrollTop: el.scrollTop,
       pinned: pinnedRef.current,
+      anchorTurnId,
+      anchorOffset,
     };
   }, []);
 
-  /** Restores a previously saved mid-conversation scroll offset without jumping to bottom. */
-  const restoreScrollPosition = useCallback((scrollTop: number) => {
+  /** Restores a previously saved mid-conversation scroll offset anchored by turn ID. */
+  const restoreScrollPosition = useCallback((snapshot: ScrollSnapshot) => {
     pinnedRef.current = false;
     const el = containerRef.current;
     if (!el) return;
-    el.scrollTop = scrollTop;
+    const anchorEl = snapshot.anchorTurnId ? document.getElementById(snapshot.anchorTurnId) : null;
+    if (anchorEl && el.contains(anchorEl)) {
+      const topEdge = el.getBoundingClientRect().top;
+      const delta = anchorEl.getBoundingClientRect().top - topEdge - (snapshot.anchorOffset ?? 0);
+      el.scrollTop = Math.max(0, el.scrollTop + delta);
+    } else {
+      el.scrollTop = snapshot.scrollTop;
+    }
     lastScrollTopRef.current = el.scrollTop;
     const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
     if (dist <= PIN_THRESHOLD_PX) {

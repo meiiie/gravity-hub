@@ -5,7 +5,7 @@ mod ws;
 
 use std::sync::Arc;
 
-use axum::extract::{Request, State};
+use axum::extract::{Extension, Request, State};
 use axum::http::StatusCode;
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -17,6 +17,7 @@ use tower_http::compression::CompressionLayer;
 use tower_http::trace::TraceLayer;
 
 pub use auth::{AuthConfig, SESSION_COOKIE_NAME};
+use handlers::SessionJsonCache;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -88,6 +89,7 @@ pub fn build_router(state: AppState) -> Router {
         .merge(protected_api)
         .route("/ws", get(ws::ws_handler))
         .fallback(assets::serve_static)
+        .layer(Extension(SessionJsonCache::default()))
         .layer(CompressionLayer::new())
         .layer(TraceLayer::new_for_http())
         .with_state(state)

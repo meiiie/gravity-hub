@@ -1,6 +1,7 @@
 import { memo, useCallback, useMemo } from 'react';
 import { Marked } from 'marked';
 import DOMPurify from 'dompurify';
+import { healPartialMarkdown, splitStreamingBlocks } from '../domain/markdown-stream';
 import hljs from 'highlight.js/lib/core';
 import bash from 'highlight.js/lib/languages/bash';
 import css from 'highlight.js/lib/languages/css';
@@ -171,39 +172,6 @@ export function prewarmMarkdownBlocks(texts: string[]): () => void {
       else window.clearTimeout(handle);
     }
   };
-}
-
-function healPartialMarkdown(text: string): string {
-  const fenceCount = (text.match(/(?:^|\n)```/g) ?? []).length;
-  if (fenceCount % 2 === 1) {
-    return `${text}\n\`\`\``;
-  }
-  return text;
-}
-
-/**
- * Splits a streaming markdown string into immutable completed blocks (outside fenced code
- * blocks) and a single active tail block so live token streaming stays O(1) per frame.
- */
-function splitStreamingBlocks(text: string): { completed: string[]; active: string } {
-  const lines = text.split('\n');
-  const completed: string[] = [];
-  let buf: string[] = [];
-  let inFence = false;
-
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i];
-    if (/^\s*```/.test(line)) {
-      inFence = !inFence;
-    }
-    if (!inFence && line.trim() === '' && buf.length > 0 && i < lines.length - 1) {
-      completed.push(buf.join('\n'));
-      buf = [];
-      continue;
-    }
-    buf.push(line);
-  }
-  return { completed, active: buf.join('\n') };
 }
 
 export const MarkdownView = memo(function MarkdownView({

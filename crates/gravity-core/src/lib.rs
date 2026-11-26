@@ -17,9 +17,9 @@ use gravity_protocol::{
     SlashCommandInfo, TimelineItem, WorkspaceFileEntry, WorkspaceGitInfo, normalize_workspace_path,
 };
 use gravity_vault::{
-    VaultRoots, VaultWatcherHandle, detect_user_display_name, discover_registered_projects,
-    ensure_cli_project_dir, inspect_git_info, load_customizations, read_transcript_file,
-    search_workspace_files, start_vault_watcher,
+    RegisteredProject, VaultRoots, VaultWatcherHandle, detect_user_display_name,
+    discover_registered_projects, ensure_cli_project_dir, inspect_git_info, load_customizations,
+    read_transcript_file, search_workspace_files, start_vault_watcher,
 };
 use thiserror::Error;
 use tokio::sync::{Mutex, RwLock, broadcast, mpsc};
@@ -70,12 +70,16 @@ pub(crate) struct LiveSessionState {
     pub(crate) next_step_index: u64,
 }
 
+const REGISTERED_PROJECTS_TTL: std::time::Duration = std::time::Duration::from_secs(5);
+
 pub struct HubRuntime {
     started_at: Instant,
     pub(crate) vault_roots: Option<VaultRoots>,
     pub(crate) adapter: Option<Arc<dyn AgentAdapter>>,
     pub(crate) state_db: Mutex<StateDb>,
     pub(crate) settings: RwLock<HubSettings>,
+    pub(crate) pinned_projects: RwLock<Vec<(String, String, String)>>,
+    registered_cache: Mutex<Option<(Instant, Vec<RegisteredProject>)>>,
     pub(crate) sessions: RwLock<HashMap<String, SessionSummary>>,
     pub(crate) live: RwLock<HashMap<String, LiveSessionState>>,
     pub(crate) active_subscribers: RwLock<HashMap<String, usize>>,
@@ -93,6 +97,7 @@ impl HubRuntime {
     ) -> Result<Arc<Self>, CoreError> {
         let state_db = StateDb::open(state_db_path)?;
         let initial_settings = state_db.get_settings();
+        let initial_pinned = state_db.list_pinned_projects().unwrap_or_default();
 
         let runtime = Arc::new(Self {
             started_at: Instant::now(),
@@ -100,6 +105,8 @@ impl HubRuntime {
             adapter,
             state_db: Mutex::new(state_db),
             settings: RwLock::new(initial_settings),
+            pinned_projects: RwLock::new(initial_pinned),
+            registered_cache: Mutex::new(None),
             sessions: RwLock::new(HashMap::new()),
             live: RwLock::new(HashMap::new()),
             active_subscribers: RwLock::new(HashMap::new()),
@@ -258,6 +265,10 @@ impl HubRuntime {
 
     pub async fn unpin_project(&self, project_key: &str) -> Result<(), CoreError> {
         self.state_db.lock().await.unpin_project(project_key)?;
+        self.pinned_projects
+            .write()
+            .await
+            .retain(|(k, _, _)| k != project_key);
         let projects = self.list_projects().await;
         self.event_bus
             .emit(None, HubEventPayload::SessionsUpdated { projects })
@@ -265,17 +276,26 @@ impl HubRuntime {
         Ok(())
     }
 
+    async fn cached_registered_projects(&self) -> Vec<RegisteredProject> {
+        {
+            let guard = self.registered_cache.lock().await;
+            if let Some((ts, ref cached)) = *guard
+                && ts.elapsed() < REGISTERED_PROJECTS_TTL
+            {
+                return cached.clone();
+            }
+        }
+        let fresh = tokio::task::spawn_blocking(discover_registered_projects)
+            .await
+            .unwrap_or_default();
+        *self.registered_cache.lock().await = Some((Instant::now(), fresh.clone()));
+        fresh
+    }
+
     pub async fn list_projects(&self) -> Vec<ProjectGroup> {
         let sessions = self.sessions.read().await;
-        let pinned = self
-            .state_db
-            .lock()
-            .await
-            .list_pinned_projects()
-            .unwrap_or_default();
-        let registered = tokio::task::spawn_blocking(discover_registered_projects)
-            .await
-            .unwrap_or_default();
+        let pinned = self.pinned_projects.read().await.clone();
+        let registered = self.cached_registered_projects().await;
 
         let mut grouped: BTreeMap<String, ProjectGroup> = BTreeMap::new();
 
@@ -370,6 +390,8 @@ impl HubRuntime {
             &norm.display_path,
             &norm.project_name,
         )?;
+        self.record_pinned_in_memory(&norm.group_key, &norm.display_path, &norm.project_name)
+            .await;
         let projects = self.list_projects().await;
         self.event_bus
             .emit(
@@ -383,6 +405,94 @@ impl HubRuntime {
             .into_iter()
             .find(|g| g.key == norm.group_key)
             .ok_or_else(|| CoreError::InvalidPath(norm.display_path))
+    }
+
+    pub(crate) async fn record_pinned_in_memory(
+        &self,
+        key: &str,
+        display_path: &str,
+        name: &str,
+    ) {
+        let mut pinned = self.pinned_projects.write().await;
+        pinned.retain(|(k, _, _)| k != key);
+        pinned.push((
+            key.to_string(),
+            display_path.to_string(),
+            name.to_string(),
+        ));
+    }
+
+    /// Refreshes disk cache only when the file grew and returns the live weak `ETag`
+    /// under shared read locks without cloning `Vec<TimelineItem>`.
+    pub async fn peek_session_etag(&self, session_id: &str) -> Result<String, CoreError> {
+        let summary = self
+            .sessions
+            .read()
+            .await
+            .get(session_id)
+            .cloned()
+            .ok_or_else(|| CoreError::SessionNotFound(session_id.to_string()))?;
+        self.hydrate_disk_cache_if_grown(session_id).await;
+        let default_mode = self.settings.read().await.default_mode.clone();
+        let approvals_guard = self.pending_approvals.read().await;
+        let matching_approvals: Vec<&ApprovalRequest> = approvals_guard
+            .values()
+            .filter(|a| a.session_id == session_id)
+            .collect();
+        let live_guard = self.live.read().await;
+        Ok(compute_live_session_etag(
+            &summary,
+            live_guard.get(session_id),
+            &matching_approvals,
+            &default_mode,
+        ))
+    }
+
+    async fn hydrate_disk_cache_if_grown(&self, session_id: &str) {
+        let Some(path) = self
+            .vault_roots
+            .as_ref()
+            .and_then(|roots| roots.transcript_path(session_id))
+        else {
+            return;
+        };
+        let (already_loaded, cached_offset) = {
+            let live_map = self.live.read().await;
+            live_map
+                .get(session_id)
+                .map_or((false, 0), |e| (e.disk_cache_loaded, e.transcript_offset))
+        };
+        let file_len = std::fs::metadata(&path).map_or(0, |m| m.len());
+        if already_loaded && file_len == cached_offset {
+            return;
+        }
+        let read_offset = if already_loaded && file_len > cached_offset {
+            cached_offset
+        } else {
+            0
+        };
+        let path_clone = path.clone();
+        if let Ok(Ok(chunk)) =
+            tokio::task::spawn_blocking(move || read_transcript_file(&path_clone, read_offset))
+                .await
+        {
+            let mut live_map = self.live.write().await;
+            let entry = live_map.entry(session_id.to_string()).or_default();
+            if read_offset == 0 {
+                entry.cached_disk_items = chunk.items;
+            } else {
+                entry.cached_disk_items.extend(chunk.items);
+            }
+            entry.transcript_offset = chunk.stats.next_offset;
+            entry.disk_cache_loaded = true;
+            entry.next_step_index = entry
+                .cached_disk_items
+                .last()
+                .map_or(0, |i| i.step_index + 1);
+            if chunk.stats.latest_model.is_some() {
+                entry.cached_model = chunk.stats.latest_model;
+            }
+        }
     }
 
     pub async fn get_session_detail(&self, session_id: &str) -> Result<SessionDetail, CoreError> {
@@ -407,51 +517,7 @@ impl HubRuntime {
             .cloned()
             .ok_or_else(|| CoreError::SessionNotFound(session_id.to_string()))?;
 
-        // 1. Incremental O(1) disk cache hydration (only runs when file size changed)
-        if let Some(path) = self
-            .vault_roots
-            .as_ref()
-            .and_then(|roots| roots.transcript_path(session_id))
-        {
-            let (already_loaded, cached_offset) = {
-                let live_map = self.live.read().await;
-                live_map
-                    .get(session_id)
-                    .map_or((false, 0), |e| (e.disk_cache_loaded, e.transcript_offset))
-            };
-
-            let file_len = std::fs::metadata(&path).map_or(0, |m| m.len());
-            if !already_loaded || file_len != cached_offset {
-                let read_offset = if already_loaded && file_len > cached_offset {
-                    cached_offset
-                } else {
-                    0
-                };
-                let path_clone = path.clone();
-                if let Ok(Ok(chunk)) = tokio::task::spawn_blocking(move || {
-                    read_transcript_file(&path_clone, read_offset)
-                })
-                .await
-                {
-                    let mut live_map = self.live.write().await;
-                    let entry = live_map.entry(session_id.to_string()).or_default();
-                    if read_offset == 0 {
-                        entry.cached_disk_items = chunk.items;
-                    } else {
-                        entry.cached_disk_items.extend(chunk.items);
-                    }
-                    entry.transcript_offset = chunk.stats.next_offset;
-                    entry.disk_cache_loaded = true;
-                    entry.next_step_index = entry
-                        .cached_disk_items
-                        .last()
-                        .map_or(0, |i| i.step_index + 1);
-                    if chunk.stats.latest_model.is_some() {
-                        entry.cached_model = chunk.stats.latest_model;
-                    }
-                }
-            }
-        }
+        self.hydrate_disk_cache_if_grown(session_id).await;
 
         // 2. Zero-clone ETag check under shared read locks (no SQLite lock, no Vec clone!)
         let default_mode = self.settings.read().await.default_mode.clone();
