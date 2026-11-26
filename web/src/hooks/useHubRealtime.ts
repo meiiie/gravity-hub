@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
+import { sendNativeNotification, triggerNativeHaptic } from '../lib/nativeBridge';
 import type {
   ApprovalRequest,
   HubEvent,
@@ -394,6 +395,11 @@ export function useHubRealtime({
             case 'approval_requested':
               setApprovals((prev) => [...prev, payload.approval]);
               if (soundEnabledRef.current) playSoftChime();
+              triggerNativeHaptic('warning');
+              sendNativeNotification(
+                payload.approval.isQuestion ? 'Antigravity đang hỏi ý kiến' : 'Cần duyệt thao tác',
+                payload.approval.title
+              );
               window.requestAnimationFrame(() => followIfPinned(true));
               break;
             case 'approval_resolved':
@@ -403,6 +409,8 @@ export function useHubRealtime({
               setSending(false);
               resetStreamState();
               if (soundEnabledRef.current) playSoftChime();
+              triggerNativeHaptic('success');
+              sendNativeNotification('Antigravity đã hoàn tất', 'Lượt xử lý hiện tại đã xong.');
               break;
             case 'error':
               setSending(false);

@@ -6,6 +6,7 @@ import {
   type ConversationTurn,
 } from '../domain/turn-grouping';
 import type { ApprovalRequest, ToolCallInfo } from '../types';
+import { copyTextUniversal } from '../lib/nativeBridge';
 import { FileTypeBadge } from './FileTypeBadge';
 import { MarkdownView, prewarmMarkdownBlocks } from './MarkdownView';
 import {
@@ -39,7 +40,8 @@ function TurnFooter({ turn }: { turn: ConversationTurn }) {
       <button
         type="button"
         onClick={() => {
-          void navigator.clipboard?.writeText(combinedText).then(() => {
+          void copyTextUniversal(combinedText).then((ok) => {
+            if (!ok) return;
             setCopied(true);
             window.setTimeout(() => setCopied(false), 1500);
           });

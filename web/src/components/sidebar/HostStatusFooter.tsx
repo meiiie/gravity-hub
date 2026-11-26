@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { ChevronDown, QrCode, RefreshCw, Settings } from 'lucide-react';
 import { useDismissible } from '../../hooks/useDismissible';
+import { isNativeIosApp, openNativeHostSwitcher } from '../../lib/nativeBridge';
 import type { HubHealthResponse } from '../../types';
 
 export function HostStatusFooter({
@@ -100,12 +101,14 @@ export function HostStatusFooter({
                 type="button"
                 onClick={() => {
                   closeHostMenu();
-                  onOpenPairModal();
+                  if (!openNativeHostSwitcher()) {
+                    onOpenPairModal();
+                  }
                 }}
                 className="gh-pressable flex items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 py-1.5 text-[11.5px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
               >
                 <QrCode className="h-3.5 w-3.5" />
-                <span>Mã QR</span>
+                <span>{isNativeIosApp() ? 'Đổi máy chủ' : 'Mã QR'}</span>
               </button>
               <button
                 type="button"

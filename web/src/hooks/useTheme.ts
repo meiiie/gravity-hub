@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { syncNativeTheme } from '../lib/nativeBridge';
 
 export type ThemeMode = 'dark' | 'light';
 
@@ -23,6 +24,7 @@ export function useTheme() {
     if (meta) {
       meta.setAttribute('content', theme === 'dark' ? '#111114' : '#f6f6f8');
     }
+    syncNativeTheme(theme);
     try {
       window.localStorage.setItem(STORAGE_KEY, theme);
     } catch {
