@@ -75,6 +75,9 @@ export interface Messages {
     forward: string;
     forwardTitle: string;
     changedFiles: (count: number) => string;
+    changedFilesShort: (count: number) => string;
+    findInSession: string;
+    findInSessionAria: string;
     openInspector: string;
     closeInspector: string;
     toggleInspectorAria: string;
@@ -178,6 +181,17 @@ export interface Messages {
     thoughtBriefly: string;
     thoughtCount: (n: number) => string;
     workedSteps: (n: number) => string;
+    expandFull: string;
+    collapse: string;
+    zoomImage: string;
+    attachedImageAlt: (n: number) => string;
+    copyFilePath: (path: string) => string;
+    searchPlaceholder: string;
+    searchNoMatch: string;
+    searchPrev: string;
+    searchNext: string;
+    searchClose: string;
+    searchTurnBadge: (turnNumber: number) => string;
     verbs: {
       Analyzed: string;
       Edited: string;
@@ -313,6 +327,7 @@ export interface Messages {
     };
     shortcuts: {
       cmdPalette: string;
+      findInSession: string;
       focusComposer: string;
       newConv: string;
       toggleSidebar: string;

@@ -50,6 +50,9 @@ const MobilePairModal = lazy(() =>
 const SettingsModal = lazy(() =>
   import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
 );
+const SessionSearchBar = lazy(() =>
+  import('./components/SessionSearchBar').then((m) => ({ default: m.SessionSearchBar }))
+);
 
 interface NavEntry {
   view: MainViewKind;
@@ -149,6 +152,7 @@ export default function App() {
   } = useSidebarResize(desktopSidebarOpen);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [inspectorTab, setInspectorTab] = useState<'info' | 'changes'>('info');
+  const [sessionSearchOpen, setSessionSearchOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [pairModalOpen, setPairModalOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -453,6 +457,7 @@ export default function App() {
       setActiveView('session');
       setMobileShowContent(true);
       setActiveSessionId(sessionId);
+      setSessionSearchOpen(false);
       resetStreamState();
       if (recordHistory) pushNav({ view: 'session', sessionId });
 
@@ -614,6 +619,7 @@ export default function App() {
     onToggleDesktopSidebar: useCallback(() => setDesktopSidebarOpen((v) => !v), []),
     onToggleSettings: useCallback(() => setSettingsOpen((v) => !v), []),
     onToggleInspector: useCallback(() => setInspectorOpen((v) => !v), []),
+    onToggleSessionSearch: useCallback(() => setSessionSearchOpen((v) => !v), []),
     onNavigateHistory: navigateHistory,
     onJumpToBottomSmooth: jumpToBottomSmooth,
   });
@@ -923,10 +929,25 @@ export default function App() {
 
   const handleJumpToTurn = useCallback((turnIndex: number) => {
     setRevealTurnIndex(turnIndex);
-    window.requestAnimationFrame(() => {
-      document.getElementById(`turn-${turnIndex}`)?.scrollIntoView({ behavior: 'smooth' });
-    });
+    const scrollAndPulse = (attempt: number) => {
+      const el = document.getElementById(`turn-${turnIndex}`);
+      if (!el) {
+        if (attempt < 5) {
+          window.requestAnimationFrame(() => scrollAndPulse(attempt + 1));
+        }
+        return;
+      }
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      el.classList.remove('gh-turn-found');
+      void el.offsetWidth;
+      el.classList.add('gh-turn-found');
+      window.setTimeout(() => el.classList.remove('gh-turn-found'), 1350);
+    };
+    window.requestAnimationFrame(() => scrollAndPulse(0));
   }, []);
+
+  const handleToggleSessionSearch = useCallback(() => setSessionSearchOpen((v) => !v), []);
+  const handleCloseSessionSearch = useCallback(() => setSessionSearchOpen(false), []);
 
   // Stable callbacks & memoized objects so typing in Composer never re-renders Sidebar or TopBar
   const handleToggleDesktopSidebar = useCallback(() => setDesktopSidebarOpen((v) => !v), []);
@@ -1106,6 +1127,7 @@ export default function App() {
           canGoForward={navIdx < navHistory.length - 1}
           inspectorOpen={inspectorOpen}
           inspectorTab={inspectorTab}
+          sessionSearchOpen={sessionSearchOpen}
           theme={theme}
           onToggleTheme={handleToggleThemeWithSave}
           onToggleDesktopSidebar={handleToggleDesktopSidebar}
@@ -1113,6 +1135,7 @@ export default function App() {
           onBackToMobileInbox={handleBackToMobileInbox}
           onOpenChangesPanel={handleToggleChangesPanel}
           onToggleInspector={handleToggleInspectorInfo}
+          onToggleSessionSearch={handleToggleSessionSearch}
           onExportMarkdown={handleExportMarkdown}
           onSync={handleSyncVoid}
           onOpenPairModal={handleOpenPairModal}
@@ -1153,6 +1176,16 @@ export default function App() {
                 scrolledFromTop ? 'opacity-100' : 'opacity-0'
               }`}
             />
+          )}
+          {activeView === 'session' && sessionSearchOpen && detail && (
+            <Suspense fallback={null}>
+              <SessionSearchBar
+                open={sessionSearchOpen}
+                turns={turns}
+                onJumpToTurn={handleJumpToTurn}
+                onClose={handleCloseSessionSearch}
+              />
+            </Suspense>
           )}
           <div
             ref={scrollContainerRef}

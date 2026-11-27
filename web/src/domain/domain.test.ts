@@ -10,9 +10,11 @@ import {
 import { formatDuration, formatRelativeTime } from './time.ts';
 import { describeToolCall, parseUserMessageParts } from './tool-descriptor.ts';
 import {
+  estimateVisualLines,
   extractSessionFileChanges,
   extractThoughtHeadline,
   groupTimelineIntoTurns,
+  searchSessionTurns,
 } from './turn-grouping.ts';
 import type { AvailableModelInfo, ConfigOption, TimelineItem } from '../types.ts';
 
@@ -269,4 +271,57 @@ test('turn-grouping preserves chronological thought-tool interleaving and extrac
   assert.equal(seg.thoughtSteps[0].headline, 'Inspecting reissue.html for duplicate buttons.');
   assert.equal(seg.thoughtSteps[1].thoughtIndex, 2);
   assert.equal(seg.thoughtSteps[1].durationSec, 5);
+});
+
+test('estimateVisualLines and searchSessionTurns handle wrapped paragraphs and full-history lookup', () => {
+  assert.equal(estimateVisualLines('short line'), 1);
+  assert.equal(estimateVisualLines('a'.repeat(700)), 11);
+  assert.equal(estimateVisualLines('a'.repeat(850)), 13);
+
+  const items: TimelineItem[] = [
+    {
+      id: 'u1',
+      stepIndex: 0,
+      timestamp: '2026-11-27T10:00:00Z',
+      payload: { kind: 'user_message', text: 'Check SQLite WAL cache settings' },
+    },
+    {
+      id: 'a1',
+      stepIndex: 1,
+      timestamp: '2026-11-27T10:00:05Z',
+      payload: { kind: 'assistant_message', text: 'Updated SessionJsonCache with pre-compressed gzip.' },
+    },
+    {
+      id: 'u2',
+      stepIndex: 2,
+      timestamp: '2026-11-27T10:01:00Z',
+      payload: { kind: 'user_message', text: 'Now inspect auth token file' },
+    },
+    {
+      id: 'tc2',
+      stepIndex: 3,
+      timestamp: '2026-11-27T10:01:04Z',
+      payload: {
+        kind: 'tool_call',
+        tool: { id: 't2', name: 'read_file', input: { Path: 'crates/gravity-server/src/auth.rs' } },
+      },
+    },
+    {
+      id: 'a2',
+      stepIndex: 4,
+      timestamp: '2026-11-27T10:01:08Z',
+      payload: { kind: 'assistant_message', text: 'Verified bearer token header.' },
+    },
+  ];
+  const turns = groupTimelineIntoTurns(items);
+  const gzipHits = searchSessionTurns(turns, 'gzip');
+  assert.equal(gzipHits.length, 1);
+  assert.equal(gzipHits[0].turnIndex, 1);
+  assert.equal(gzipHits[0].source, 'assistant');
+  assert.ok(gzipHits[0].snippet.includes('gzip'));
+
+  const fileHits = searchSessionTurns(turns, 'auth.rs');
+  assert.equal(fileHits.length, 1);
+  assert.equal(fileHits[0].turnIndex, 2);
+  assert.equal(fileHits[0].source, 'tool');
 });

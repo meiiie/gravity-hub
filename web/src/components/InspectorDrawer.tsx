@@ -460,7 +460,7 @@ export const InspectorDrawer = memo(function InspectorDrawer({
                       className="flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
                     >
                       <span className="mt-0.5 font-mono text-[10.5px] tabular-nums text-[var(--ink-muted)]">
-                        {t.index + 1}.
+                        {t.index}.
                       </span>
                       <span className="line-clamp-2 min-w-0 flex-1 leading-snug">
                         {t.userMessage?.text}

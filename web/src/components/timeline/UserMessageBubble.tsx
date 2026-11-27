@@ -1,6 +1,7 @@
 import { memo, useMemo, useState } from 'react';
 import { Check, FileText } from 'lucide-react';
-import { parseUserMessageParts } from '../../domain/turn-grouping';
+import { estimateVisualLines, parseUserMessageParts } from '../../domain/turn-grouping';
+import { useI18n } from '../../i18n';
 import { copyTextUniversal } from '../../lib/nativeBridge';
 import { ImageLightbox } from './ImageLightbox';
 
@@ -11,11 +12,13 @@ export const UserMessageBubble = memo(function UserMessageBubble({
   text: string;
   images?: string[];
 }) {
+  const { m } = useI18n();
   const parts = useMemo(() => parseUserMessageParts(text), [text]);
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
-  const lineCount = useMemo(() => text.split('\n').length, [text]);
-  const isLong = text.length > 720 || lineCount > 11;
+  const visualLines = useMemo(() => estimateVisualLines(text), [text]);
+  // Only collapse genuinely long prompts (> 12 wrapped visual lines) so we never hide 1-2 lines behind a 1-line button.
+  const isLong = visualLines > 12;
   const [expanded, setExpanded] = useState(false);
 
   const imageList = images ?? [];
@@ -31,12 +34,12 @@ export const UserMessageBubble = memo(function UserMessageBubble({
               key={`${src}-${i}`}
               type="button"
               onClick={() => setLightboxIdx(i)}
-              title="Xem ảnh phóng to"
+              title={m.timeline.zoomImage}
               className="group relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] transition hover:border-[var(--border-strong)]"
             >
               <img
                 src={src}
-                alt={`Ảnh đính kèm ${i + 1}`}
+                alt={m.timeline.attachedImageAlt(i + 1)}
                 loading="lazy"
                 decoding="async"
                 className="h-16 w-24 sm:h-20 sm:w-28 object-cover transition duration-200 group-hover:scale-[1.04]"
@@ -57,7 +60,7 @@ export const UserMessageBubble = memo(function UserMessageBubble({
                 <button
                   key={`${part.path}-${idx}`}
                   type="button"
-                  title={`Sao chép đường dẫn: ${part.path}`}
+                  title={m.timeline.copyFilePath(part.path)}
                   onClick={() => {
                     void copyTextUniversal(part.path).then((ok) => {
                       if (!ok) return;
@@ -88,7 +91,7 @@ export const UserMessageBubble = memo(function UserMessageBubble({
               onClick={() => setExpanded((v) => !v)}
               className="mt-1.5 inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--ink-secondary)] transition hover:text-[var(--ink-primary)]"
             >
-              <span>{expanded ? 'Thu gọn' : `Xem đầy đủ (${lineCount} dòng)`}</span>
+              <span>{expanded ? m.timeline.collapse : m.timeline.expandFull}</span>
             </button>
           )}
         </div>

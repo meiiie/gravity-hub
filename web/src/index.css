@@ -824,3 +824,20 @@
   background: var(--ink-muted);
   background-clip: content-box;
 }
+
+/* Subtle accent highlight pulse when jumping to a turn via Ctrl+F search or Inspector outline */
+@keyframes gh-turn-highlight {
+  0% {
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--border-focus) 70%, transparent);
+    background-color: color-mix(in srgb, var(--border-focus) 7%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+    background-color: transparent;
+  }
+}
+
+.gh-turn-found {
+  border-radius: 14px;
+  animation: gh-turn-highlight 1.3s var(--ease-out-expo) both;
+}

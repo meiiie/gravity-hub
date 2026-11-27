@@ -78,12 +78,12 @@ export function CustomizationsView({
     [data, q]
   );
 
-  const tabs: { id: CustTab; label: string; count: number; icon: React.ReactNode }[] = [
-    { id: 'skills', label: m.customizations.tabs.skills, count: data?.skills.length ?? 0, icon: <Sparkles className="h-3.5 w-3.5" /> },
-    { id: 'plugins', label: m.customizations.tabs.plugins, count: data?.plugins.length ?? 0, icon: <Blocks className="h-3.5 w-3.5" /> },
-    { id: 'mcp', label: m.customizations.tabs.mcp, count: data?.mcpServers.length ?? 0, icon: <Plug className="h-3.5 w-3.5" /> },
-    { id: 'hooks', label: m.customizations.tabs.hooks, count: data?.hooks.length ?? 0, icon: <Webhook className="h-3.5 w-3.5" /> },
-    { id: 'rules', label: m.customizations.tabs.rules, count: data?.globalRulesLines ?? 0, icon: <BookOpen className="h-3.5 w-3.5" /> },
+  const tabs: { id: CustTab; label: string; badge: string; icon: React.ReactNode }[] = [
+    { id: 'skills', label: m.customizations.tabs.skills, badge: String(data?.skills.length ?? 0), icon: <Sparkles className="h-3.5 w-3.5" /> },
+    { id: 'plugins', label: m.customizations.tabs.plugins, badge: String(data?.plugins.length ?? 0), icon: <Blocks className="h-3.5 w-3.5" /> },
+    { id: 'mcp', label: m.customizations.tabs.mcp, badge: String(data?.mcpServers.length ?? 0), icon: <Plug className="h-3.5 w-3.5" /> },
+    { id: 'hooks', label: m.customizations.tabs.hooks, badge: String(data?.hooks.length ?? 0), icon: <Webhook className="h-3.5 w-3.5" /> },
+    { id: 'rules', label: m.customizations.tabs.rules, badge: m.customizations.linesCount(data?.globalRulesLines ?? 0), icon: <BookOpen className="h-3.5 w-3.5" /> },
   ];
 
   return (
@@ -131,7 +131,7 @@ export function CustomizationsView({
                 {t.icon}
                 <span>{t.label}</span>
                 <span className="rounded bg-[var(--bg-canvas)] px-1.5 py-0.2 font-mono text-[10.5px] tabular-nums text-[var(--ink-muted)]">
-                  {t.count}
+                  {t.badge}
                 </span>
               </button>
             );

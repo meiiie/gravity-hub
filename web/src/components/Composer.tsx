@@ -555,10 +555,10 @@ export const Composer = memo(function Composer({
     <div className="relative shrink-0 bg-[var(--bg-canvas)] px-4 sm:px-6 pt-1 pb-[max(0.95rem,env(safe-area-inset-bottom))] md:rounded-b-[12px]">
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 -top-6 h-6 bg-gradient-to-t from-[var(--bg-canvas)] to-transparent"
+        className="pointer-events-none absolute inset-x-0 -top-10 h-10 bg-gradient-to-t from-[var(--bg-canvas)] via-[var(--bg-canvas)]/75 to-transparent"
       />
       {floatingSlot && (
-        <div className="pointer-events-none absolute inset-x-0 -top-11 z-20 flex justify-center">
+        <div className="pointer-events-none absolute inset-x-0 -top-10 z-20 flex justify-center">
           {floatingSlot}
         </div>
       )}

@@ -10,6 +10,7 @@ export function useKeyboardNavigation({
   onToggleDesktopSidebar,
   onToggleSettings,
   onToggleInspector,
+  onToggleSessionSearch,
   onNavigateHistory,
   onJumpToBottomSmooth,
 }: {
@@ -21,6 +22,7 @@ export function useKeyboardNavigation({
   onToggleDesktopSidebar: () => void;
   onToggleSettings: () => void;
   onToggleInspector: () => void;
+  onToggleSessionSearch?: () => void;
   onNavigateHistory: (delta: -1 | 1) => void;
   onJumpToBottomSmooth: () => void;
 }) {
@@ -86,6 +88,9 @@ export function useKeyboardNavigation({
       if (key === 'k') {
         e.preventDefault();
         onToggleCommandPalette();
+      } else if (key === 'f' && activeView === 'session' && hasActiveDetail && onToggleSessionSearch) {
+        e.preventDefault();
+        onToggleSessionSearch();
       } else if (key === 'n') {
         e.preventDefault();
         onOpenNewConversation();
@@ -112,6 +117,7 @@ export function useKeyboardNavigation({
     onToggleDesktopSidebar,
     onToggleSettings,
     onToggleInspector,
+    onToggleSessionSearch,
     onNavigateHistory,
     onJumpToBottomSmooth,
   ]);

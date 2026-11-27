@@ -526,3 +526,114 @@ export function exportConversationMarkdown(
   }
   return lines.join('\n');
 }
+
+/**
+ * Estimates wrapped visual lines inside a ~68-char user message bubble so long single-line
+ * paragraphs are measured honestly and never collapsed to hide just 1-2 overflow lines.
+ */
+export function estimateVisualLines(text: string, charsPerLine = 68): number {
+  if (!text) return 0;
+  let total = 0;
+  for (const rawLine of text.split('\n')) {
+    total += Math.max(1, Math.ceil(rawLine.length / charsPerLine));
+  }
+  return total;
+}
+
+export interface SessionSearchMatch {
+  turnIndex: number;
+  snippet: string;
+  source: 'user' | 'assistant' | 'tool';
+}
+
+function buildMatchSnippet(raw: string, queryLower: string, maxLen = 96): string {
+  const compact = raw.replace(/\s+/g, ' ').trim();
+  const idx = compact.toLowerCase().indexOf(queryLower);
+  if (idx < 0) return compact.slice(0, maxLen);
+  const start = Math.max(0, idx - 26);
+  const end = Math.min(compact.length, start + maxLen);
+  const prefix = start > 0 ? '…' : '';
+  const suffix = end < compact.length ? '…' : '';
+  return `${prefix}${compact.slice(start, end)}${suffix}`;
+}
+
+/**
+ * Full-history conversation search across ALL turns (including unmounted/older turns),
+ * scanning user prompts, assistant replies, file paths, and tool commands.
+ */
+export function searchSessionTurns(
+  turns: ConversationTurn[],
+  query: string
+): SessionSearchMatch[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const matches: SessionSearchMatch[] = [];
+
+  for (const turn of turns) {
+    if (turn.userMessage?.text && turn.userMessage.text.toLowerCase().includes(q)) {
+      matches.push({
+        turnIndex: turn.index,
+        snippet: buildMatchSnippet(turn.userMessage.text, q),
+        source: 'user',
+      });
+      continue;
+    }
+
+    let matchedAssistant: string | null = null;
+    for (const seg of turn.segments) {
+      if (seg.kind === 'assistant' && seg.text.toLowerCase().includes(q)) {
+        matchedAssistant = seg.text;
+        break;
+      }
+      if (seg.kind === 'notice' && seg.text.toLowerCase().includes(q)) {
+        matchedAssistant = seg.text;
+        break;
+      }
+    }
+    if (matchedAssistant) {
+      matches.push({
+        turnIndex: turn.index,
+        snippet: buildMatchSnippet(matchedAssistant, q),
+        source: 'assistant',
+      });
+      continue;
+    }
+
+    let matchedTool: string | null = null;
+    for (const seg of turn.segments) {
+      if (seg.kind === 'activity') {
+        for (const step of seg.actionSteps) {
+          const hay = [
+            step.fileName,
+            step.detail,
+            step.editDiff?.filePath,
+            step.commandInfo?.command,
+            step.commandInfo?.summary,
+          ]
+            .filter(Boolean)
+            .join(' ');
+          if (hay.toLowerCase().includes(q)) {
+            matchedTool = hay;
+            break;
+          }
+        }
+        if (matchedTool) break;
+      } else if (seg.kind === 'subagent') {
+        const hay = `${seg.role} ${seg.prompt ?? ''}`;
+        if (hay.toLowerCase().includes(q)) {
+          matchedTool = hay;
+          break;
+        }
+      }
+    }
+    if (matchedTool) {
+      matches.push({
+        turnIndex: turn.index,
+        snippet: buildMatchSnippet(matchedTool, q),
+        source: 'tool',
+      });
+    }
+  }
+
+  return matches;
+}

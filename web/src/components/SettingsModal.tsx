@@ -143,7 +143,13 @@ export function SettingsModal({
   const savedTimerRef = useRef<number | null>(null);
   const navRef = useRef<HTMLElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const sheetDragStartRef = useRef<{ y: number; at: number } | null>(null);
+  const [sheetDragY, setSheetDragY] = useState(0);
   useFocusTrap(open, dialogRef);
+
+  useEffect(() => {
+    if (!open) setSheetDragY(0);
+  }, [open]);
 
   const fetchUsage = useCallback((refresh = false) => {
     if (!refresh && cachedSettingsUsage && Date.now() - cachedSettingsUsage.at < SETTINGS_USAGE_TTL_MS) {
@@ -248,6 +254,7 @@ export function SettingsModal({
     { keys: ['Ctrl', 'B'], desc: m.settings.shortcuts.toggleSidebar },
     { keys: ['Ctrl', '.'], desc: m.settings.shortcuts.toggleInspector },
     { keys: ['Ctrl', ','], desc: m.settings.shortcuts.openSettings },
+    { keys: ['Ctrl', 'F'], desc: m.settings.shortcuts.findInSession },
     { keys: ['Alt', '← / →'], desc: m.settings.shortcuts.navHistory },
     { keys: ['Alt', '↑ / ↓'], desc: m.settings.shortcuts.jumpTurns },
     { keys: ['↑ / ↓'], desc: m.settings.shortcuts.promptHistory },
@@ -269,11 +276,45 @@ export function SettingsModal({
         aria-modal="true"
         aria-label={m.settings.title}
         data-settings-dialog
-        className="gh-modal-responsive-in relative z-10 flex h-[88dvh] sm:h-[min(600px,86dvh)] w-full max-w-[780px] flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl bg-[var(--bg-elevated)] shadow-[var(--shadow-modal)] sm:flex-row"
+        style={
+          sheetDragY > 0
+            ? { transform: `translate3d(0, ${sheetDragY}px, 0)`, transition: 'none' }
+            : undefined
+        }
+        className="gh-modal-responsive-in relative z-10 flex h-[88dvh] sm:h-[min(600px,86dvh)] w-full max-w-[780px] flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl bg-[var(--bg-elevated)] shadow-[var(--shadow-modal)] transition-transform duration-200 ease-[var(--ease-out-expo)] sm:flex-row"
       >
         {/* Left Navigation */}
         <div className="relative shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] sm:w-[208px] sm:border-b-0 sm:border-r">
-          <div className="mx-auto mt-2 mb-0.5 h-1 w-9 rounded-full bg-[var(--border-strong)] sm:hidden" />
+          <div
+            data-settings-sheet-handle
+            onTouchStart={(e) => {
+              const y = e.touches[0]?.clientY;
+              if (y !== undefined) sheetDragStartRef.current = { y, at: performance.now() };
+            }}
+            onTouchMove={(e) => {
+              const start = sheetDragStartRef.current;
+              const y = e.touches[0]?.clientY;
+              if (!start || y === undefined) return;
+              const dy = Math.max(0, y - start.y);
+              setSheetDragY(dy);
+            }}
+            onTouchEnd={() => {
+              const start = sheetDragStartRef.current;
+              sheetDragStartRef.current = null;
+              if (!start) return;
+              const dt = Math.max(1, performance.now() - start.at);
+              const velocity = sheetDragY / dt;
+              if (sheetDragY > 84 || (sheetDragY > 36 && velocity > 0.45)) {
+                setSheetDragY(0);
+                onClose();
+              } else {
+                setSheetDragY(0);
+              }
+            }}
+            className="flex cursor-grab items-center justify-center pt-2 pb-1 active:cursor-grabbing sm:hidden"
+          >
+            <div className="h-1 w-10 rounded-full bg-[var(--border-strong)]" />
+          </div>
           <nav
             ref={navRef}
             role="tablist"

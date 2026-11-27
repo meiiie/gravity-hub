@@ -12,6 +12,7 @@ import {
   PanelRight,
   QrCode,
   RefreshCw,
+  Search,
   Settings,
   Sun,
 } from 'lucide-react';
@@ -36,6 +37,7 @@ export const TopBar = memo(function TopBar({
   canGoForward = false,
   inspectorOpen,
   inspectorTab,
+  sessionSearchOpen = false,
   theme,
   onToggleTheme,
   onToggleDesktopSidebar,
@@ -43,6 +45,7 @@ export const TopBar = memo(function TopBar({
   onBackToMobileInbox,
   onOpenChangesPanel,
   onToggleInspector,
+  onToggleSessionSearch,
   onExportMarkdown,
   onSync,
   onOpenPairModal,
@@ -60,6 +63,7 @@ export const TopBar = memo(function TopBar({
   canGoForward?: boolean;
   inspectorOpen: boolean;
   inspectorTab: 'info' | 'changes';
+  sessionSearchOpen?: boolean;
   theme: ThemeMode;
   onToggleTheme: () => void;
   onToggleDesktopSidebar: () => void;
@@ -67,6 +71,7 @@ export const TopBar = memo(function TopBar({
   onBackToMobileInbox: () => void;
   onOpenChangesPanel: () => void;
   onToggleInspector: () => void;
+  onToggleSessionSearch?: () => void;
   onExportMarkdown: () => void;
   onSync: () => void;
   onOpenPairModal: () => void;
@@ -176,19 +181,43 @@ export const TopBar = memo(function TopBar({
       <div className="flex shrink-0 items-center gap-1">
         {activeView === 'session' && summary && (
           <>
+            {onToggleSessionSearch && (
+              <button
+                type="button"
+                onClick={onToggleSessionSearch}
+                data-open-session-search
+                title={m.topBar.findInSession}
+                aria-label={m.topBar.findInSessionAria}
+                aria-pressed={sessionSearchOpen}
+                className={`inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-md transition ${
+                  sessionSearchOpen
+                    ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                    : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                <Search className="h-3.5 w-3.5" />
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onOpenChangesPanel}
+              data-topbar-changes
               title={m.topBar.changedFiles(changedFilesCount)}
               aria-label={m.topBar.changedFiles(changedFilesCount)}
-              className={`inline-flex h-8 sm:h-7 items-center gap-1 rounded-md px-2 text-[11.5px] font-mono tabular-nums transition ${
+              className={`inline-flex h-8 sm:h-7 items-center gap-1.5 rounded-md px-2 text-[11.5px] font-medium tabular-nums transition ${
                 inspectorOpen && inspectorTab === 'changes'
                   ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
                   : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
               }`}
             >
-              <FileDiff className="h-3.5 w-3.5" />
-              {changedFilesCount > 0 && <span>{changedFilesCount}</span>}
+              <FileDiff className="h-3.5 w-3.5 shrink-0" />
+              {changedFilesCount > 0 && (
+                <>
+                  <span className="hidden sm:inline">{m.topBar.changedFilesShort(changedFilesCount)}</span>
+                  <span className="font-mono sm:hidden">{changedFilesCount}</span>
+                </>
+              )}
             </button>
 
             <button
