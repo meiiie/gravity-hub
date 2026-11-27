@@ -285,22 +285,33 @@ export default function App() {
     [navIdx]
   );
 
-  // Auto-pair from `#token=...` or `?token=...` and scrub secret from URL immediately
+  // Auto-pair from `#token=...` or `?token=...` on initial load AND on hashchange (e.g. pasting URL into an open tab)
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+
+    const extractTokenFromUrl = (): string | null => {
+      const hashMatch = /^#token=([a-fA-F0-9]+)$/.exec(window.location.hash);
+      const searchParams = new URLSearchParams(window.location.search);
+      const queryToken = searchParams.get('token');
+      return (
+        hashMatch?.[1] ??
+        (queryToken && /^[a-fA-F0-9]+$/.test(queryToken) ? queryToken : null)
+      );
+    };
+
+    const scrubTokenFromUrl = () => {
+      const searchParams = new URLSearchParams(window.location.search);
+      searchParams.delete('token');
+      const nextSearch = searchParams.toString();
+      const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}`;
+      window.history.replaceState(null, '', cleanUrl);
+    };
+
+    const runPairIfPresent = async (fallbackToStatus: boolean) => {
       try {
-        const hashMatch = /^#token=([a-fA-F0-9]+)$/.exec(window.location.hash);
-        const searchParams = new URLSearchParams(window.location.search);
-        const queryToken = searchParams.get('token');
-        const extractedToken =
-          hashMatch?.[1] ??
-          (queryToken && /^[a-fA-F0-9]+$/.test(queryToken) ? queryToken : null);
+        const extractedToken = extractTokenFromUrl();
         if (extractedToken) {
-          searchParams.delete('token');
-          const nextSearch = searchParams.toString();
-          const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}`;
-          window.history.replaceState(null, '', cleanUrl);
+          scrubTokenFromUrl();
           await api.pair(extractedToken);
           if (!cancelled) {
             setAuthenticated(true);
@@ -308,20 +319,32 @@ export default function App() {
           }
           return;
         }
-        const st = await api.authStatus();
-        if (!cancelled) {
-          setAuthenticated(st.authenticated);
-          setAuthReady(true);
+        if (fallbackToStatus) {
+          const st = await api.authStatus();
+          if (!cancelled) {
+            setAuthenticated(st.authenticated);
+            setAuthReady(true);
+          }
         }
       } catch {
-        if (!cancelled) {
+        if (!cancelled && fallbackToStatus) {
           setAuthenticated(false);
           setAuthReady(true);
         }
       }
-    })();
+    };
+
+    void runPairIfPresent(true);
+
+    const onHashChange = () => {
+      if (extractTokenFromUrl()) {
+        void runPairIfPresent(false);
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
     return () => {
       cancelled = true;
+      window.removeEventListener('hashchange', onHashChange);
     };
   }, []);
 

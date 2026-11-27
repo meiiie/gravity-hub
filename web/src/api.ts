@@ -85,7 +85,15 @@ export interface InstallStepView {
   detail: string | null;
 }
 
+export interface SavedAppleAccount {
+  email: string;
+  displayName: string | null;
+  savedAt: string;
+  lastSignedAt: string | null;
+}
+
 export interface IosInstallJobSnapshot {
+  kind?: 'install' | 'login';
   phase: 'idle' | 'authenticating' | 'waiting_2fa' | 'provisioning' | 'signing' | 'installing' | 'done' | 'error';
   progressPct: number;
   message: string;
@@ -95,7 +103,10 @@ export interface IosInstallJobSnapshot {
   devmodeNeedsManualToggle: boolean;
   steps: InstallStepView[];
   twoFactor: TwoFactorPromptView | null;
+  errorCode?: string | null;
   error: string | null;
+  errorHint?: string | null;
+  errorDetail?: string | null;
   updatedAt: string;
 }
 
@@ -104,12 +115,22 @@ export interface IosInstallerStatusResponse {
   devices: ConnectedIosDevice[];
   ipa: LocalIpaInfo | null;
   job: IosInstallJobSnapshot;
+  savedAccount: SavedAppleAccount | null;
 }
 
 export const api = {
   authStatus: () => apiFetch<{ authenticated: boolean }>('/api/auth/status'),
   pairInfo: () => apiFetch<PairInfoResponse>('/api/auth/pair-info'),
   iosStatus: () => apiFetch<IosInstallerStatusResponse>('/api/ios/status'),
+  iosAccountLogin: (payload: { appleId: string; password: string }) =>
+    apiFetch<{ ok: boolean; job: IosInstallJobSnapshot }>('/api/ios/account/login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  iosAccountLogout: () =>
+    apiFetch<{ ok: boolean; savedAccount: null }>('/api/ios/account', {
+      method: 'DELETE',
+    }),
   iosRevealDevMode: (udid: string) =>
     apiFetch<{ ok: boolean; enabled: boolean; message: string }>('/api/ios/devmode/reveal', {
       method: 'POST',
@@ -135,7 +156,14 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ repo: repo?.trim() || undefined }),
     }),
-  iosInstallStart: (payload: { udid: string; appleId: string; password: string; ipaPath?: string }) =>
+  iosInstallStart: (payload: {
+    udid: string;
+    appleId?: string;
+    password?: string;
+    useSavedAccount?: boolean;
+    rememberAccount?: boolean;
+    ipaPath?: string;
+  }) =>
     apiFetch<{ ok: boolean; job: IosInstallJobSnapshot }>('/api/ios/install/start', {
       method: 'POST',
       body: JSON.stringify(payload),

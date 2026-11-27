@@ -26,9 +26,8 @@ export function PairingGate({ onAuthenticated }: { onAuthenticated: () => void }
   const [authError, setAuthError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = extractPairingToken(tokenInput);
+  const submitToken = async (rawValue: string) => {
+    const cleaned = extractPairingToken(rawValue);
     if (!cleaned || submitting) return;
     setAuthError(null);
     setSubmitting(true);
@@ -37,10 +36,20 @@ export function PairingGate({ onAuthenticated }: { onAuthenticated: () => void }
       setTokenInput('');
       onAuthenticated();
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : m.pairing.invalidToken);
+      const rawMsg = err instanceof Error ? err.message : '';
+      const friendly =
+        !rawMsg || rawMsg === 'UNAUTHORIZED' || /^HTTP 40[13]$/.test(rawMsg)
+          ? m.pairing.invalidToken
+          : rawMsg;
+      setAuthError(friendly);
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitToken(tokenInput);
   };
 
   return (
@@ -88,6 +97,14 @@ export function PairingGate({ onAuthenticated }: { onAuthenticated: () => void }
           type="password"
           value={tokenInput}
           onChange={(e) => setTokenInput(e.target.value)}
+          onPaste={(e) => {
+            const pasted = e.clipboardData.getData('text');
+            if (/(?:[?#&]token=)([a-fA-F0-9]{16,})/.test(pasted.trim())) {
+              e.preventDefault();
+              setTokenInput(pasted);
+              void submitToken(pasted);
+            }
+          }}
           placeholder={m.pairing.placeholder}
           autoFocus
           autoComplete="off"

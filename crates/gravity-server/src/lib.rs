@@ -130,6 +130,14 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/api/ios/status", get(ios_installer::api_ios_status))
         .route(
+            "/api/ios/account",
+            delete(ios_installer::api_ios_account_logout),
+        )
+        .route(
+            "/api/ios/account/login",
+            post(ios_installer::api_ios_account_login),
+        )
+        .route(
             "/api/ios/devmode/reveal",
             post(ios_installer::api_ios_reveal_devmode),
         )
