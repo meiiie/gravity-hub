@@ -5,6 +5,7 @@ import type {
   HubHealthResponse,
   HubSettings,
   ProjectGroup,
+  SavedPrompt,
   SessionDetail,
   SessionSummary,
   UsageSummaryResponse,
@@ -176,6 +177,28 @@ export const api = {
     apiFetch<HubSettings>('/api/settings', {
       method: 'PUT',
       body: JSON.stringify(settings),
+    }),
+  listPrompts: () => apiFetch<{ prompts: SavedPrompt[] }>('/api/prompts'),
+  createPrompt: (payload: { title?: string; content: string; pinned?: boolean }) =>
+    apiFetch<{ prompt: SavedPrompt }>('/api/prompts', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updatePrompt: (
+    id: string,
+    payload: { title?: string; content?: string; pinned?: boolean }
+  ) =>
+    apiFetch<{ prompt: SavedPrompt }>(`/api/prompts/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  usePrompt: (id: string) =>
+    apiFetch<{ prompt: SavedPrompt }>(`/api/prompts/${encodeURIComponent(id)}/use`, {
+      method: 'POST',
+    }),
+  deletePrompt: (id: string) =>
+    apiFetch<{ ok: boolean }>(`/api/prompts/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
     }),
   workspaceFiles: (cwd: string, q: string, signal?: AbortSignal) =>
     apiFetch<{ files: WorkspaceFileEntry[] }>(

@@ -31,6 +31,7 @@ import type {
   HubHealthResponse,
   HubSettings,
   ProjectGroup,
+  SavedPrompt,
   SessionDetail,
   SlashCommandInfo,
 } from './types';
@@ -43,6 +44,9 @@ const InspectorDrawer = lazy(() =>
 );
 const CustomizationsView = lazy(() =>
   import('./components/CustomizationsView').then((m) => ({ default: m.CustomizationsView }))
+);
+const PromptVaultView = lazy(() =>
+  import('./components/PromptVaultView').then((m) => ({ default: m.PromptVaultView }))
 );
 const MobilePairModal = lazy(() =>
   import('./components/MobilePairModal').then((m) => ({ default: m.MobilePairModal }))
@@ -153,6 +157,7 @@ export default function App() {
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [inspectorTab, setInspectorTab] = useState<'info' | 'changes'>('info');
   const [sessionSearchOpen, setSessionSearchOpen] = useState(false);
+  const [savedPrompts, setSavedPrompts] = useState<SavedPrompt[]>([]);
   const [commandOpen, setCommandOpen] = useState(false);
   const [pairModalOpen, setPairModalOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -342,10 +347,20 @@ export default function App() {
     }
   }, []);
 
+  const refreshSavedPrompts = useCallback(async () => {
+    try {
+      const res = await api.listPrompts();
+      setSavedPrompts(res.prompts);
+    } catch {
+      // ignore initial offline read errors
+    }
+  }, []);
+
   useEffect(() => {
     if (!authenticated) return;
     void refreshProjects();
     void refreshCustomizations();
+    void refreshSavedPrompts();
     api
       .getSettings()
       .then((s) => {
@@ -355,7 +370,7 @@ export default function App() {
         if (s.locale === 'vi' || s.locale === 'en') setLocale(s.locale);
       })
       .catch(() => undefined);
-  }, [authenticated, refreshProjects, refreshCustomizations, setTheme, setLocale]);
+  }, [authenticated, refreshProjects, refreshCustomizations, refreshSavedPrompts, setTheme, setLocale]);
 
   // If the daemon just started and is finishing its background ACP account catalog probe,
   // re-poll `/api/health` cleanly until live account models & tier are populated.
@@ -581,6 +596,23 @@ export default function App() {
     [pushNav, getScrollSnapshot]
   );
 
+  const openPromptVault = useCallback(
+    (recordHistory = true) => {
+      if (activeIdRef.current) {
+        scrollPosBySessionRef.current.set(activeIdRef.current, getScrollSnapshot());
+      }
+      setActiveView('prompts');
+      setMobileShowContent(true);
+      setInspectorOpen(false);
+      setSessionSearchOpen(false);
+      void refreshSavedPrompts();
+      if (recordHistory) {
+        pushNav({ view: 'prompts', sessionId: activeIdRef.current });
+      }
+    },
+    [pushNav, refreshSavedPrompts, getScrollSnapshot]
+  );
+
   const openCustomizations = useCallback(
     (recordHistory = true) => {
       if (activeIdRef.current) {
@@ -589,6 +621,7 @@ export default function App() {
       setActiveView('customizations');
       setMobileShowContent(true);
       setInspectorOpen(false);
+      setSessionSearchOpen(false);
       void refreshCustomizations();
       if (recordHistory) {
         pushNav({ view: 'customizations', sessionId: activeIdRef.current });
@@ -604,10 +637,11 @@ export default function App() {
       const entry = navHistory[targetIdx];
       setNavIdx(targetIdx);
       if (entry.view === 'session' && entry.sessionId) void openSession(entry.sessionId, false);
+      else if (entry.view === 'prompts') openPromptVault(false);
       else if (entry.view === 'customizations') openCustomizations(false);
       else openNewConversation(entry.projectKey ?? undefined, false);
     },
-    [navIdx, navHistory, openSession, openCustomizations, openNewConversation]
+    [navIdx, navHistory, openSession, openPromptVault, openCustomizations, openNewConversation]
   );
 
   useKeyboardNavigation({
@@ -949,6 +983,121 @@ export default function App() {
   const handleToggleSessionSearch = useCallback(() => setSessionSearchOpen((v) => !v), []);
   const handleCloseSessionSearch = useCallback(() => setSessionSearchOpen(false), []);
 
+  const savedPromptByContent = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of savedPrompts) {
+      map.set(p.content.trim(), p.id);
+    }
+    return map;
+  }, [savedPrompts]);
+
+  const handleToggleSavePrompt = useCallback(
+    (text: string, existingId: string | null) => {
+      const trimmed = text.trim();
+      if (!trimmed) return;
+      if (existingId) {
+        void api
+          .deletePrompt(existingId)
+          .then(() => {
+            setSavedPrompts((prev) => prev.filter((p) => p.id !== existingId));
+            showToast(m.prompts.removedToast, 'info');
+          })
+          .catch((err) => showToast(err instanceof Error ? err.message : m.errors.saveSettingsFailed));
+      } else {
+        void api
+          .createPrompt({ content: trimmed })
+          .then(({ prompt: created }) => {
+            setSavedPrompts((prev) => [created, ...prev.filter((p) => p.id !== created.id)]);
+            showToast(m.prompts.savedToast, 'info');
+          })
+          .catch((err) => showToast(err instanceof Error ? err.message : m.errors.saveSettingsFailed));
+      }
+    },
+    [showToast, m.prompts.removedToast, m.prompts.savedToast, m.errors.saveSettingsFailed]
+  );
+
+  const handleCreateSavedPrompt = useCallback(
+    async (title: string | undefined, content: string) => {
+      try {
+        const { prompt: created } = await api.createPrompt({ title, content });
+        setSavedPrompts((prev) => [created, ...prev.filter((p) => p.id !== created.id)]);
+        showToast(m.prompts.savedToast, 'info');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : m.errors.saveSettingsFailed);
+      }
+    },
+    [showToast, m.prompts.savedToast, m.errors.saveSettingsFailed]
+  );
+
+  const handleUpdateSavedPrompt = useCallback(
+    async (id: string, patch: { title?: string; content?: string; pinned?: boolean }) => {
+      try {
+        const { prompt: updated } = await api.updatePrompt(id, patch);
+        setSavedPrompts((prev) => {
+          const next = prev.map((p) => (p.id === id ? updated : p));
+          next.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt));
+          return next;
+        });
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : m.errors.saveSettingsFailed);
+      }
+    },
+    [showToast, m.errors.saveSettingsFailed]
+  );
+
+  const handleDeleteSavedPrompt = useCallback(
+    async (id: string) => {
+      try {
+        await api.deletePrompt(id);
+        setSavedPrompts((prev) => prev.filter((p) => p.id !== id));
+        showToast(m.prompts.removedToast, 'info');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : m.errors.saveSettingsFailed);
+      }
+    },
+    [showToast, m.prompts.removedToast, m.errors.saveSettingsFailed]
+  );
+
+  const handleInsertSavedPrompt = useCallback(
+    (item: SavedPrompt) => {
+      const targetKey = activeSessionId ?? '__new__';
+      draftsByKeyRef.current[targetKey] = item.content;
+      setPrompt(item.content);
+      if (activeSessionId) setActiveView('session');
+      else openNewConversation();
+      void api
+        .usePrompt(item.id)
+        .then(({ prompt: updated }) => {
+          setSavedPrompts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+        })
+        .catch(() => undefined);
+      window.requestAnimationFrame(() => {
+        const ta = document.querySelector<HTMLTextAreaElement>('main textarea');
+        if (ta) {
+          ta.focus();
+          ta.setSelectionRange(item.content.length, item.content.length);
+        }
+      });
+    },
+    [activeSessionId, openNewConversation]
+  );
+
+  const handleReusePromptText = useCallback(
+    (text: string) => {
+      const targetKey = activeSessionId ?? '__new__';
+      draftsByKeyRef.current[targetKey] = text;
+      setPrompt(text);
+      window.requestAnimationFrame(() => {
+        const ta = document.querySelector<HTMLTextAreaElement>('main textarea');
+        if (ta) {
+          ta.focus();
+          ta.setSelectionRange(text.length, text.length);
+        }
+      });
+    },
+    [activeSessionId]
+  );
+
   // Stable callbacks & memoized objects so typing in Composer never re-renders Sidebar or TopBar
   const handleToggleDesktopSidebar = useCallback(() => setDesktopSidebarOpen((v) => !v), []);
   const handleOpenCommandPalette = useCallback(() => setCommandOpen(true), []);
@@ -1022,9 +1171,11 @@ export default function App() {
       health={health}
       activeView={activeView}
       activeSessionId={activeSessionId}
+      savedPromptsCount={savedPrompts.length}
       wsConnected={wsConnected}
       onToggleDesktopSidebar={handleToggleDesktopSidebar}
       onOpenNewConversation={openNewConversation}
+      onOpenPromptVault={openPromptVault}
       onOpenCustomizations={openCustomizations}
       onSelectSession={handleSelectSessionCb}
       onPrefetchSession={prefetchSession}
@@ -1209,14 +1360,34 @@ export default function App() {
                 onAddImages={handleAddImages}
                 onRemoveImage={(idx) => setImages((prev) => prev.filter((_, i) => i !== idx))}
                 slashCommands={mergedSlashCommands}
+                savedPrompts={savedPrompts}
                 defaultMode={settings.defaultMode}
                 enterToSend={settings.enterToSend}
                 draftConfig={draftConfig}
                 onDraftConfigChange={updateDraftConfig}
                 creating={sending}
                 onSubmitNew={() => void handleSubmitNewConversation()}
+                onSelectSavedPrompt={handleInsertSavedPrompt}
+                onOpenPromptVault={openPromptVault}
                 onOpenUsage={() => openSettings('models')}
               />
+            ) : activeView === 'prompts' ? (
+              <Suspense
+                fallback={
+                  <div className="flex h-full items-center justify-center text-[13px] text-[var(--ink-muted)]">
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    {m.prompts.title}
+                  </div>
+                }
+              >
+                <PromptVaultView
+                  prompts={savedPrompts}
+                  onCreate={handleCreateSavedPrompt}
+                  onUpdate={handleUpdateSavedPrompt}
+                  onDelete={handleDeleteSavedPrompt}
+                  onUse={handleInsertSavedPrompt}
+                />
+              </Suspense>
             ) : activeView === 'customizations' ? (
               <Suspense
                 fallback={
@@ -1276,6 +1447,9 @@ export default function App() {
                   revealTurnIndex={revealTurnIndex}
                   scrollContainerRef={scrollContainerRef}
                   approvals={approvals}
+                  savedPromptByContent={savedPromptByContent}
+                  onToggleSavePrompt={handleToggleSavePrompt}
+                  onReusePrompt={handleReusePromptText}
                   onRespondApproval={handleApproval}
                   onOpenChanges={handleOpenChangesDrawer}
                 />
@@ -1295,6 +1469,7 @@ export default function App() {
               configOptions={detail?.configOptions ?? []}
               availableModels={health?.availableModels}
               slashCommands={mergedSlashCommands}
+              savedPrompts={savedPrompts}
               contextPct={contextPct}
               usageInfo={composerUsageInfo}
               activeCwd={detail?.summary.projectPath}
@@ -1318,6 +1493,8 @@ export default function App() {
               onCancel={() => void handleCancel()}
               onConfigChange={(opt, val) => void handleConfigChange(opt, val)}
               onSelectModelAndEffort={(m, tl) => void handleModelAndEffortChange(m, tl)}
+              onSelectSavedPrompt={handleInsertSavedPrompt}
+              onOpenPromptVault={openPromptVault}
               onOpenUsageInspector={handleOpenSettingsModels}
             />
           )}
@@ -1382,13 +1559,16 @@ export default function App() {
             open={commandOpen}
             projects={projects}
             skills={mergedSlashCommands}
+            savedPrompts={savedPrompts}
             theme={theme}
             onClose={() => setCommandOpen(false)}
             onSelectSession={(id) => void openSession(id)}
             onOpenNewConversation={(pk) => openNewConversation(pk)}
+            onOpenPromptVault={() => openPromptVault()}
             onOpenCustomizations={() => openCustomizations()}
             onOpenSettings={() => openSettings('general')}
             onOpenUsage={() => openSettings('models')}
+            onUseSavedPrompt={handleInsertSavedPrompt}
             onUseSkill={(skillName) => {
               const targetKey = activeSessionId ?? '__new__';
               draftsByKeyRef.current[targetKey] = `/${skillName} `;

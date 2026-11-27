@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bookmark,
   FolderPlus,
   Gauge,
   Globe,
@@ -18,10 +19,10 @@ import { formatRelativeTime } from '../domain/turn-grouping';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import type { ThemeMode } from '../hooks/useTheme';
 import { useI18n } from '../i18n';
-import type { ProjectGroup, SessionSummary, SlashCommandInfo } from '../types';
+import type { ProjectGroup, SavedPrompt, SessionSummary, SlashCommandInfo } from '../types';
 import { StatusGlyph } from './StatusGlyph';
 
-type PaletteKind = 'session' | 'project' | 'skill' | 'action';
+type PaletteKind = 'session' | 'prompt' | 'project' | 'skill' | 'action';
 
 interface PaletteItem {
   id: string;
@@ -54,14 +55,17 @@ export function CommandPalette({
   open,
   projects,
   skills = [],
+  savedPrompts = [],
   theme,
   onClose,
   onSelectSession,
   onOpenNewConversation,
+  onOpenPromptVault,
   onOpenCustomizations,
   onOpenSettings,
   onOpenUsage,
   onUseSkill,
+  onUseSavedPrompt,
   onToggleTheme,
   onToggleLocale,
   onOpenPairModal,
@@ -70,14 +74,17 @@ export function CommandPalette({
   open: boolean;
   projects: ProjectGroup[];
   skills?: SlashCommandInfo[];
+  savedPrompts?: SavedPrompt[];
   theme: ThemeMode;
   onClose: () => void;
   onSelectSession: (id: string) => void;
   onOpenNewConversation: (projectKey?: string) => void;
+  onOpenPromptVault?: () => void;
   onOpenCustomizations: () => void;
   onOpenSettings: () => void;
   onOpenUsage?: () => void;
   onUseSkill?: (skillName: string) => void;
+  onUseSavedPrompt?: (prompt: SavedPrompt) => void;
   onToggleTheme: () => void;
   onToggleLocale?: () => void;
   onOpenPairModal: () => void;
@@ -173,6 +180,28 @@ export function CommandPalette({
             }))
         : [];
 
+    const promptItems: PaletteItem[] =
+      onUseSavedPrompt && savedPrompts.length > 0
+        ? savedPrompts
+            .filter(
+              (pr) =>
+                !q ||
+                pr.title.toLowerCase().includes(q) ||
+                pr.content.toLowerCase().includes(q)
+            )
+            .slice(0, q ? 5 : 3)
+            .map((pr) => ({
+              id: `pr-${pr.id}`,
+              label: pr.title,
+              sublabel: pr.content.replace(/\s+/g, ' ').slice(0, 60),
+              kind: 'prompt' as const,
+              onSelect: () => {
+                onClose();
+                onUseSavedPrompt(pr);
+              },
+            }))
+        : [];
+
     const actions: PaletteItem[] = [
       {
         id: 'act-new',
@@ -185,6 +214,20 @@ export function CommandPalette({
           onOpenNewConversation();
         },
       },
+      ...(onOpenPromptVault
+        ? [
+            {
+              id: 'act-prompts',
+              label: m.sidebar.promptVault,
+              sublabel: m.palette.actPromptsSub,
+              kind: 'action' as const,
+              onSelect: () => {
+                onClose();
+                onOpenPromptVault();
+              },
+            },
+          ]
+        : []),
       ...(onOpenUsage
         ? [
             {
@@ -270,20 +313,23 @@ export function CommandPalette({
       (act) => !q || act.label.toLowerCase().includes(q) || act.sublabel.toLowerCase().includes(q)
     );
 
-    return [...sessions.slice(0, 8), ...projectItems, ...skillItems, ...matchedActions];
+    return [...sessions.slice(0, 8), ...promptItems, ...projectItems, ...skillItems, ...matchedActions];
   }, [
     projects,
     skills,
+    savedPrompts,
     query,
     theme,
     locale,
     m,
     onSelectSession,
     onOpenNewConversation,
+    onOpenPromptVault,
     onOpenCustomizations,
     onOpenSettings,
     onOpenUsage,
     onUseSkill,
+    onUseSavedPrompt,
     onToggleTheme,
     onToggleLocale,
     onOpenPairModal,
@@ -391,12 +437,16 @@ export function CommandPalette({
                   >
                     {item.session ? (
                       <StatusGlyph status={item.session.status} showIdle />
+                    ) : item.kind === 'prompt' ? (
+                      <Bookmark className="h-3.5 w-3.5 shrink-0 text-[var(--status-approval)]" />
                     ) : item.kind === 'project' ? (
                       <FolderPlus className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
                     ) : item.kind === 'skill' ? (
                       <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--ink-code-inline)]" />
                     ) : item.id === 'act-new' ? (
                       <Plus className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
+                    ) : item.id === 'act-prompts' ? (
+                      <Bookmark className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
                     ) : item.id === 'act-usage' ? (
                       <Gauge className="h-3.5 w-3.5 shrink-0 text-[var(--status-success)]" />
                     ) : item.id === 'act-cust' ? (

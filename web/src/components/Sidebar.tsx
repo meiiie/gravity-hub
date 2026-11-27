@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FolderPlus, ListFilter, Plus, Search } from 'lucide-react';
+import { Bookmark, FolderPlus, ListFilter, Plus, Search } from 'lucide-react';
 import { useDismissible } from '../hooks/useDismissible';
 import { useI18n } from '../i18n';
 import type { HubHealthResponse, ProjectGroup } from '../types';
@@ -7,7 +7,7 @@ import { HostStatusFooter } from './sidebar/HostStatusFooter';
 import { ProjectGroupRow } from './sidebar/ProjectGroupRow';
 import { CustomizationsIcon, SidebarToggleIcon } from './sidebar/SidebarIcons';
 
-export type MainViewKind = 'new' | 'session' | 'customizations';
+export type MainViewKind = 'new' | 'session' | 'prompts' | 'customizations';
 
 const COLLAPSED_STORAGE_KEY = 'gh_sidebar_collapsed_v1';
 
@@ -27,9 +27,11 @@ export const Sidebar = memo(function Sidebar({
   health,
   activeView,
   activeSessionId,
+  savedPromptsCount = 0,
   wsConnected,
   onToggleDesktopSidebar,
   onOpenNewConversation,
+  onOpenPromptVault,
   onOpenCustomizations,
   onSelectSession,
   onPrefetchSession,
@@ -45,9 +47,11 @@ export const Sidebar = memo(function Sidebar({
   health: HubHealthResponse | null;
   activeView: MainViewKind;
   activeSessionId: string | null;
+  savedPromptsCount?: number;
   wsConnected: boolean;
   onToggleDesktopSidebar: () => void;
   onOpenNewConversation: (projectKey?: string) => void;
+  onOpenPromptVault: () => void;
   onOpenCustomizations: () => void;
   onSelectSession: (sessionId: string) => void;
   onPrefetchSession?: (sessionId: string) => void;
@@ -350,6 +354,25 @@ export const Sidebar = memo(function Sidebar({
         >
           <Plus strokeWidth={1.85} className="h-[15px] w-[15px] text-[var(--ink-secondary)]" />
           <span>{m.sidebar.newConversation}</span>
+        </button>
+
+        <button
+          type="button"
+          data-open-prompt-vault
+          onClick={onOpenPromptVault}
+          className={`gh-pressable-subtle flex h-[32px] w-full items-center gap-2.5 rounded-[8px] px-2.5 text-[13px] ${
+            activeView === 'prompts'
+              ? 'bg-[var(--bg-sidebar-active)] font-medium text-[var(--ink-primary)]'
+              : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--ink-primary)]'
+          }`}
+        >
+          <Bookmark className="h-[15px] w-[15px] text-[var(--ink-muted)]" />
+          <span className="min-w-0 flex-1 truncate text-left">{m.sidebar.promptVault}</span>
+          {savedPromptsCount > 0 && (
+            <span className="font-mono text-[10.5px] tabular-nums text-[var(--ink-muted)]">
+              {savedPromptsCount}
+            </span>
+          )}
         </button>
 
         <button

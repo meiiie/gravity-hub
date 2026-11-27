@@ -39,6 +39,7 @@ export interface Messages {
     quickSearch: string;
     quickSearchTitle: string;
     newConversation: string;
+    promptVault: string;
     customizations: string;
     projects: string;
     filterSources: string;
@@ -110,6 +111,10 @@ export interface Messages {
     removeImage: string;
     attachImage: string;
     attachImageTitle: string;
+    savedPromptsTitle: string;
+    savedPromptsSearch: string;
+    savedPromptsEmpty: string;
+    managePrompts: string;
     loadingModels: string;
     stopVoice: string;
     startVoice: string;
@@ -186,6 +191,11 @@ export interface Messages {
     zoomImage: string;
     attachedImageAlt: (n: number) => string;
     copyFilePath: (path: string) => string;
+    savePrompt: string;
+    savedPrompt: string;
+    unsavePromptTitle: string;
+    copyPrompt: string;
+    reusePrompt: string;
     searchPlaceholder: string;
     searchNoMatch: string;
     searchPrev: string;
@@ -365,6 +375,28 @@ export interface Messages {
     linesCount: (n: number) => string;
     emptyRules: string;
   };
+  prompts: {
+    title: string;
+    subtitle: string;
+    newPrompt: string;
+    searchPlaceholder: string;
+    emptyTitle: string;
+    emptyHint: string;
+    noMatch: (q: string) => string;
+    titlePlaceholder: string;
+    contentPlaceholder: string;
+    save: string;
+    cancel: string;
+    useNow: string;
+    pin: string;
+    unpin: string;
+    edit: string;
+    delete: string;
+    confirmDelete: string;
+    usedCount: (n: number) => string;
+    savedToast: string;
+    removedToast: string;
+  };
   palette: {
     ariaLabel: string;
     placeholder: string;
@@ -372,11 +404,13 @@ export interface Messages {
     noResults: (q: string) => string;
     sections: {
       session: string;
+      prompt: string;
       project: string;
       skill: string;
       action: string;
     };
     actNewSub: string;
+    actPromptsSub: string;
     actUsageSub: string;
     actCustSub: string;
     actSettingsSub: string;

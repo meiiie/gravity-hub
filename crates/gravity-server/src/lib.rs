@@ -93,6 +93,15 @@ pub fn build_router(state: AppState) -> Router {
             "/api/settings",
             get(handlers::api_get_settings).put(handlers::api_update_settings),
         )
+        .route(
+            "/api/prompts",
+            get(handlers::api_list_prompts).post(handlers::api_create_prompt),
+        )
+        .route(
+            "/api/prompts/{id}",
+            axum::routing::put(handlers::api_update_prompt).delete(handlers::api_delete_prompt),
+        )
+        .route("/api/prompts/{id}/use", post(handlers::api_use_prompt))
         .route("/api/workspace/files", get(handlers::api_workspace_files))
         .route("/api/workspace/git", get(handlers::api_workspace_git))
         .route("/api/sync", post(handlers::api_sync))

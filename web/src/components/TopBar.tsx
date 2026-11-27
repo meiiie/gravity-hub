@@ -166,6 +166,10 @@ export const TopBar = memo(function TopBar({
               {summary.title}
             </h1>
           </>
+        ) : activeView === 'prompts' ? (
+          <span className="text-[13.5px] font-semibold tracking-tight text-[var(--ink-primary)]">
+            {m.sidebar.promptVault}
+          </span>
         ) : activeView === 'customizations' ? (
           <span className="text-[13.5px] font-semibold tracking-tight text-[var(--ink-primary)]">
             {m.sidebar.customizations}

@@ -181,6 +181,9 @@ const TurnSection = memo(function TurnSection({
   hasBackgroundTasks,
   autoExpandActive,
   showThoughtsByDefault,
+  savedPromptId,
+  onToggleSavePrompt,
+  onReusePrompt,
   onOpenChanges,
 }: {
   turn: ConversationTurn;
@@ -189,6 +192,9 @@ const TurnSection = memo(function TurnSection({
   hasBackgroundTasks: boolean;
   autoExpandActive: boolean;
   showThoughtsByDefault: boolean;
+  savedPromptId: string | null;
+  onToggleSavePrompt?: (text: string, savedPromptId: string | null) => void;
+  onReusePrompt?: (text: string) => void;
   onOpenChanges: () => void;
 }) {
   const { m } = useI18n();
@@ -201,7 +207,13 @@ const TurnSection = memo(function TurnSection({
       className={`space-y-3 scroll-mt-16 ${isLastTurn ? '' : 'gh-turn-section'}`}
     >
       {turn.userMessage && (
-        <UserMessageBubble text={turn.userMessage.text} images={turn.userMessage.images} />
+        <UserMessageBubble
+          text={turn.userMessage.text}
+          images={turn.userMessage.images}
+          savedPromptId={savedPromptId}
+          onToggleSavePrompt={onToggleSavePrompt}
+          onReusePrompt={onReusePrompt}
+        />
       )}
 
       {turn.segments.map((seg, sIdx) => {
@@ -266,6 +278,9 @@ const VisibleTurnsList = memo(function VisibleTurnsList({
   hasBackgroundTasks,
   autoExpandActive,
   showThoughtsByDefault,
+  savedPromptByContent,
+  onToggleSavePrompt,
+  onReusePrompt,
   onOpenChanges,
 }: {
   visibleTurns: ConversationTurn[];
@@ -273,6 +288,9 @@ const VisibleTurnsList = memo(function VisibleTurnsList({
   hasBackgroundTasks: boolean;
   autoExpandActive: boolean;
   showThoughtsByDefault: boolean;
+  savedPromptByContent?: Map<string, string>;
+  onToggleSavePrompt?: (text: string, savedPromptId: string | null) => void;
+  onReusePrompt?: (text: string) => void;
   onOpenChanges: () => void;
 }) {
   return (
@@ -286,6 +304,13 @@ const VisibleTurnsList = memo(function VisibleTurnsList({
           hasBackgroundTasks={hasBackgroundTasks}
           autoExpandActive={autoExpandActive}
           showThoughtsByDefault={showThoughtsByDefault}
+          savedPromptId={
+            turn.userMessage?.text
+              ? (savedPromptByContent?.get(turn.userMessage.text.trim()) ?? null)
+              : null
+          }
+          onToggleSavePrompt={onToggleSavePrompt}
+          onReusePrompt={onReusePrompt}
           onOpenChanges={onOpenChanges}
         />
       ))}
@@ -363,6 +388,9 @@ export const TurnTimeline = memo(function TurnTimeline({
   revealTurnIndex = null,
   scrollContainerRef,
   approvals,
+  savedPromptByContent,
+  onToggleSavePrompt,
+  onReusePrompt,
   onRespondApproval,
   onOpenChanges,
 }: {
@@ -378,6 +406,9 @@ export const TurnTimeline = memo(function TurnTimeline({
   revealTurnIndex?: number | null;
   scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
   approvals: ApprovalRequest[];
+  savedPromptByContent?: Map<string, string>;
+  onToggleSavePrompt?: (text: string, savedPromptId: string | null) => void;
+  onReusePrompt?: (text: string) => void;
   onRespondApproval: (requestId: string, optionId: string | null, cancelled: boolean) => void;
   onOpenChanges: () => void;
 }) {
@@ -504,6 +535,9 @@ export const TurnTimeline = memo(function TurnTimeline({
         hasBackgroundTasks={hasBackgroundTasks}
         autoExpandActive={autoExpandActive}
         showThoughtsByDefault={showThoughtsByDefault}
+        savedPromptByContent={savedPromptByContent}
+        onToggleSavePrompt={onToggleSavePrompt}
+        onReusePrompt={onReusePrompt}
         onOpenChanges={onOpenChanges}
       />
 

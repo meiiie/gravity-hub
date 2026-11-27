@@ -260,6 +260,16 @@ export interface HubSettings {
   greetingName?: string;
 }
 
+export interface SavedPrompt {
+  id: string;
+  title: string;
+  content: string;
+  pinned: boolean;
+  useCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface CreateSessionPayload {
   cwd: string;
   initialPrompt?: string;

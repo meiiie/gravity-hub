@@ -304,6 +304,52 @@ impl HubRuntime {
         Ok(settings)
     }
 
+    pub async fn list_saved_prompts(&self) -> Result<Vec<gravity_protocol::SavedPrompt>, CoreError> {
+        Ok(self.state_db.lock().await.list_saved_prompts()?)
+    }
+
+    pub async fn create_saved_prompt(
+        &self,
+        title: Option<String>,
+        content: String,
+        pinned: bool,
+    ) -> Result<gravity_protocol::SavedPrompt, CoreError> {
+        if content.trim().is_empty() {
+            return Err(CoreError::InvalidPath("Prompt content cannot be empty".to_string()));
+        }
+        Ok(self
+            .state_db
+            .lock()
+            .await
+            .create_saved_prompt(title.as_deref(), &content, pinned)?)
+    }
+
+    pub async fn update_saved_prompt(
+        &self,
+        id: &str,
+        title: Option<String>,
+        content: Option<String>,
+        pinned: Option<bool>,
+    ) -> Result<Option<gravity_protocol::SavedPrompt>, CoreError> {
+        Ok(self.state_db.lock().await.update_saved_prompt(
+            id,
+            title.as_deref(),
+            content.as_deref(),
+            pinned,
+        )?)
+    }
+
+    pub async fn use_saved_prompt(
+        &self,
+        id: &str,
+    ) -> Result<Option<gravity_protocol::SavedPrompt>, CoreError> {
+        Ok(self.state_db.lock().await.increment_prompt_use(id)?)
+    }
+
+    pub async fn delete_saved_prompt(&self, id: &str) -> Result<bool, CoreError> {
+        Ok(self.state_db.lock().await.delete_saved_prompt(id)?)
+    }
+
     pub async fn customizations(&self) -> CustomizationsResponse {
         let roots = self.vault_roots.clone();
         tokio::task::spawn_blocking(move || load_customizations(roots.as_ref()))

@@ -1,0 +1,123 @@
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { ArrowUpRight, Bookmark, Pin, Search } from 'lucide-react';
+import { useDismissible } from '../../hooks/useDismissible';
+import { useI18n } from '../../i18n';
+import type { SavedPrompt } from '../../types';
+
+export function PromptVaultPopover({
+  prompts,
+  onSelect,
+  onOpenVault,
+}: {
+  prompts: SavedPrompt[];
+  onSelect: (prompt: SavedPrompt) => void;
+  onOpenVault: () => void;
+}) {
+  const { m } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const close = useCallback(() => {
+    setOpen(false);
+    setQuery('');
+  }, []);
+  useDismissible(open, close, rootRef);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return prompts.slice(0, 12);
+    return prompts
+      .filter((p) => p.title.toLowerCase().includes(q) || p.content.toLowerCase().includes(q))
+      .slice(0, 12);
+  }, [prompts, query]);
+
+  return (
+    <div ref={rootRef} className="relative">
+      <button
+        type="button"
+        data-composer-prompts-btn
+        onClick={() => setOpen((v) => !v)}
+        title={m.composer.savedPromptsTitle}
+        aria-label={m.composer.savedPromptsTitle}
+        aria-expanded={open}
+        className={`relative inline-flex h-8 w-8 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-lg transition ${
+          open
+            ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+            : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+        }`}
+      >
+        <Bookmark className="h-3.5 w-3.5" />
+        {prompts.length > 0 && (
+          <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-[#3b82f6]" />
+        )}
+      </button>
+
+      {open && (
+        <div
+          data-composer-prompts-popover
+          className="gh-popover-in absolute left-0 bottom-full mb-2 z-40 w-[min(316px,calc(100vw-2rem))] overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] shadow-[var(--shadow-popover)]"
+        >
+          {prompts.length > 3 && (
+            <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] px-2.5 py-1.5">
+              <Search className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
+              <input
+                type="text"
+                autoFocus
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={m.composer.savedPromptsSearch}
+                className="min-w-0 flex-1 bg-transparent text-[16px] sm:text-[12px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none"
+              />
+            </div>
+          )}
+
+          <div className="max-h-64 overflow-y-auto p-1.5 space-y-0.5">
+            {filtered.length === 0 ? (
+              <div className="px-2.5 py-4 text-center text-[12px] text-[var(--ink-muted)]">
+                {m.composer.savedPromptsEmpty}
+              </div>
+            ) : (
+              filtered.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    onSelect(item);
+                    close();
+                  }}
+                  className="flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-1.5 text-left transition hover:bg-[var(--bg-hover)]"
+                >
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    {item.pinned && (
+                      <Pin className="h-3 w-3 shrink-0 fill-current text-[var(--status-approval)]" />
+                    )}
+                    <span className="truncate text-[12px] font-medium text-[var(--ink-primary)]">
+                      {item.title}
+                    </span>
+                  </div>
+                  <span className="truncate text-[11px] text-[var(--ink-muted)]">
+                    {item.content.replace(/\s+/g, ' ')}
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+
+          <div className="border-t border-[var(--border-subtle)] p-1">
+            <button
+              type="button"
+              onClick={() => {
+                close();
+                onOpenVault();
+              }}
+              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-[11.5px] font-medium text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+            >
+              <span>{m.composer.managePrompts}</span>
+              <ArrowUpRight className="h-3.5 w-3.5 opacity-70" />
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

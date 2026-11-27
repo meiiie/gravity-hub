@@ -8,6 +8,7 @@ import type {
   ConfigOption,
   HubHealthResponse,
   ProjectGroup,
+  SavedPrompt,
   SlashCommandInfo,
   WorkspaceGitInfo,
 } from '../types';
@@ -30,12 +31,15 @@ export function NewConversationView({
   onAddImages,
   onRemoveImage,
   slashCommands,
+  savedPrompts,
   defaultMode,
   enterToSend,
   draftConfig,
   onDraftConfigChange,
   creating,
   onSubmitNew,
+  onSelectSavedPrompt,
+  onOpenPromptVault,
   onOpenUsage,
 }: {
   projects: ProjectGroup[];
@@ -49,12 +53,15 @@ export function NewConversationView({
   onAddImages: (files: File[]) => void;
   onRemoveImage: (index: number) => void;
   slashCommands: SlashCommandInfo[];
+  savedPrompts?: SavedPrompt[];
   defaultMode: string;
   enterToSend: boolean;
   draftConfig: { model: string; thoughtLevel: string; mode: string };
   onDraftConfigChange: (patch: Partial<{ model: string; thoughtLevel: string; mode: string }>) => void;
   creating: boolean;
   onSubmitNew: () => void;
+  onSelectSavedPrompt?: (prompt: SavedPrompt) => void;
+  onOpenPromptVault?: () => void;
   onOpenUsage?: () => void;
 }) {
   const { m } = useI18n();
@@ -303,6 +310,7 @@ export function NewConversationView({
           configOptions={configOptions}
           availableModels={health?.availableModels}
           slashCommands={slashCommands}
+          savedPrompts={savedPrompts}
           contextPct={null}
           usageInfo={composerUsageInfo}
           activeCwd={selectedProject?.path ?? health?.cliProjectPath}
@@ -315,6 +323,8 @@ export function NewConversationView({
           onCancel={noopCancel}
           onConfigChange={handleConfigChange}
           onSelectModelAndEffort={handleModelAndEffort}
+          onSelectSavedPrompt={onSelectSavedPrompt}
+          onOpenPromptVault={onOpenPromptVault}
           onOpenUsageInspector={onOpenUsage}
         />
       </div>

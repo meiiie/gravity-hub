@@ -124,6 +124,27 @@ pub(crate) struct UsageQuery {
     refresh: bool,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CreateSavedPromptBody {
+    #[serde(default)]
+    title: Option<String>,
+    content: String,
+    #[serde(default)]
+    pinned: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct UpdateSavedPromptBody {
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    content: Option<String>,
+    #[serde(default)]
+    pinned: Option<bool>,
+}
+
 pub(crate) fn map_core_error(err: &CoreError) -> Response {
     let status = match err {
         CoreError::SessionNotFound(_) => StatusCode::NOT_FOUND,
@@ -238,6 +259,98 @@ pub(crate) async fn api_update_settings(
 ) -> Response {
     match state.runtime.update_settings(body).await {
         Ok(saved) => Json(saved).into_response(),
+        Err(err) => map_core_error(&err),
+    }
+}
+
+pub(crate) async fn api_list_prompts(State(state): State<AppState>) -> Response {
+    match state.runtime.list_saved_prompts().await {
+        Ok(prompts) => Json(json!({ "prompts": prompts })).into_response(),
+        Err(err) => map_core_error(&err),
+    }
+}
+
+pub(crate) async fn api_create_prompt(
+    State(state): State<AppState>,
+    Json(body): Json<CreateSavedPromptBody>,
+) -> Response {
+    if body.content.trim().is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "prompt content cannot be empty" })),
+        )
+            .into_response();
+    }
+    if body.content.len() > 65_536 {
+        return (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            Json(json!({ "error": "prompt content too large" })),
+        )
+            .into_response();
+    }
+    match state
+        .runtime
+        .create_saved_prompt(body.title, body.content, body.pinned)
+        .await
+    {
+        Ok(prompt) => (StatusCode::CREATED, Json(json!({ "prompt": prompt }))).into_response(),
+        Err(err) => map_core_error(&err),
+    }
+}
+
+pub(crate) async fn api_update_prompt(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<UpdateSavedPromptBody>,
+) -> Response {
+    if body.content.as_ref().is_some_and(|c| c.len() > 65_536) {
+        return (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            Json(json!({ "error": "prompt content too large" })),
+        )
+            .into_response();
+    }
+    match state
+        .runtime
+        .update_saved_prompt(&id, body.title, body.content, body.pinned)
+        .await
+    {
+        Ok(Some(prompt)) => Json(json!({ "prompt": prompt })).into_response(),
+        Ok(None) => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "prompt not found" })),
+        )
+            .into_response(),
+        Err(err) => map_core_error(&err),
+    }
+}
+
+pub(crate) async fn api_use_prompt(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Response {
+    match state.runtime.use_saved_prompt(&id).await {
+        Ok(Some(prompt)) => Json(json!({ "prompt": prompt })).into_response(),
+        Ok(None) => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "prompt not found" })),
+        )
+            .into_response(),
+        Err(err) => map_core_error(&err),
+    }
+}
+
+pub(crate) async fn api_delete_prompt(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Response {
+    match state.runtime.delete_saved_prompt(&id).await {
+        Ok(true) => Json(json!({ "ok": true })).into_response(),
+        Ok(false) => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "prompt not found" })),
+        )
+            .into_response(),
         Err(err) => map_core_error(&err),
     }
 }

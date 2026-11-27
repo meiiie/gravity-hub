@@ -6,6 +6,7 @@ import { useI18n } from '../i18n';
 import type {
   AvailableModelInfo,
   ConfigOption,
+  SavedPrompt,
   SlashCommandInfo,
   WorkspaceFileEntry,
 } from '../types';
@@ -15,6 +16,7 @@ import {
   PermissionsPopover,
   type ComposerUsageInfo,
 } from './composer/ComposerPopovers';
+import { PromptVaultPopover } from './composer/PromptVaultPopover';
 import { FileTypeBadge } from './FileTypeBadge';
 
 export interface PendingImage {
@@ -43,6 +45,7 @@ export const Composer = memo(function Composer({
   configOptions,
   availableModels,
   slashCommands,
+  savedPrompts = [],
   contextPct,
   usageInfo,
   activeCwd,
@@ -56,6 +59,8 @@ export const Composer = memo(function Composer({
   onCancel,
   onConfigChange,
   onSelectModelAndEffort,
+  onSelectSavedPrompt,
+  onOpenPromptVault,
   onOpenUsageInspector,
 }: {
   prompt: string;
@@ -67,6 +72,7 @@ export const Composer = memo(function Composer({
   configOptions: ConfigOption[];
   availableModels?: AvailableModelInfo[];
   slashCommands: SlashCommandInfo[];
+  savedPrompts?: SavedPrompt[];
   contextPct: number | null;
   usageInfo?: ComposerUsageInfo;
   activeCwd?: string | null;
@@ -80,6 +86,8 @@ export const Composer = memo(function Composer({
   onCancel: () => void;
   onConfigChange: (opt: ConfigOption, value: string) => void;
   onSelectModelAndEffort?: (modelValue: string, effortValue?: string) => void;
+  onSelectSavedPrompt?: (prompt: SavedPrompt) => void;
+  onOpenPromptVault?: () => void;
   onOpenUsageInspector?: () => void;
 }) {
   const { m } = useI18n();
@@ -461,6 +469,17 @@ export const Composer = memo(function Composer({
             >
               <Plus className="h-4 w-4" />
             </button>
+
+            {onSelectSavedPrompt && onOpenPromptVault && (
+              <PromptVaultPopover
+                prompts={savedPrompts}
+                onSelect={(item) => {
+                  onSelectSavedPrompt(item);
+                  window.requestAnimationFrame(() => textareaRef.current?.focus());
+                }}
+                onOpenVault={onOpenPromptVault}
+              />
+            )}
 
             {modelOption ? (
               <ModelAndEffortPopover
