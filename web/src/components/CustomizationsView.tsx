@@ -9,7 +9,9 @@ import {
   Search,
   Sparkles,
   Webhook,
+  X,
 } from 'lucide-react';
+import { copyTextUniversal } from '../lib/nativeBridge';
 import type { CustomizationsResponse } from '../types';
 
 type CustTab = 'skills' | 'plugins' | 'mcp' | 'hooks' | 'rules';
@@ -105,8 +107,8 @@ export function CustomizationsView({
       </div>
 
       {/* Tabs & Search */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--border-subtle)] pb-3">
-        <div className="flex flex-wrap items-center gap-1">
+      <div className="flex flex-col gap-2.5 border-b border-[var(--border-subtle)] pb-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <div className="flex flex-nowrap items-center gap-1 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0">
           {tabs.map((t) => {
             const active = tab === t.id;
             return (
@@ -114,7 +116,7 @@ export function CustomizationsView({
                 key={t.id}
                 type="button"
                 onClick={() => setTab(t.id)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12.5px] font-medium transition ${
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12.5px] font-medium transition ${
                   active
                     ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
                     : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
@@ -138,8 +140,18 @@ export function CustomizationsView({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Lọc nhanh..."
-              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-code-block)] py-1.5 pl-8 pr-2.5 text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-code-block)] py-1.5 pl-8 pr-7 text-[16px] sm:text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
             />
+            {query && (
+              <button
+                type="button"
+                aria-label="Xóa từ khóa lọc"
+                onClick={() => setQuery('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -163,9 +175,18 @@ export function CustomizationsView({
                   <span className="truncate font-mono text-[12.5px] font-semibold text-[var(--ink-primary)]">
                     /{sk.name}
                   </span>
-                  <span className="shrink-0 rounded bg-[var(--bg-hover)] px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-[var(--ink-muted)] group-hover:text-[var(--ink-primary)]">
-                    {onUseSkill ? 'Dùng →' : sk.source}
-                  </span>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {sk.source && (
+                      <span className="rounded bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[9.5px] text-[var(--ink-muted)]">
+                        {sk.source}
+                      </span>
+                    )}
+                    {onUseSkill && (
+                      <span className="rounded bg-[var(--bg-hover)] px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-[var(--ink-muted)] group-hover:text-[var(--ink-primary)]">
+                        Dùng →
+                      </span>
+                    )}
+                  </div>
                 </div>
                 {sk.description && (
                   <p className="line-clamp-3 text-[12px] leading-relaxed text-[var(--ink-secondary)]">
@@ -300,7 +321,8 @@ export function CustomizationsView({
                 <button
                   type="button"
                   onClick={() => {
-                    void navigator.clipboard?.writeText(data.globalRulesPreview ?? '').then(() => {
+                    void copyTextUniversal(data.globalRulesPreview ?? '').then((ok) => {
+                      if (!ok) return;
                       setCopiedRules(true);
                       window.setTimeout(() => setCopiedRules(false), 1400);
                     });

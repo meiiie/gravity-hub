@@ -132,14 +132,46 @@ export function NewConversationView({
 
   const greetingName = health?.userDisplayName || 'there';
 
+  const composerUsageInfo = useMemo(
+    () => ({
+      agyVersion: health?.agyVersion,
+      accountTierName: health?.accountTier?.name,
+      activeSessions: health?.activeSessions,
+      totalSessions: health?.totalSessions,
+    }),
+    [health?.agyVersion, health?.accountTier?.name, health?.activeSessions, health?.totalSessions]
+  );
+
+  const handleConfigChange = useCallback(
+    (opt: ConfigOption, val: string) => {
+      if (opt.id === 'model') onDraftConfigChange({ model: val });
+      else if (opt.id === 'thought_level') onDraftConfigChange({ thoughtLevel: val });
+      else if (opt.id === 'mode') onDraftConfigChange({ mode: val });
+    },
+    [onDraftConfigChange]
+  );
+
+  const handleModelAndEffort = useCallback(
+    (modelVal: string, effortVal?: string) => {
+      onDraftConfigChange({
+        model: modelVal,
+        ...(effortVal ? { thoughtLevel: effortVal } : {}),
+      });
+    },
+    [onDraftConfigChange]
+  );
+
+  const noopCancel = useCallback(() => undefined, []);
+  const shouldAutoFocus = typeof window !== 'undefined' && window.innerWidth >= 768;
+
   return (
-    <div className="flex h-full w-full flex-col items-center px-0 sm:px-2 pb-0.5 sm:pb-1 pt-2">
+    <div className="flex h-full w-full flex-col items-center px-0 sm:px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-1 pt-2">
       {/* Centered Emblem + Greeting floating cleanly in the framed obsidian canvas */}
-      <div className="flex flex-1 w-full max-w-[720px] flex-col items-center justify-center text-center pb-8">
+      <div className="flex flex-1 w-full max-w-[720px] flex-col items-center justify-center text-center pb-8 px-2">
         <div className="mb-4 text-[var(--ink-primary)]">
           <BrandMark size={52} subtle />
         </div>
-        <h1 className="text-[24px] sm:text-[28px] font-medium tracking-[-0.028em] leading-[1.2] text-[var(--ink-primary)]">
+        <h1 className="text-balance text-[23px] sm:text-[28px] font-medium tracking-[-0.028em] leading-[1.22] text-[var(--ink-primary)]">
           Hey {greetingName}, what should we build today?
         </h1>
       </div>
@@ -147,16 +179,17 @@ export function NewConversationView({
       {/* Official Antigravity Bottom-Balanced Double-Deck Composer Tray (#0d0d11 outer -> #15151a inner) */}
       <div className="w-full max-w-[720px] rounded-[16px] border border-[var(--border-subtle)] bg-[var(--bg-composer-tray)] p-1.5 shadow-[var(--composer-halo)]">
         {/* Top Metadata Strip: This Computer · Project · Local Checkout */}
-        <div className="flex flex-wrap items-center gap-1.5 px-2 pt-0.5 pb-1.5 text-[12px] text-[var(--ink-secondary)]">
-          <div ref={hostMenuRef} className="relative">
+        <div className="flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-2 pt-0.5 pb-1.5 text-[11.5px] sm:text-[12px] text-[var(--ink-secondary)]">
+          <div ref={hostMenuRef} className="relative shrink-0">
             <button
               type="button"
               onClick={() => setHostMenuOpen((v) => !v)}
               aria-expanded={hostMenuOpen}
+              title={health?.hostname || 'This Computer'}
               className="gh-pressable-subtle inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
             >
               <Monitor className="h-3.5 w-3.5 opacity-75" />
-              <span>This Computer</span>
+              <span className="hidden sm:inline">This Computer</span>
               <ChevronDown
                 className={`h-3 w-3 opacity-55 transition-transform duration-150 ${
                   hostMenuOpen ? 'rotate-180' : ''
@@ -244,14 +277,14 @@ export function NewConversationView({
           {/* Live Git Checkout Indicator */}
           <span
             title={selectedProject?.path ?? 'Local workspace'}
-            className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[var(--ink-muted)]"
+            className="inline-flex min-w-0 items-center gap-1.5 rounded-lg px-1.5 sm:px-2 py-1 text-[var(--ink-muted)]"
           >
             {gitInfo?.isGit ? (
-              <GitBranch className="h-3.5 w-3.5 opacity-75" />
+              <GitBranch className="h-3.5 w-3.5 shrink-0 opacity-75" />
             ) : (
-              <Laptop className="h-3.5 w-3.5 opacity-75" />
+              <Laptop className="h-3.5 w-3.5 shrink-0 opacity-75" />
             )}
-            <span>{gitInfo?.checkoutLabel || 'Local Checkout'}</span>
+            <span className="truncate">{gitInfo?.checkoutLabel || 'Local Checkout'}</span>
           </span>
         </div>
 
@@ -267,31 +300,17 @@ export function NewConversationView({
           availableModels={health?.availableModels}
           slashCommands={slashCommands}
           contextPct={null}
-          usageInfo={{
-            agyVersion: health?.agyVersion,
-            accountTierName: health?.accountTier?.name,
-            activeSessions: health?.activeSessions,
-            totalSessions: health?.totalSessions,
-          }}
+          usageInfo={composerUsageInfo}
           activeCwd={selectedProject?.path ?? health?.cliProjectPath}
           defaultMode={defaultMode}
           enterToSend={enterToSend}
           isRunning={creating}
           embedded
-          autoFocus
+          autoFocus={shouldAutoFocus}
           onSend={onSubmitNew}
-          onCancel={() => undefined}
-          onConfigChange={(opt, val) => {
-            if (opt.id === 'model') onDraftConfigChange({ model: val });
-            else if (opt.id === 'thought_level') onDraftConfigChange({ thoughtLevel: val });
-            else if (opt.id === 'mode') onDraftConfigChange({ mode: val });
-          }}
-          onSelectModelAndEffort={(modelVal, effortVal) => {
-            onDraftConfigChange({
-              model: modelVal,
-              ...(effortVal ? { thoughtLevel: effortVal } : {}),
-            });
-          }}
+          onCancel={noopCancel}
+          onConfigChange={handleConfigChange}
+          onSelectModelAndEffort={handleModelAndEffort}
           onOpenUsageInspector={onOpenUsage}
         />
       </div>

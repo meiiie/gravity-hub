@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import {
   Check,
   ChevronRight,
@@ -10,9 +10,13 @@ import {
   X,
 } from 'lucide-react';
 import type { ConversationTurn, SessionFileChange } from '../domain/turn-grouping';
+import { copyTextUniversal } from '../lib/nativeBridge';
 import type { SessionDetail } from '../types';
 import { FileTypeBadge } from './FileTypeBadge';
 import { ContextualDiffRows } from './timeline/DiffView';
+
+const INITIAL_VISIBLE_FILES = 50;
+const FILES_BATCH_STEP = 50;
 
 function shortParentDir(fullPath: string, projectPath?: string | null): string | null {
   const norm = fullPath.replace(/\\/g, '/');
@@ -55,10 +59,16 @@ export const InspectorDrawer = memo(function InspectorDrawer({
   onClose: () => void;
 }) {
   const [copiedId, setCopiedId] = useState(false);
+  const [copiedWorkspace, setCopiedWorkspace] = useState(false);
   const [copiedFile, setCopiedFile] = useState<string | null>(null);
   const [fileQuery, setFileQuery] = useState('');
+  const [visibleFilesLimit, setVisibleFilesLimit] = useState(INITIAL_VISIBLE_FILES);
   const [expandedFile, setExpandedFile] = useState<string | null>(null);
   const { summary } = detail;
+
+  useEffect(() => {
+    setVisibleFilesLimit(INITIAL_VISIBLE_FILES);
+  }, [summary.id, fileQuery]);
 
   const userTurns = useMemo(() => turns.filter((t) => Boolean(t.userMessage)), [turns]);
   const ctxPct =
@@ -82,10 +92,25 @@ export const InspectorDrawer = memo(function InspectorDrawer({
     );
   }, [fileChanges, fileQuery]);
 
+  const visibleChanges = useMemo(
+    () => filteredChanges.slice(0, visibleFilesLimit),
+    [filteredChanges, visibleFilesLimit]
+  );
+
   const copyId = () => {
-    void navigator.clipboard?.writeText(summary.id).then(() => {
+    void copyTextUniversal(summary.id).then((ok) => {
+      if (!ok) return;
       setCopiedId(true);
       window.setTimeout(() => setCopiedId(false), 1400);
+    });
+  };
+
+  const copyWorkspace = () => {
+    if (!summary.projectPath) return;
+    void copyTextUniversal(summary.projectPath).then((ok) => {
+      if (!ok) return;
+      setCopiedWorkspace(true);
+      window.setTimeout(() => setCopiedWorkspace(false), 1400);
     });
   };
 
@@ -162,7 +187,7 @@ export const InspectorDrawer = memo(function InspectorDrawer({
                       value={fileQuery}
                       onChange={(e) => setFileQuery(e.target.value)}
                       placeholder="Lọc nhanh tệp..."
-                      className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-1.5 pl-8 pr-7 text-[12px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+                      className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-1.5 pl-8 pr-7 text-[16px] sm:text-[12px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
                     />
                     {fileQuery && (
                       <button
@@ -178,7 +203,7 @@ export const InspectorDrawer = memo(function InspectorDrawer({
                 )}
 
                 <div className="space-y-1">
-                  {filteredChanges.map((fc) => {
+                  {visibleChanges.map((fc) => {
                     const open = expandedFile === fc.filePath;
                     const hasDiff = Boolean(fc.latestDiff);
                     const parentDir = shortParentDir(fc.filePath, summary.projectPath);
@@ -235,7 +260,8 @@ export const InspectorDrawer = memo(function InspectorDrawer({
                               title="Sao chép đường dẫn tệp"
                               aria-label={`Sao chép ${fc.fileName}`}
                               onClick={() => {
-                                void navigator.clipboard?.writeText(fc.filePath).then(() => {
+                                void copyTextUniversal(fc.filePath).then((ok) => {
+                                  if (!ok) return;
                                   setCopiedFile(fc.filePath);
                                   window.setTimeout(() => setCopiedFile(null), 1300);
                                 });
@@ -276,6 +302,15 @@ export const InspectorDrawer = memo(function InspectorDrawer({
                       </div>
                     );
                   })}
+                  {filteredChanges.length > visibleChanges.length && (
+                    <button
+                      type="button"
+                      onClick={() => setVisibleFilesLimit((n) => n + FILES_BATCH_STEP)}
+                      className="gh-pressable mt-1.5 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 py-1.5 text-[11.5px] font-medium text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
+                    >
+                      Hiển thị thêm {Math.min(FILES_BATCH_STEP, filteredChanges.length - visibleChanges.length)} / {filteredChanges.length - visibleChanges.length} tệp còn lại
+                    </button>
+                  )}
                 </div>
               </>
             )}
@@ -330,8 +365,20 @@ export const InspectorDrawer = memo(function InspectorDrawer({
 
             {summary.projectPath && (
               <div className="space-y-1">
-                <div className="text-[11px] font-medium text-[var(--ink-muted)]">
-                  Thư mục làm việc
+                <div className="flex items-center justify-between text-[11px] font-medium text-[var(--ink-muted)]">
+                  <span>Thư mục làm việc</span>
+                  <button
+                    type="button"
+                    onClick={copyWorkspace}
+                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                  >
+                    {copiedWorkspace ? (
+                      <Check className="h-3 w-3 text-[var(--status-success)]" />
+                    ) : (
+                      <Copy className="h-3 w-3" />
+                    )}
+                    <span>{copiedWorkspace ? 'Đã chép' : 'Chép'}</span>
+                  </button>
                 </div>
                 <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono text-[11px] break-all text-[var(--ink-secondary)]">
                   {summary.projectPath}

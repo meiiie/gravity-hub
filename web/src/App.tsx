@@ -1352,6 +1352,8 @@ export default function App() {
             onClose={() => setSettingsOpen(false)}
             onSaveSettings={handleSaveSettings}
             onChangeTheme={setTheme}
+            onOpenPairModal={handleOpenPairModal}
+            onSync={handleSyncVoid}
           />
         )}
 

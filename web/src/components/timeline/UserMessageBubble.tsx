@@ -1,6 +1,7 @@
 import { memo, useMemo, useState } from 'react';
 import { Check, FileText } from 'lucide-react';
 import { parseUserMessageParts } from '../../domain/turn-grouping';
+import { copyTextUniversal } from '../../lib/nativeBridge';
 import { ImageLightbox } from './ImageLightbox';
 
 export const UserMessageBubble = memo(function UserMessageBubble({
@@ -55,7 +56,8 @@ export const UserMessageBubble = memo(function UserMessageBubble({
                   type="button"
                   title={`Sao chép đường dẫn: ${part.path}`}
                   onClick={() => {
-                    void navigator.clipboard?.writeText(part.path).then(() => {
+                    void copyTextUniversal(part.path).then((ok) => {
+                      if (!ok) return;
                       setCopiedPath(part.path);
                       window.setTimeout(() => setCopiedPath(null), 1300);
                     });

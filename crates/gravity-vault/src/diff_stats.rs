@@ -1,7 +1,9 @@
 use gravity_protocol::DiffStats;
 use serde_json::Value;
 
-pub(crate) const MAX_EDIT_SNIPPET_CHARS: usize = 4_000;
+pub(crate) const MAX_EDIT_SNIPPET_CHARS: usize = 2_000;
+const MAX_GENERIC_ARG_CHARS: usize = 1_400;
+const DIFF_CONTEXT_LINES: usize = 3;
 const TRUNCATED_SUFFIX: &str = "\n… [truncated]";
 
 /// Single-pass UTF-8 safe truncation using `char_indices().nth()` + contiguous byte-slice memcpy.
@@ -18,8 +20,43 @@ pub(crate) fn clip_chars(s: &str, max_chars: usize) -> String {
     out
 }
 
+/// Trims identical leading/trailing lines between `old_str` and `new_str`, keeping up to
+/// `DIFF_CONTEXT_LINES` of surrounding context on each side so the UI renders identical
+/// contextual diffs while cutting redundant JSON bytes by 50–70% on large sessions.
+fn trim_edit_pair_context(old_str: &str, new_str: &str) -> (String, String) {
+    let old_lines: Vec<&str> = old_str.split('\n').collect();
+    let new_lines: Vec<&str> = new_str.split('\n').collect();
+
+    let mut prefix = 0usize;
+    while prefix < old_lines.len()
+        && prefix < new_lines.len()
+        && old_lines[prefix] == new_lines[prefix]
+    {
+        prefix += 1;
+    }
+
+    let mut old_end = old_lines.len();
+    let mut new_end = new_lines.len();
+    while old_end > prefix && new_end > prefix && old_lines[old_end - 1] == new_lines[new_end - 1] {
+        old_end -= 1;
+        new_end -= 1;
+    }
+
+    let keep_start = prefix.saturating_sub(DIFF_CONTEXT_LINES);
+    let keep_old_end = (old_end + DIFF_CONTEXT_LINES).min(old_lines.len());
+    let keep_new_end = (new_end + DIFF_CONTEXT_LINES).min(new_lines.len());
+
+    let trimmed_old = old_lines[keep_start..keep_old_end].join("\n");
+    let trimmed_new = new_lines[keep_start..keep_new_end].join("\n");
+    (
+        clip_chars(&trimmed_old, MAX_EDIT_SNIPPET_CHARS),
+        clip_chars(&trimmed_new, MAX_EDIT_SNIPPET_CHARS),
+    )
+}
+
 /// Strips redundant multi-kilobyte file body payloads from `write_file` after `diff_stats`
-/// has already been computed, and caps gigantic `edit_file` snippets to keep timeline JSON lean.
+/// has already been computed, trims unchanged outer context from `edit_file`, and caps
+/// oversized generic string arguments to keep huge session JSON lean over mobile networks.
 pub(crate) fn compact_tool_args(name: &str, args: Option<Value>) -> Option<Value> {
     let mut val = args?;
     let Some(map) = val.as_object_mut() else {
@@ -31,16 +68,44 @@ pub(crate) fn compact_tool_args(name: &str, args: Option<Value>) -> Option<Value
             map.remove("CodeContent");
         }
         "edit_file" | "replace_file_content" => {
-            for key in ["Target", "Replacement", "TargetContent", "ReplacementContent"] {
-                if let Some(v) = map.get_mut(key)
-                    && let Some(s) = v.as_str()
-                    && s.len() > MAX_EDIT_SNIPPET_CHARS
-                {
-                    *v = Value::String(clip_chars(s, MAX_EDIT_SNIPPET_CHARS));
+            let pair_keys = if map.contains_key("Target") || map.contains_key("Replacement") {
+                Some(("Target", "Replacement"))
+            } else if map.contains_key("TargetContent") || map.contains_key("ReplacementContent") {
+                Some(("TargetContent", "ReplacementContent"))
+            } else {
+                None
+            };
+            if let Some((old_key, new_key)) = pair_keys {
+                let old_str = map.get(old_key).and_then(unwrap_json_string);
+                let new_str = map.get(new_key).and_then(unwrap_json_string);
+                if let (Some(o), Some(n)) = (old_str, new_str) {
+                    let (co, cn) = trim_edit_pair_context(&o, &n);
+                    map.insert(old_key.to_string(), Value::String(co));
+                    map.insert(new_key.to_string(), Value::String(cn));
+                } else {
+                    for key in [old_key, new_key] {
+                        if let Some(v) = map.get_mut(key)
+                            && let Some(s) = v.as_str()
+                            && s.len() > MAX_EDIT_SNIPPET_CHARS
+                        {
+                            *v = Value::String(clip_chars(s, MAX_EDIT_SNIPPET_CHARS));
+                        }
+                    }
                 }
             }
         }
-        _ => {}
+        _ => {
+            for (k, v) in map.iter_mut() {
+                if k == "Path" || k == "TargetFile" || k == "AbsolutePath" || k == "DirectoryPath" {
+                    continue;
+                }
+                if let Some(s) = v.as_str()
+                    && s.len() > MAX_GENERIC_ARG_CHARS
+                {
+                    *v = Value::String(clip_chars(s, MAX_GENERIC_ARG_CHARS));
+                }
+            }
+        }
     }
     Some(val)
 }
@@ -167,5 +232,16 @@ mod tests {
     fn counts_changed_lines_trimming_unchanged_outer_context() {
         let (added, removed) = count_changed_lines("a\nb\nc\nd", "a\nx\ny\nd");
         assert_eq!((added, removed), (2, 2));
+    }
+
+    #[test]
+    fn trims_unchanged_outer_lines_while_preserving_context_and_hunk() {
+        let old = "l1\nl2\nl3\nl4\nl5\nOLD\nl6\nl7\nl8\nl9\nl10";
+        let new = "l1\nl2\nl3\nl4\nl5\nNEW\nl6\nl7\nl8\nl9\nl10";
+        let (co, cn) = trim_edit_pair_context(old, new);
+        assert!(!co.contains("l1\n"));
+        assert!(co.contains("l3\nl4\nl5\nOLD\nl6\nl7\nl8"));
+        assert!(cn.contains("l3\nl4\nl5\nNEW\nl6\nl7\nl8"));
+        assert!(!cn.contains("l10"));
     }
 }

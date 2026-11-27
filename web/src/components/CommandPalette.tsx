@@ -221,8 +221,8 @@ export function CommandPalette({
       },
       {
         id: 'act-pair',
-        label: 'Kết nối điện thoại (QR)',
-        sublabel: 'Quét QR & Cloudflare Tunnel',
+        label: 'Cài iOS / QR',
+        sublabel: 'Cài app iPhone qua USB, mã QR & Tunnel',
         kind: 'action',
         onSelect: () => {
           onClose();
@@ -320,7 +320,7 @@ export function CommandPalette({
             }}
             placeholder="Tìm hội thoại, dự án, /skill hoặc thao tác..."
             autoFocus
-            className="w-full bg-transparent text-[13.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none"
+            className="w-full bg-transparent text-[16px] sm:text-[13.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none"
           />
           {query && (
             <button
@@ -413,7 +413,7 @@ export function CommandPalette({
                       </span>
                     )}
 
-                    <span className="max-w-[200px] shrink-0 truncate font-mono text-[11px] tabular-nums text-[var(--ink-muted)]">
+                    <span className="max-w-[115px] sm:max-w-[200px] shrink-0 truncate font-mono text-[11px] tabular-nums text-[var(--ink-muted)]">
                       {item.sublabel}
                     </span>
 

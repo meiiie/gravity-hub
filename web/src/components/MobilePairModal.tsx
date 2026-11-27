@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle, Check, Copy, Globe, QrCode, Smartphone, Usb, Wifi, X } from 'lucide-react';
 import { api, type PairInfoResponse } from '../api';
 import { useDismissible } from '../hooks/useDismissible';
+import { copyTextUniversal } from '../lib/nativeBridge';
 import { IosInstallerPanel } from './IosInstallerPanel';
 import { QrCodeSvg } from './QrCodeSvg';
 
@@ -54,7 +55,8 @@ export function MobilePairModal({
   const tunnelCmd = `cloudflared tunnel --url http://127.0.0.1:${window.location.port || '7420'}`;
 
   const copyText = (text: string, setter: (v: boolean) => void) => {
-    void navigator.clipboard?.writeText(text).then(() => {
+    void copyTextUniversal(text).then((ok) => {
+      if (!ok) return;
       setter(true);
       window.setTimeout(() => setter(false), 1500);
     });
@@ -67,7 +69,7 @@ export function MobilePairModal({
         role="dialog"
         aria-modal="true"
         aria-label="Kết nối điện thoại"
-        className="relative z-10 w-full sm:max-w-[460px] max-h-[92dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-5 shadow-[var(--shadow-modal)] space-y-4"
+        className="gh-sheet-in sm:gh-popover-in relative z-10 w-full sm:max-w-[460px] max-h-[92dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-[var(--shadow-modal)] space-y-4"
       >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">

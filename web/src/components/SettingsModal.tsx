@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Check,
   Copy,
@@ -12,14 +12,29 @@ import {
   Sliders,
   Smartphone,
   Sparkles,
+  Usb,
   X,
 } from 'lucide-react';
 import { api } from '../api';
 import { useDismissible } from '../hooks/useDismissible';
 import type { ThemeMode } from '../hooks/useTheme';
+import { copyTextUniversal } from '../lib/nativeBridge';
 import type { HubHealthResponse, HubSettings, UsageSummaryResponse } from '../types';
 import { QrCodeSvg } from './QrCodeSvg';
 import { formatResetCountdown, QuotaRing } from './QuotaRing';
+
+let cachedSettingsUsage: { at: number; data: UsageSummaryResponse } | null = null;
+const SETTINGS_USAGE_TTL_MS = 15_000;
+
+function formatUptime(secs?: number): string {
+  if (!secs || secs < 0) return '—';
+  const h = Math.floor(secs / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  const s = secs % 60;
+  if (h > 0) return `${h}g ${m}p`;
+  if (m > 0) return `${m}p ${s}s`;
+  return `${s}s`;
+}
 
 export type SettingsSection =
   | 'general'
@@ -100,6 +115,8 @@ export function SettingsModal({
   onClose,
   onSaveSettings,
   onChangeTheme,
+  onOpenPairModal,
+  onSync,
 }: {
   open: boolean;
   initialSection?: SettingsSection;
@@ -110,22 +127,37 @@ export function SettingsModal({
   onClose: () => void;
   onSaveSettings: (next: HubSettings) => Promise<void>;
   onChangeTheme: (mode: ThemeMode) => void;
+  onOpenPairModal?: () => void;
+  onSync?: () => void;
 }) {
   const [section, setSection] = useState<SettingsSection>(initialSection);
   const [draft, setDraft] = useState<HubSettings>(settings);
+  const [savedPulse, setSavedPulse] = useState(false);
   const [token, setToken] = useState('');
   const [baseUrl, setBaseUrl] = useState(window.location.origin);
+  const [lanOrigin, setLanOrigin] = useState<string | null>(null);
+  const [publicOrigin, setPublicOrigin] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedCmd, setCopiedCmd] = useState(false);
-  const [usage, setUsage] = useState<UsageSummaryResponse | null>(null);
+  const [usage, setUsage] = useState<UsageSummaryResponse | null>(
+    () => cachedSettingsUsage?.data ?? null
+  );
   const [usageLoading, setUsageLoading] = useState(false);
   const [usageWindow, setUsageWindow] = useState<'5h' | '7d'>('5h');
+  const savedTimerRef = useRef<number | null>(null);
 
   const fetchUsage = useCallback((refresh = false) => {
+    if (!refresh && cachedSettingsUsage && Date.now() - cachedSettingsUsage.at < SETTINGS_USAGE_TTL_MS) {
+      setUsage(cachedSettingsUsage.data);
+      return;
+    }
     setUsageLoading(true);
     api
       .usage(refresh)
-      .then((res) => setUsage(res))
+      .then((res) => {
+        cachedSettingsUsage = { at: Date.now(), data: res };
+        setUsage(res);
+      })
       .catch(() => undefined)
       .finally(() => setUsageLoading(false));
   }, []);
@@ -136,6 +168,12 @@ export function SettingsModal({
       setDraft(settings);
     }
   }, [open, initialSection, settings]);
+
+  useEffect(() => {
+    return () => {
+      if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (open && section === 'models') {
@@ -151,7 +189,19 @@ export function SettingsModal({
     api
       .pairInfo()
       .then((res) => {
-        if (active) setToken(res.token);
+        if (!active) return;
+        setToken(res.token);
+        setLanOrigin(res.lanOrigin ?? null);
+        setPublicOrigin(res.publicOrigin ?? null);
+        const curIsLoopback =
+          window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost';
+        if (res.publicOrigin) {
+          setBaseUrl(res.publicOrigin);
+        } else if (curIsLoopback && res.lanOrigin) {
+          setBaseUrl(res.lanOrigin);
+        } else {
+          setBaseUrl(window.location.origin);
+        }
       })
       .catch(() => undefined);
     return () => {
@@ -167,6 +217,9 @@ export function SettingsModal({
     const next = { ...draft, ...patch };
     setDraft(next);
     void onSaveSettings(next);
+    setSavedPulse(true);
+    if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
+    savedTimerRef.current = window.setTimeout(() => setSavedPulse(false), 1400);
   };
 
   const navItems: { id: SettingsSection; label: string; icon: React.ReactNode }[] = [
@@ -191,47 +244,61 @@ export function SettingsModal({
         className="gh-popover-in relative z-10 flex h-[min(600px,86dvh)] w-full max-w-[780px] flex-col overflow-hidden rounded-2xl bg-[var(--bg-elevated)] shadow-[var(--shadow-modal)] sm:flex-row"
       >
         {/* Left Navigation (Official Antigravity Settings sidebar) */}
-        <nav className="flex shrink-0 flex-row gap-1 overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] p-2 sm:w-[204px] sm:flex-col sm:border-b-0 sm:border-r sm:p-3">
-          <div className="hidden px-2.5 pb-2 pt-1 text-[12px] font-semibold text-[var(--ink-muted)] sm:block">
-            Settings
-          </div>
-          {navItems.map((item) => {
-            const active = section === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setSection(item.id)}
-                className={`flex shrink-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] font-medium transition ${
-                  active
-                    ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
-                    : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
-                }`}
-              >
-                <span className="opacity-80">{item.icon}</span>
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
+        <div className="relative shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] sm:w-[204px] sm:border-b-0 sm:border-r">
+          <nav className="flex flex-row gap-1 overflow-x-auto p-2 pr-8 sm:flex-col sm:p-3">
+            <div className="hidden px-2.5 pb-2 pt-1 text-[12px] font-semibold text-[var(--ink-muted)] sm:block">
+              Settings
+            </div>
+            {navItems.map((item) => {
+              const active = section === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setSection(item.id)}
+                  className={`gh-pressable-subtle flex shrink-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] font-medium transition ${
+                    active
+                      ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                      : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  <span className="opacity-80">{item.icon}</span>
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-[var(--bg-sidebar)] to-transparent sm:hidden"
+          />
+        </div>
 
         {/* Right Detail Panel */}
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex h-12 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-5">
-            <h2 className="text-[14px] font-semibold text-[var(--ink-primary)]">
-              {navItems.find((n) => n.id === section)?.label}
-            </h2>
+          <div className="flex h-11 sm:h-12 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-4 sm:px-5">
+            <div className="flex items-center gap-2.5">
+              <h2 className="text-[14px] font-semibold text-[var(--ink-primary)]">
+                {navItems.find((n) => n.id === section)?.label}
+              </h2>
+              {savedPulse && (
+                <span className="gh-popover-in inline-flex items-center gap-1 rounded-full bg-[var(--diff-add-bg)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--status-success)]">
+                  <Check className="h-3 w-3" />
+                  Đã lưu
+                </span>
+              )}
+            </div>
             <button
               type="button"
               onClick={onClose}
               aria-label="Đóng cài đặt"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[var(--ink-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+              className="gh-pressable inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-lg text-[var(--ink-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-5 space-y-5">
+          <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
             {section === 'general' && (
               <div className="space-y-4">
                 <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-4 space-y-3.5">
@@ -244,8 +311,13 @@ export function SettingsModal({
                       value={draft.greetingName ?? ''}
                       onChange={(e) => setDraft({ ...draft, greetingName: e.target.value })}
                       onBlur={() => commit({ greetingName: draft.greetingName?.trim() || undefined })}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.currentTarget.blur();
+                        }
+                      }}
                       placeholder={health?.userDisplayName || 'Hùng'}
-                      className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-composer)] px-3 py-1.5 text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+                      className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-composer)] px-3 py-1.5 text-[16px] sm:text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
                     />
                   </div>
 
@@ -258,8 +330,13 @@ export function SettingsModal({
                       value={draft.deviceAlias ?? ''}
                       onChange={(e) => setDraft({ ...draft, deviceAlias: e.target.value })}
                       onBlur={() => commit({ deviceAlias: draft.deviceAlias?.trim() || undefined })}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.currentTarget.blur();
+                        }
+                      }}
                       placeholder={health?.hostname || 'desktop-pllo4hg'}
-                      className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-composer)] px-3 py-1.5 font-mono text-[12px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+                      className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-composer)] px-3 py-1.5 font-mono text-[16px] sm:text-[12px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
                     />
                   </div>
                 </div>
@@ -361,7 +438,7 @@ export function SettingsModal({
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-4">
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
-                        <Sparkles className="h-4 w-4 text-[#4ade80]" />
+                        <Sparkles className="h-4 w-4 text-[var(--status-success)]" />
                         <span className="text-[14px] font-semibold text-[var(--ink-primary)]">
                           {tierLabel}
                         </span>
@@ -427,102 +504,132 @@ export function SettingsModal({
                   </div>
 
                   {/* Antigravity Two-Pool Quota Overview (`Gemini Models` & `Claude and GPT models`) */}
-                  {usage?.pools && usage.pools.length > 0 && (
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      {usage.pools.map((pool) => {
-                        const pct7d =
-                          pool.quotaPct7d ??
-                          (pool.calls7d === 0
-                            ? 100
-                            : Math.max(72, Math.round(100 - Math.min(26, Math.log10(pool.calls7d + 1) * 7))));
-                        const pct5h =
-                          pool.quotaPct5h ??
-                          (pool.calls5h === 0
-                            ? 100
-                            : Math.max(72, Math.round(100 - Math.min(26, Math.log10(pool.calls5h + 1) * 7))));
-                        const reset7d = formatResetCountdown(pool.resetAt7d);
-                        const reset5h = formatResetCountdown(pool.resetAt5h);
-                        return (
+                  {usageLoading && !usage ? (
+                    <>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        {[0, 1].map((k) => (
                           <div
-                            key={pool.poolId}
-                            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3.5 space-y-2.5"
+                            key={k}
+                            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3.5 space-y-3"
                           >
-                            <div className="text-[13px] font-semibold text-[var(--ink-primary)]">
-                              {pool.label}
-                            </div>
-
-                            <div className="flex items-center justify-between gap-2 text-[12px]">
-                              <div>
-                                <div className="text-[var(--ink-secondary)]">Weekly limit</div>
-                                <div className="text-[11px] text-[var(--ink-muted)] tabular-nums">
-                                  {reset7d ??
-                                    (pool.calls7d > 0
-                                      ? `${formatTokensCompact(pool.outputTokens7d)} out`
-                                      : 'Không có lượt gọi')}
-                                </div>
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <span className="font-mono text-[11.5px] tabular-nums text-[var(--ink-primary)]">
-                                  {pool.quotaPct7d != null
-                                    ? `${pool.quotaPct7d}% left`
-                                    : `${pool.calls7d.toLocaleString()} calls`}
-                                </span>
-                                <QuotaRing pct={pct7d} size={20} />
-                              </div>
-                            </div>
-
-                            <div className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)]/70 pt-2 text-[12px]">
-                              <div>
-                                <div className="text-[var(--ink-secondary)]">5h limit</div>
-                                <div className="text-[11px] text-[var(--ink-muted)] tabular-nums">
-                                  {reset5h ??
-                                    (pool.calls5h > 0
-                                      ? `${formatTokensCompact(pool.outputTokens5h)} out`
-                                      : 'Không có lượt gọi')}
-                                </div>
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <span className="font-mono text-[11.5px] tabular-nums text-[var(--ink-primary)]">
-                                  {pool.quotaPct5h != null
-                                    ? `${pool.quotaPct5h}% left`
-                                    : `${pool.calls5h.toLocaleString()} calls`}
-                                </span>
-                                <QuotaRing pct={pct5h} size={20} />
-                              </div>
-                            </div>
+                            <div className="gh-skeleton h-4 w-28 rounded" />
+                            <div className="gh-skeleton h-3.5 w-full rounded" />
+                            <div className="gh-skeleton h-3.5 w-5/6 rounded" />
                           </div>
-                        );
-                      })}
-                    </div>
-                  )}
+                        ))}
+                      </div>
+                      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                        {[0, 1, 2, 3].map((k) => (
+                          <div
+                            key={k}
+                            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3 space-y-2"
+                          >
+                            <div className="gh-skeleton h-3 w-16 rounded" />
+                            <div className="gh-skeleton h-5 w-12 rounded" />
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      {usage?.pools && usage.pools.length > 0 && (
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          {usage.pools.map((pool) => {
+                            const pct7d =
+                              pool.quotaPct7d ??
+                              (pool.calls7d === 0
+                                ? 100
+                                : Math.max(72, Math.round(100 - Math.min(26, Math.log10(pool.calls7d + 1) * 7))));
+                            const pct5h =
+                              pool.quotaPct5h ??
+                              (pool.calls5h === 0
+                                ? 100
+                                : Math.max(72, Math.round(100 - Math.min(26, Math.log10(pool.calls5h + 1) * 7))));
+                            const reset7d = formatResetCountdown(pool.resetAt7d);
+                            const reset5h = formatResetCountdown(pool.resetAt5h);
+                            return (
+                              <div
+                                key={pool.poolId}
+                                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3.5 space-y-2.5"
+                              >
+                                <div className="text-[13px] font-semibold text-[var(--ink-primary)]">
+                                  {pool.label}
+                                </div>
 
-                  {/* 4 KPI Summary Cards */}
-                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3">
-                      <div className="text-[11px] text-[var(--ink-muted)]">Model Calls</div>
-                      <div className="mt-1 font-mono text-[15px] font-semibold tabular-nums text-[var(--ink-primary)]">
-                        {totalCalls.toLocaleString()}
+                                <div className="flex items-center justify-between gap-2 text-[12px]">
+                                  <div>
+                                    <div className="text-[var(--ink-secondary)]">Weekly limit</div>
+                                    <div className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+                                      {reset7d ??
+                                        (pool.calls7d > 0
+                                          ? `${formatTokensCompact(pool.outputTokens7d)} out`
+                                          : 'Không có lượt gọi')}
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    <span className="font-mono text-[11.5px] tabular-nums text-[var(--ink-primary)]">
+                                      {pool.quotaPct7d != null
+                                        ? `${pool.quotaPct7d}% left`
+                                        : `${pool.calls7d.toLocaleString()} calls`}
+                                    </span>
+                                    <QuotaRing pct={pct7d} size={20} />
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)]/70 pt-2 text-[12px]">
+                                  <div>
+                                    <div className="text-[var(--ink-secondary)]">5h limit</div>
+                                    <div className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+                                      {reset5h ??
+                                        (pool.calls5h > 0
+                                          ? `${formatTokensCompact(pool.outputTokens5h)} out`
+                                          : 'Không có lượt gọi')}
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    <span className="font-mono text-[11.5px] tabular-nums text-[var(--ink-primary)]">
+                                      {pool.quotaPct5h != null
+                                        ? `${pool.quotaPct5h}% left`
+                                        : `${pool.calls5h.toLocaleString()} calls`}
+                                    </span>
+                                    <QuotaRing pct={pct5h} size={20} />
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {/* 4 KPI Summary Cards */}
+                      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3">
+                          <div className="text-[11px] text-[var(--ink-muted)]">Model Calls</div>
+                          <div className="mt-1 font-mono text-[15px] font-semibold tabular-nums text-[var(--ink-primary)]">
+                            {totalCalls.toLocaleString()}
+                          </div>
+                        </div>
+                        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3">
+                          <div className="text-[11px] text-[var(--ink-muted)]">Output Tokens</div>
+                          <div className="mt-1 font-mono text-[15px] font-semibold tabular-nums text-[var(--ink-primary)]">
+                            {formatTokensCompact(totalOut)}
+                          </div>
+                        </div>
+                        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3">
+                          <div className="text-[11px] text-[var(--ink-muted)]">Input Tokens</div>
+                          <div className="mt-1 font-mono text-[15px] font-semibold tabular-nums text-[var(--ink-primary)]">
+                            {formatTokensCompact(totalIn)}
+                          </div>
+                        </div>
+                        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3">
+                          <div className="text-[11px] text-[var(--ink-muted)]">Cache Hit Rate</div>
+                          <div className="mt-1 font-mono text-[15px] font-semibold tabular-nums text-[var(--status-online-dot)]">
+                            {cacheHitPct}%
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3">
-                      <div className="text-[11px] text-[var(--ink-muted)]">Output Tokens</div>
-                      <div className="mt-1 font-mono text-[15px] font-semibold tabular-nums text-[var(--ink-primary)]">
-                        {formatTokensCompact(totalOut)}
-                      </div>
-                    </div>
-                    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3">
-                      <div className="text-[11px] text-[var(--ink-muted)]">Input Tokens</div>
-                      <div className="mt-1 font-mono text-[15px] font-semibold tabular-nums text-[var(--ink-primary)]">
-                        {formatTokensCompact(totalIn)}
-                      </div>
-                    </div>
-                    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3">
-                      <div className="text-[11px] text-[var(--ink-muted)]">Cache Hit Rate</div>
-                      <div className="mt-1 font-mono text-[15px] font-semibold tabular-nums text-[var(--status-online-dot)]">
-                        {cacheHitPct}%
-                      </div>
-                    </div>
-                  </div>
+                    </>
+                  )}
 
                   {/* Per-Model Dynamic Breakdown */}
                   <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-4 space-y-3">
@@ -535,7 +642,16 @@ export function SettingsModal({
                       )}
                     </div>
 
-                    {rows.length === 0 ? (
+                    {usageLoading && !usage ? (
+                      <div className="space-y-3 py-1">
+                        {[0, 1, 2].map((k) => (
+                          <div key={k} className="space-y-1.5">
+                            <div className="gh-skeleton h-3.5 w-44 rounded" />
+                            <div className="gh-skeleton h-1.5 w-full rounded-full" />
+                          </div>
+                        ))}
+                      </div>
+                    ) : rows.length === 0 ? (
                       <div className="py-4 text-center text-[12px] text-[var(--ink-muted)]">
                         Chưa ghi nhận lượt gọi model nào trong {is5h ? '5 giờ' : '7 ngày'} gần nhất.
                       </div>
@@ -564,7 +680,7 @@ export function SettingsModal({
                               <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-active)]">
                                 <div
                                   style={{ width: `${barPct}%` }}
-                                  className="h-full rounded-full bg-[#4ade80]/80 transition-all duration-300"
+                                  className="h-full rounded-full bg-[var(--status-success)]/80 transition-all duration-300"
                                 />
                               </div>
                             </div>
@@ -615,6 +731,7 @@ export function SettingsModal({
                   <div className="grid grid-cols-2 gap-3">
                     {(['dark', 'light'] as const).map((m) => {
                       const active = theme === m;
+                      const isDarkCard = m === 'dark';
                       return (
                         <button
                           key={m}
@@ -623,24 +740,53 @@ export function SettingsModal({
                             onChangeTheme(m);
                             commit({ theme: m });
                           }}
-                          className={`rounded-xl border p-3.5 text-left transition ${
+                          className={`gh-pressable-subtle rounded-xl border p-3 text-left transition ${
                             active
                               ? 'border-[#3b82f6] bg-[var(--bg-active)]'
                               : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 hover:border-[var(--border-strong)]'
                           }`}
                         >
+                          {/* Miniature GravityHub window preview */}
                           <div
-                            className={`mb-2.5 h-12 rounded-lg border ${
-                              m === 'dark'
-                                ? 'border-white/10 bg-[#101010]'
-                                : 'border-black/10 bg-[#f8f8fa]'
+                            className={`mb-2.5 flex h-14 overflow-hidden rounded-lg border p-1 gap-1 ${
+                              isDarkCard
+                                ? 'border-white/10 bg-[#111114]'
+                                : 'border-black/10 bg-[#f6f6f8]'
                             }`}
-                          />
-                          <div className="text-[13px] font-semibold text-[var(--ink-primary)]">
-                            {m === 'dark' ? 'Obsidian Dark' : 'Paper Light'}
+                          >
+                            <div className="w-6 shrink-0 space-y-1 py-0.5 px-0.5">
+                              <div className={`h-1.5 w-4 rounded-xs ${isDarkCard ? 'bg-white/25' : 'bg-black/20'}`} />
+                              <div className={`h-1 w-5 rounded-xs ${isDarkCard ? 'bg-white/10' : 'bg-black/10'}`} />
+                              <div className={`h-1 w-3.5 rounded-xs ${isDarkCard ? 'bg-white/10' : 'bg-black/10'}`} />
+                            </div>
+                            <div
+                              className={`flex flex-1 flex-col justify-between rounded-md border p-1.5 ${
+                                isDarkCard
+                                  ? 'border-white/10 bg-[#070708]'
+                                  : 'border-black/10 bg-white'
+                              }`}
+                            >
+                              <div className="space-y-1">
+                                <div className={`ml-auto h-1.5 w-10 rounded-full ${isDarkCard ? 'bg-white/15' : 'bg-black/10'}`} />
+                                <div className={`h-1.5 w-14 rounded-full ${isDarkCard ? 'bg-white/20' : 'bg-black/15'}`} />
+                              </div>
+                              <div
+                                className={`h-2.5 w-full rounded border ${
+                                  isDarkCard
+                                    ? 'border-white/12 bg-[#15151a]'
+                                    : 'border-black/12 bg-[#f7f7fa]'
+                                }`}
+                              />
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between">
+                            <div className="text-[13px] font-semibold text-[var(--ink-primary)]">
+                              {isDarkCard ? 'Obsidian Dark' : 'Paper Light'}
+                            </div>
+                            {active && <Check className="h-3.5 w-3.5 text-[#3b82f6]" />}
                           </div>
                           <div className="text-[11.5px] text-[var(--ink-muted)]">
-                            {m === 'dark' ? 'Chuẩn Antigravity #101010' : 'Tối ưu đọc ban ngày'}
+                            {isDarkCard ? 'Nền tối #070708 chuẩn Antigravity' : 'Nền sáng rõ nét đọc ban ngày'}
                           </div>
                         </button>
                       );
@@ -653,18 +799,25 @@ export function SettingsModal({
                     Cỡ chữ & mật độ hiển thị
                   </div>
                   <div className="grid grid-cols-3 gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-1.5">
-                    {(['compact', 'default', 'comfortable'] as const).map((sc) => (
+                    {(
+                      [
+                        ['compact', 'Gọn', 'text-[11.5px]'],
+                        ['default', 'Mặc định', 'text-[13px]'],
+                        ['comfortable', 'Thoải mái', 'text-[14.5px]'],
+                      ] as const
+                    ).map(([sc, label, sampleCls]) => (
                       <button
                         key={sc}
                         type="button"
                         onClick={() => commit({ fontScale: sc })}
-                        className={`rounded-lg py-1.5 text-[12px] font-medium capitalize transition ${
+                        className={`gh-pressable-subtle flex flex-col items-center gap-0.5 rounded-lg py-2 font-medium transition ${
                           draft.fontScale === sc
                             ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
                             : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                         }`}
                       >
-                        {sc}
+                        <span className={`font-semibold leading-none ${sampleCls}`}>Aa</span>
+                        <span className="text-[11px]">{label}</span>
                       </button>
                     ))}
                   </div>
@@ -707,6 +860,30 @@ export function SettingsModal({
 
             {section === 'remote' && (
               <div className="space-y-4">
+                {onOpenPairModal && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3.5">
+                    <div className="min-w-0">
+                      <div className="text-[13px] font-semibold text-[var(--ink-primary)]">
+                        Ứng dụng GravityHub cho iOS
+                      </div>
+                      <div className="text-[11.5px] text-[var(--ink-muted)]">
+                        Cắm cáp USB, đăng nhập Apple ID và cài trực tiếp bản app native lên iPhone.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenPairModal();
+                      }}
+                      className="gh-pressable inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[var(--cta-fill)] px-3 py-1.5 text-[12px] font-medium text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)]"
+                    >
+                      <Usb className="h-3.5 w-3.5" />
+                      <span>Mở bộ cài iOS</span>
+                    </button>
+                  </div>
+                )}
+
                 <div className="flex flex-col gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-4 sm:flex-row sm:items-center">
                   <div className="flex-1 space-y-2.5">
                     <div>
@@ -718,15 +895,46 @@ export function SettingsModal({
                       </div>
                     </div>
 
+                    {(publicOrigin || lanOrigin) && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {publicOrigin && (
+                          <button
+                            type="button"
+                            onClick={() => setBaseUrl(publicOrigin)}
+                            className={`rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
+                              baseUrl === publicOrigin
+                                ? 'border-[#3b82f6] bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                                : 'border-[var(--border-subtle)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                            }`}
+                          >
+                            HTTPS Tunnel
+                          </button>
+                        )}
+                        {lanOrigin && (
+                          <button
+                            type="button"
+                            onClick={() => setBaseUrl(lanOrigin)}
+                            className={`rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
+                              baseUrl === lanOrigin
+                                ? 'border-[#3b82f6] bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                                : 'border-[var(--border-subtle)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                            }`}
+                          >
+                            LAN Wi-Fi
+                          </button>
+                        )}
+                      </div>
+                    )}
+
                     <div className="space-y-1">
                       <label className="block text-[11px] font-medium text-[var(--ink-muted)]">
-                        Địa chỉ truy cập (dán link Cloudflare Tunnel / Tailscale để cập nhật QR)
+                        Địa chỉ truy cập (tự nhận HTTPS Tunnel / LAN hoặc dán link thủ công)
                       </label>
                       <input
                         type="url"
                         value={baseUrl}
                         onChange={(e) => setBaseUrl(e.target.value)}
-                        className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-composer)] px-2.5 py-1.5 font-mono text-[11.5px] text-[var(--ink-primary)] outline-none focus:border-[var(--border-focus)]"
+                        className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-composer)] px-2.5 py-1.5 font-mono text-[16px] sm:text-[11.5px] text-[var(--ink-primary)] outline-none focus:border-[var(--border-focus)]"
                       />
                     </div>
 
@@ -735,19 +943,20 @@ export function SettingsModal({
                       disabled={!pairUrl}
                       onClick={() => {
                         if (!pairUrl) return;
-                        void navigator.clipboard?.writeText(pairUrl).then(() => {
+                        void copyTextUniversal(pairUrl).then((ok) => {
+                          if (!ok) return;
                           setCopiedLink(true);
                           window.setTimeout(() => setCopiedLink(false), 1500);
                         });
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--cta-fill)] px-3 py-1.5 text-[12px] font-medium text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)] disabled:opacity-40"
+                      className="gh-pressable inline-flex items-center gap-1.5 rounded-lg bg-[var(--cta-fill)] px-3 py-1.5 text-[12px] font-medium text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)] disabled:opacity-40"
                     >
                       {copiedLink ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                       <span>{copiedLink ? 'Đã chép liên kết ghép nối' : 'Copy pair link'}</span>
                     </button>
                   </div>
 
-                  <div className="flex shrink-0 items-center justify-center rounded-xl bg-white p-2.5">
+                  <div className="flex shrink-0 items-center justify-center rounded-xl bg-white p-2.5 self-center">
                     {pairUrl ? (
                       <QrCodeSvg value={pairUrl} />
                     ) : (
@@ -764,7 +973,8 @@ export function SettingsModal({
                     <button
                       type="button"
                       onClick={() => {
-                        void navigator.clipboard?.writeText(tunnelCmd).then(() => {
+                        void copyTextUniversal(tunnelCmd).then((ok) => {
+                          if (!ok) return;
                           setCopiedCmd(true);
                           window.setTimeout(() => setCopiedCmd(false), 1400);
                         });
@@ -799,6 +1009,29 @@ export function SettingsModal({
               <div className="space-y-4">
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                   <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3">
+                    <div className="text-[11px] text-[var(--ink-muted)]">WebSocket</div>
+                    <div className="mt-1 flex items-center gap-1.5 font-mono text-[13px] font-semibold text-[var(--ink-primary)]">
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          wsConnected ? 'bg-[var(--status-success)]' : 'bg-[var(--status-error)]'
+                        }`}
+                      />
+                      <span>{wsConnected ? 'Live' : 'Reconnecting'}</span>
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3">
+                    <div className="text-[11px] text-[var(--ink-muted)]">Uptime máy chủ</div>
+                    <div className="mt-1 font-mono text-[13px] font-semibold tabular-nums text-[var(--ink-primary)]">
+                      {formatUptime(health?.uptimeSecs)}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3">
+                    <div className="text-[11px] text-[var(--ink-muted)]">Phiên quản lý</div>
+                    <div className="mt-1 font-mono text-[13px] font-semibold tabular-nums text-[var(--ink-primary)]">
+                      {health ? `${health.activeSessions} chạy / ${health.totalSessions}` : '—'}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3">
                     <div className="text-[11px] text-[var(--ink-muted)]">Engine</div>
                     <div className="mt-1 font-mono text-[13px] font-semibold text-[var(--ink-primary)]">
                       Rust + SQLite WAL
@@ -811,28 +1044,43 @@ export function SettingsModal({
                     </div>
                   </div>
                   <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3">
-                    <div className="text-[11px] text-[var(--ink-muted)]">WebSocket</div>
-                    <div className="mt-1 flex items-center gap-1.5 font-mono text-[13px] font-semibold text-[var(--ink-primary)]">
-                      <span
-                        className={`h-2 w-2 rounded-full ${
-                          wsConnected ? 'bg-[var(--status-success)]' : 'bg-[var(--status-error)]'
-                        }`}
-                      />
-                      <span>{wsConnected ? 'Live' : 'Reconnecting'}</span>
+                    <div className="text-[11px] text-[var(--ink-muted)]">Catalog động</div>
+                    <div className="mt-1 font-mono text-[13px] font-semibold tabular-nums text-[var(--ink-primary)]">
+                      {health?.availableModels?.length ?? 0} variants
                     </div>
                   </div>
                 </div>
 
+                {onSync && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-4 py-3">
+                    <div>
+                      <div className="text-[12.5px] font-medium text-[var(--ink-primary)]">
+                        Làm mới toàn bộ trạng thái cục bộ
+                      </div>
+                      <div className="text-[11.5px] text-[var(--ink-muted)]">
+                        Đồng bộ lại danh sách phiên SQLite, ACP session/list và catalog model.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onSync()}
+                      className="gh-pressable inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-composer)] px-3 py-1.5 text-[12px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      <span>Đồng bộ ngay</span>
+                    </button>
+                  </div>
+                )}
+
                 <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-4 space-y-2 text-[12px] text-[var(--ink-secondary)]">
                   <div className="font-semibold text-[var(--ink-primary)]">
-                    Kỹ thuật tối ưu SOTA 2026 đang bật
+                    Cơ chế tối ưu đang hoạt động
                   </div>
                   <ul className="list-disc pl-4 space-y-1">
-                    <li>SIMD <code className="font-mono">memchr</code> + zero-copy <code className="font-mono">Cow</code> parser + lọc byte tiền tố <code className="font-mono">transcript_full.jsonl</code></li>
-                    <li>SQLite WAL + <code className="font-mono">mmap_size=256MB</code> + <code className="font-mono">BEGIN IMMEDIATE</code> + cache O(1) theo offset</li>
-                    <li>EventBus pre-serialized <code className="font-mono">Arc&lt;str&gt;</code> fan-out + tìm nhị phân <code className="font-mono">O(log N)</code> + <code className="font-mono">TCP_NODELAY</code></li>
-                    <li>HTTP <code className="font-mono">ETag / 304 Not Modified</code> + SWR LRU cache + idle hover prefetch &amp; <code className="font-mono">WeakMap</code> turn cache</li>
-                    <li>React 19 <code className="font-mono">O(1)</code> block-split streaming Markdown + idle pre-warming + 120Hz GPU parallax swipe</li>
+                    <li>Zero-copy <code className="font-mono">Bytes::from_static</code> + compile-time SHA-256 <code className="font-mono">ETag / 304</code> cho toàn bộ asset tĩnh</li>
+                    <li>SIMD <code className="font-mono">memchr</code> + cắt gọn diff theo ngữ cảnh 3 dòng cho phiên lớn 5.000+ bước</li>
+                    <li>SQLite WAL + <code className="font-mono">mmap_size=256MB</code> + EventBus <code className="font-mono">Arc&lt;str&gt;</code> fan-out</li>
+                    <li>Tách chunk <code className="font-mono">React.lazy</code>, bộ font <code className="font-mono">.woff2</code> tối giản và gom đo cuộn trong một khung rAF</li>
                   </ul>
                 </div>
               </div>

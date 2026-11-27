@@ -17,8 +17,8 @@ use crate::diff_stats::{
 };
 
 const MAX_RECORD_BYTES: usize = 4 * 1024 * 1024;
-const MAX_TOOL_OUTPUT_CHARS: usize = 2_400;
-const MAX_READ_OUTPUT_CHARS: usize = 320;
+const MAX_TOOL_OUTPUT_CHARS: usize = 1_200;
+const MAX_READ_OUTPUT_CHARS: usize = 240;
 
 #[derive(Debug, Default)]
 pub struct TranscriptParseStats {
@@ -522,14 +522,17 @@ fn convert_record(
         && record_type == "GENERIC"
         && let Some(content) = raw.content.as_deref()
     {
-        let trimmed = content.trim();
+        let trimmed = strip_tool_timestamp_boilerplate(content.trim());
         if trimmed.is_empty() || trimmed == "OK" || trimmed.starts_with("<SYSTEM_MESSAGE>") {
             return;
         }
-        // Raw `read_file` dumps account for >60% of heavy transcript bytes and are never
-        // displayed inline; keep a compact header preview while preserving full command logs.
-        let limit = if trimmed.contains("Showing lines ") || trimmed.contains("Showing binary file")
-        {
+        // Raw `read_file` and listing dumps account for most heavy transcript bytes and are
+        // collapsed by default; keep a compact preview while preserving command exit logs.
+        let is_verbose_listing = trimmed.contains("Showing lines ")
+            || trimmed.contains("Showing binary file")
+            || trimmed.starts_with("Made 1 replacement")
+            || trimmed.starts_with("Created file.");
+        let limit = if is_verbose_listing {
             MAX_READ_OUTPUT_CHARS
         } else {
             MAX_TOOL_OUTPUT_CHARS
@@ -564,6 +567,27 @@ fn convert_record(
             });
         }
     }
+}
+
+/// Strips repetitive `Created At: ...\nCompleted At: ...\n` tool wrapper headers already
+/// stored on `TimelineItem.timestamp`, cutting ~60 bytes × thousands of tool outputs.
+fn strip_tool_timestamp_boilerplate(mut text: &str) -> &str {
+    for _ in 0..2 {
+        if let Some(rest) = text.strip_prefix("Created At:")
+            && let Some((_, tail)) = rest.split_once('\n')
+        {
+            text = tail.trim_start();
+            continue;
+        }
+        if let Some(rest) = text.strip_prefix("Completed At:")
+            && let Some((_, tail)) = rest.split_once('\n')
+        {
+            text = tail.trim_start();
+            continue;
+        }
+        break;
+    }
+    text
 }
 
 pub fn extract_user_request(content: &str) -> Option<String> {
