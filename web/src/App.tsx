@@ -774,10 +774,13 @@ export default function App() {
       selectable.find((p) => p.name !== 'CLI Project') ??
       selectable[0];
     const cwd = chosen?.path || health?.cliProjectPath || 'default-cli-project';
+    if (images.some((img) => img.status === 'processing')) return;
     const text = prompt.trim();
     const prevPrompt = prompt;
     const prevImages = images;
-    const attached = images.map(({ mimeType, dataBase64 }) => ({ mimeType, dataBase64 }));
+    const attached = images
+      .filter((img) => img.status === 'ready' && img.dataBase64)
+      .map(({ mimeType, dataBase64 }) => ({ mimeType, dataBase64 }));
 
     recordPromptHistory(text);
     draftsByKeyRef.current['__new__'] = '';
@@ -875,27 +878,87 @@ export default function App() {
   );
 
   const handleAddImages = useCallback((files: File[]) => {
-    void Promise.all(files.map((file) => compressImageFile(file)))
-      .then((compressed) => {
-        if (compressed.length > 0) {
-          setImages((prev) => [...prev, ...compressed]);
-        }
-      })
-      .catch(() => undefined);
+    if (files.length === 0) return;
+    // Mount instant preview thumbnails synchronously (0 ms) with per-item loading state,
+    // then compress each photo independently in the background so the user sees immediate feedback.
+    const staged: { file: File; entry: PendingImage }[] = files.map((file, idx) => {
+      const id = `img-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 7)}`;
+      let previewUrl: string | undefined;
+      try {
+        previewUrl = URL.createObjectURL(file);
+      } catch {
+        previewUrl = undefined;
+      }
+      return {
+        file,
+        entry: {
+          id,
+          mimeType: file.type || 'image/jpeg',
+          dataBase64: '',
+          previewUrl,
+          name: file.name || 'image.png',
+          status: 'processing',
+        },
+      };
+    });
+
+    setImages((prev) => [...prev, ...staged.map((s) => s.entry)]);
+
+    for (const { file, entry } of staged) {
+      void compressImageFile(file)
+        .then((compressed) => {
+          setImages((prev) =>
+            prev.map((item) =>
+              item.id === entry.id
+                ? {
+                    ...item,
+                    mimeType: compressed.mimeType,
+                    dataBase64: compressed.dataBase64,
+                    name: compressed.name,
+                    status: 'ready',
+                  }
+                : item
+            )
+          );
+        })
+        .catch(() => {
+          setImages((prev) =>
+            prev.map((item) => (item.id === entry.id ? { ...item, status: 'error' } : item))
+          );
+        });
+    }
   }, []);
 
   const handleRemoveImage = useCallback((idx: number) => {
-    setImages((prev) => prev.filter((_, i) => i !== idx));
+    setImages((prev) => {
+      const target = prev[idx];
+      if (target?.previewUrl) {
+        try {
+          URL.revokeObjectURL(target.previewUrl);
+        } catch {
+          // ignore
+        }
+      }
+      return prev.filter((_, i) => i !== idx);
+    });
   }, []);
 
   const handleSend = async () => {
-    if (!activeSessionId || (!prompt.trim() && images.length === 0)) return;
+    if (
+      !activeSessionId ||
+      images.some((img) => img.status === 'processing') ||
+      (!prompt.trim() && !images.some((img) => img.status === 'ready'))
+    ) {
+      return;
+    }
     triggerNativeHaptic('light');
     const targetSessionId = activeSessionId;
     const prevPrompt = prompt;
     const prevImages = images;
     const text = prompt.trim();
-    const attached = images.map(({ mimeType, dataBase64 }) => ({ mimeType, dataBase64 }));
+    const attached = images
+      .filter((img) => img.status === 'ready' && img.dataBase64)
+      .map(({ mimeType, dataBase64 }) => ({ mimeType, dataBase64 }));
     recordPromptHistory(text);
     draftsByKeyRef.current[targetSessionId] = '';
     persistDrafts();
@@ -906,6 +969,15 @@ export default function App() {
     jumpToBottomInstant();
     try {
       await api.sendPrompt(targetSessionId, text, attached);
+      for (const img of prevImages) {
+        if (img.previewUrl) {
+          try {
+            URL.revokeObjectURL(img.previewUrl);
+          } catch {
+            // ignore
+          }
+        }
+      }
     } catch (err) {
       setSending(false);
       // Always preserve prompt & attached images if sending fails (403/413/offline)
@@ -1291,12 +1363,24 @@ export default function App() {
       document.documentElement.style.setProperty('--gh-kb', overlayKb > 60 ? `${overlayKb}px` : '0px');
     };
 
+    const onFocusIn = () => {
+      if (window.scrollY !== 0) window.scrollTo(0, 0);
+      window.requestAnimationFrame(() => {
+        if (window.scrollY !== 0) window.scrollTo(0, 0);
+      });
+      window.setTimeout(() => {
+        if (window.scrollY !== 0) window.scrollTo(0, 0);
+      }, 60);
+    };
+
     syncViewport();
     vv.addEventListener('resize', syncViewport);
     vv.addEventListener('scroll', syncViewport);
+    document.addEventListener('focusin', onFocusIn);
     return () => {
       vv.removeEventListener('resize', syncViewport);
       vv.removeEventListener('scroll', syncViewport);
+      document.removeEventListener('focusin', onFocusIn);
       document.documentElement.style.removeProperty('--gh-kb');
     };
   }, [isDesktop]);
@@ -1781,9 +1865,11 @@ export default function App() {
 
       {toast && (
         <div
-          className={`gh-popover-in fixed bottom-4 right-4 z-50 rounded-xl border px-3.5 py-2.5 text-[12.5px] shadow-[var(--shadow-popover)] backdrop-blur-md ${
+          role="status"
+          data-app-toast
+          className={`gh-popover-down fixed top-[calc(env(safe-area-inset-top)+52px)] inset-x-3 sm:inset-x-auto sm:top-auto sm:bottom-4 sm:right-4 sm:max-w-md z-50 rounded-xl border px-3.5 py-2.5 text-[12.5px] leading-snug shadow-[var(--shadow-popover)] backdrop-blur-md ${
             toast.kind === 'error'
-              ? 'border-[var(--status-error)]/35 bg-[var(--status-error-bg)] text-[var(--status-error)]'
+              ? 'border-[var(--status-error)]/40 bg-[var(--status-error-bg)] text-[var(--status-error)]'
               : 'border-[var(--border-strong)] bg-[var(--bg-elevated)]/95 text-[var(--ink-primary)]'
           }`}
         >

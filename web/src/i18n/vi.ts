@@ -105,6 +105,7 @@ export const vi: Messages = {
   },
   composer: {
     placeholder: 'Nhập yêu cầu, @ để gắn tệp, / để gọi lệnh',
+    placeholderCompact: 'Nhập yêu cầu...',
     mentionHeader: 'Gắn tệp dự án',
     mentionLoading: 'Đang tìm tệp trong dự án...',
     mentionEmpty: (q) => `Không thấy tệp khớp "@${q}"`,

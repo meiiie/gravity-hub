@@ -7,8 +7,10 @@
   body,
   #root {
     height: 100%;
+    width: 100%;
     margin: 0;
     padding: 0;
+    overflow: hidden;
     background-color: var(--bg-shell);
     color: var(--ink-primary);
     font-family: var(--font-sans);
@@ -20,6 +22,16 @@
     -moz-osx-font-smoothing: grayscale;
     -webkit-tap-highlight-color: transparent;
     overscroll-behavior: none;
+  }
+
+  /* Lock root viewport on mobile so iOS WKWebView never pans TopBar header offscreen on input focus */
+  @media (max-width: 767px) {
+    html,
+    body,
+    #root {
+      position: fixed;
+      inset: 0;
+    }
   }
 
   code,
@@ -423,10 +435,11 @@
   animation: gh-eq-bar 0.72s ease-in-out infinite;
 }
 
-/* Composer subtle focus halo & active running pulse */
+/* Composer subtle focus halo & smooth Claude-style mobile expand/collapse */
 .gh-composer-surface {
   transition:
     border-color var(--dur-fast) ease,
+    border-radius 220ms cubic-bezier(0.32, 0.72, 0, 1),
     box-shadow 200ms var(--ease-out-expo),
     background-color var(--dur-fast) ease;
 }
@@ -434,6 +447,39 @@
 .gh-composer-surface:focus-within {
   border-color: var(--border-focus);
   box-shadow: var(--composer-focus-halo);
+}
+
+@media (max-width: 639px) {
+  .gh-composer-toolbar-collapse {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition:
+      grid-template-rows 210ms cubic-bezier(0.32, 0.72, 0, 1),
+      opacity 160ms ease;
+  }
+
+  .gh-composer-toolbar-collapse[data-expanded='true'] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+
+  .gh-composer-toolbar-collapse > div {
+    overflow: hidden;
+    min-height: 0;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .gh-composer-toolbar-collapse[data-expanded='true'] > div {
+    overflow: visible;
+  }
+
+  .gh-composer-toolbar-collapse[data-expanded='false'] > div {
+    overflow: hidden;
+    pointer-events: none;
+  }
 }
 
 /* Balanced quarter-phase 2x2 orbital dot matrix spinner (4 × 300ms = 1200ms seamless cycle) */

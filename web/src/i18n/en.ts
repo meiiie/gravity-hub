@@ -105,6 +105,7 @@ export const en: Messages = {
   },
   composer: {
     placeholder: 'Ask anything, @ to mention, / for actions',
+    placeholderCompact: 'Ask anything...',
     mentionHeader: 'Mention file',
     mentionLoading: 'Searching workspace files...',
     mentionEmpty: (q) => `No files match "@${q}"`,

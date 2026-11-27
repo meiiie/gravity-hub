@@ -43,6 +43,7 @@ struct HubWebView: UIViewRepresentable {
         webView.backgroundColor = obsidian
         webView.scrollView.backgroundColor = obsidian
         webView.scrollView.bounces = false
+        webView.scrollView.isScrollEnabled = false
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.allowsBackForwardNavigationGestures = false
 

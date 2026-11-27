@@ -285,7 +285,33 @@ impl HubRuntime {
         let rt = Arc::clone(self);
         let sid = session_id.to_string();
         tokio::spawn(async move {
-            let result = adapter.send_prompt(&sid, &text, &images).await;
+            let mut result = adapter.send_prompt(&sid, &text, &images).await;
+            if let Err(ref err) = result {
+                let err_lower = err.to_string().to_ascii_lowercase();
+                if err_lower.contains("trajectory not found") || err_lower.contains("not_found") {
+                    // Clear stale attach bit and try re-attaching once before failing
+                    if let Some(state) = rt.live.write().await.get_mut(&sid) {
+                        state.attached_in_acp = false;
+                    }
+                    let cwd_path = {
+                        rt.sessions
+                            .read()
+                            .await
+                            .get(&sid)
+                            .and_then(|s| s.project_path.as_deref())
+                            .map(PathBuf::from)
+                            .filter(|p| p.is_dir())
+                            .or_else(dirs::home_dir)
+                            .unwrap_or_else(|| PathBuf::from("."))
+                    };
+                    if adapter.resume_session(&sid, &cwd_path).await.is_ok() {
+                        if let Some(state) = rt.live.write().await.get_mut(&sid) {
+                            state.attached_in_acp = true;
+                        }
+                        result = adapter.send_prompt(&sid, &text, &images).await;
+                    }
+                }
+            }
             match result {
                 Ok((stop_reason, usage)) => {
                     let final_items = {
@@ -367,10 +393,22 @@ impl HubRuntime {
                 }
                 Err(err) => {
                     warn!("prompt failed for {sid}: {err}");
+                    let raw_err = err.to_string();
+                    let lower_err = raw_err.to_ascii_lowercase();
+                    let friendly_msg = if lower_err.contains("trajectory not found")
+                        || lower_err.contains("not_found")
+                    {
+                        "Phiên này đang thuộc Antigravity Desktop nên không gửi tiếp từ xa được. Hãy mở Hội thoại mới trên GravityHub để điều khiển trực tiếp.".to_string()
+                    } else {
+                        raw_err
+                    };
                     {
                         let mut live_map = rt.live.write().await;
                         if let Some(state) = live_map.get_mut(&sid) {
                             state.in_flight_acp_turn = false;
+                            if lower_err.contains("trajectory not found") {
+                                state.attached_in_acp = false;
+                            }
                         }
                     }
                     {
@@ -383,7 +421,7 @@ impl HubRuntime {
                         .emit(
                             Some(sid.clone()),
                             HubEventPayload::Error {
-                                message: err.to_string(),
+                                message: friendly_msg,
                             },
                         )
                         .await;

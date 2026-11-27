@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, ImagePlus, Mic, Plus, Square, X } from 'lucide-react';
+import { AlertCircle, ArrowRight, ImagePlus, Loader2, Mic, Plus, Square, X } from 'lucide-react';
 import { api } from '../api';
 import { useVoiceDictation } from '../hooks/useVoiceDictation';
 import { useI18n } from '../i18n';
@@ -20,9 +20,12 @@ import { PromptVaultPopover } from './composer/PromptVaultPopover';
 import { FileTypeBadge } from './FileTypeBadge';
 
 export interface PendingImage {
+  id: string;
   mimeType: string;
   dataBase64: string;
+  previewUrl?: string;
   name: string;
+  status: 'processing' | 'ready' | 'error';
 }
 
 /** Finds an active `@query` mention token directly before the caret. */
@@ -101,6 +104,25 @@ export const Composer = memo(function Composer({
   const [caretPos, setCaretPos] = useState(0);
   const [historyIdx, setHistoryIdx] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [formFocused, setFormFocused] = useState(false);
+  const [isCompactViewport, setIsCompactViewport] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 639px)').matches
+      : false
+  );
+  const blurTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 639px)');
+    const onChange = (e: MediaQueryListEvent) => setIsCompactViewport(e.matches);
+    setIsCompactViewport(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => {
+      mq.removeEventListener('change', onChange);
+      if (blurTimerRef.current !== null) window.clearTimeout(blurTimerRef.current);
+    };
+  }, []);
 
   const { hasSpeech, listening, toggleVoice } = useVoiceDictation((spoken) => {
     onPromptChange(prompt ? `${prompt.trimEnd()} ${spoken}` : spoken);
@@ -184,7 +206,17 @@ export const Composer = memo(function Composer({
   const modelOption = configOptions.find((o) => o.id === 'model');
   const effortOption = configOptions.find((o) => o.id === 'thought_level');
   const modeOption = configOptions.find((o) => o.id === 'mode');
-  const canSend = prompt.trim().length > 0 || images.length > 0;
+  const hasProcessingImages = images.some((img) => img.status === 'processing');
+  const hasReadyImages = images.some((img) => img.status === 'ready');
+  const canSend = (prompt.trim().length > 0 || hasReadyImages) && !hasProcessingImages;
+  // Claude-style progressive mobile Composer: sleek single-row pill at rest, expands toolbar on focus/draft/images
+  const mobileCollapsed =
+    isCompactViewport &&
+    !embedded &&
+    !formFocused &&
+    prompt.length === 0 &&
+    images.length === 0 &&
+    !listening;
 
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const items = e.clipboardData?.items;
@@ -288,6 +320,26 @@ export const Composer = memo(function Composer({
       )}
 
       <form
+        data-composer-collapsed={mobileCollapsed ? 'true' : 'false'}
+        onFocus={() => {
+          if (blurTimerRef.current !== null) {
+            window.clearTimeout(blurTimerRef.current);
+            blurTimerRef.current = null;
+          }
+          setFormFocused(true);
+        }}
+        onBlur={(e) => {
+          const formEl = e.currentTarget;
+          const nextTarget = e.relatedTarget as Node | null;
+          if (nextTarget && formEl.contains(nextTarget)) return;
+          if (blurTimerRef.current !== null) window.clearTimeout(blurTimerRef.current);
+          blurTimerRef.current = window.setTimeout(() => {
+            blurTimerRef.current = null;
+            if (!formEl.contains(document.activeElement)) {
+              setFormFocused(false);
+            }
+          }, 140);
+        }}
         onSubmit={(e) => {
           e.preventDefault();
           if (canSend && !isRunning) onSend();
@@ -304,10 +356,25 @@ export const Composer = memo(function Composer({
         onDrop={handleDrop}
         className={`gh-composer-surface relative ${
           embedded
-            ? 'rounded-[16px] sm:rounded-[12px] border border-[var(--border-strong)]/80 bg-[var(--bg-composer)]'
-            : 'rounded-[20px] sm:rounded-[14px] border border-[var(--border-strong)]/75 bg-[var(--bg-composer)] shadow-[var(--composer-halo)]'
+            ? 'rounded-[18px] sm:rounded-[12px] border border-[var(--border-strong)]/80 bg-[var(--bg-composer)]'
+            : mobileCollapsed
+              ? 'rounded-[28px] sm:rounded-[14px] border border-[var(--border-strong)]/75 bg-[var(--bg-composer)] shadow-[var(--composer-halo)]'
+              : 'rounded-[22px] sm:rounded-[14px] border border-[var(--border-strong)]/75 bg-[var(--bg-composer)] shadow-[var(--composer-halo)]'
         } ${dragging ? 'border-[#3b82f6] ring-2 ring-[#3b82f6]/25' : ''}`}
       >
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          onChange={(e) => {
+            const files = e.target.files;
+            if (files && files.length > 0) onAddImages(Array.from(files));
+            e.target.value = '';
+          }}
+          className="hidden"
+        />
+
         {dragging && (
           <div className="pointer-events-none absolute inset-1.5 z-20 flex items-center justify-center gap-2 rounded-[10px] border border-dashed border-[#3b82f6]/70 bg-[var(--bg-elevated)]/92 text-[12.5px] font-medium text-[var(--ink-primary)] backdrop-blur-xs">
             <ImagePlus className="h-4 w-4 text-[#3b82f6]" />
@@ -317,251 +384,338 @@ export const Composer = memo(function Composer({
 
         {images.length > 0 && (
           <div className="flex flex-wrap gap-2 px-3 pt-3 pb-0.5">
-            {images.map((img, i) => (
-              <div
-                key={`${img.name}-${i}`}
-                title={img.name}
-                className="group relative h-12 w-12 overflow-hidden rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] shadow-xs"
-              >
-                <img
-                  src={`data:${img.mimeType};base64,${img.dataBase64}`}
-                  alt={img.name}
-                  className="h-full w-full object-cover"
-                />
-                <button
-                  type="button"
-                  aria-label={m.composer.removeImage}
-                  onClick={() => onRemoveImage(i)}
-                  className="absolute right-0.5 top-0.5 inline-flex h-4.5 w-4.5 items-center justify-center rounded-full bg-black/70 text-white opacity-90 transition hover:bg-black sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100"
+            {images.map((img, i) => {
+              const thumbSrc =
+                img.previewUrl || (img.dataBase64 ? `data:${img.mimeType};base64,${img.dataBase64}` : '');
+              return (
+                <div
+                  key={img.id || `${img.name}-${i}`}
+                  title={img.name}
+                  data-img-status={img.status}
+                  className="group relative h-[64px] w-[64px] sm:h-12 sm:w-12 overflow-hidden rounded-xl sm:rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] shadow-xs"
                 >
-                  <X className="h-2.5 w-2.5" />
-                </button>
-              </div>
-            ))}
+                  {thumbSrc && (
+                    <img
+                      src={thumbSrc}
+                      alt={img.name}
+                      className={`h-full w-full object-cover transition-opacity duration-200 ${
+                        img.status === 'processing' ? 'opacity-55 scale-[1.02]' : 'opacity-100'
+                      }`}
+                    />
+                  )}
+                  {img.status === 'processing' && (
+                    <div
+                      aria-label={m.iosInstaller.processing}
+                      className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35"
+                    >
+                      <Loader2 className="h-5 w-5 sm:h-4 sm:w-4 animate-spin text-white" />
+                    </div>
+                  )}
+                  {img.status === 'error' && (
+                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-red-950/60">
+                      <AlertCircle className="h-5 w-5 sm:h-4 sm:w-4 text-red-300" />
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    aria-label={m.composer.removeImage}
+                    onClick={() => onRemoveImage(i)}
+                    className="absolute right-1 top-1 sm:right-0.5 sm:top-0.5 inline-flex h-5 w-5 sm:h-4.5 sm:w-4.5 items-center justify-center rounded-full bg-black/75 text-white opacity-95 transition hover:bg-black sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100"
+                  >
+                    <X className="h-3 w-3 sm:h-2.5 sm:w-2.5" />
+                  </button>
+                </div>
+              );
+            })}
           </div>
         )}
 
-        <textarea
-          ref={textareaRef}
-          value={prompt}
-          onChange={(e) => {
-            onPromptChange(e.target.value);
-            setHistoryIdx(null);
-            setCaretPos(e.target.selectionStart ?? e.target.value.length);
-            setSlashIdx(0);
-          }}
-          onSelect={(e) => {
-            setCaretPos((e.target as HTMLTextAreaElement).selectionStart ?? prompt.length);
-          }}
-          onPaste={handlePaste}
-          onKeyDown={(e) => {
-            if (mentionFiles.length > 0) {
-              if (e.key === 'ArrowDown') {
-                e.preventDefault();
-                setMentionIdx((i) => (i + 1) % mentionFiles.length);
-                return;
-              }
-              if (e.key === 'ArrowUp') {
-                e.preventDefault();
-                setMentionIdx((i) => (i - 1 + mentionFiles.length) % mentionFiles.length);
-                return;
-              }
-              if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
-                e.preventDefault();
-                insertMention(mentionFiles[mentionIdx]);
-                return;
-              }
-              if (e.key === 'Escape') {
-                e.preventDefault();
-                setMentionFiles([]);
-                setMentionDismissed(true);
-                return;
-              }
-            }
-
-            if (matchingSlash.length > 0) {
-              if (e.key === 'ArrowDown') {
-                e.preventDefault();
-                setSlashIdx((i) => (i + 1) % matchingSlash.length);
-                return;
-              }
-              if (e.key === 'ArrowUp') {
-                e.preventDefault();
-                setSlashIdx((i) => (i - 1 + matchingSlash.length) % matchingSlash.length);
-                return;
-              }
-              if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
-                e.preventDefault();
-                onPromptChange(`/${matchingSlash[slashIdx].name} `);
-                return;
-              }
-            }
-
-            if (
-              promptHistory.length > 0 &&
-              !e.shiftKey &&
-              !e.ctrlKey &&
-              !e.metaKey &&
-              !e.altKey
-            ) {
-              if (
-                e.key === 'ArrowUp' &&
-                (prompt.length === 0 || historyIdx !== null) &&
-                (e.currentTarget.selectionStart ?? 0) === 0
-              ) {
-                e.preventDefault();
-                const nextIdx =
-                  historyIdx === null ? promptHistory.length - 1 : Math.max(0, historyIdx - 1);
-                setHistoryIdx(nextIdx);
-                onPromptChange(promptHistory[nextIdx]);
-                return;
-              }
-              if (e.key === 'ArrowDown' && historyIdx !== null) {
-                e.preventDefault();
-                if (historyIdx >= promptHistory.length - 1) {
-                  setHistoryIdx(null);
-                  onPromptChange('');
-                } else {
-                  const nextIdx = historyIdx + 1;
-                  setHistoryIdx(nextIdx);
-                  onPromptChange(promptHistory[nextIdx]);
-                }
-                return;
-              }
-            }
-
-            const shouldSubmit = enterToSend
-              ? e.key === 'Enter' && !e.shiftKey
-              : e.key === 'Enter' && (e.ctrlKey || e.metaKey);
-            if (shouldSubmit) {
-              e.preventDefault();
-              if (canSend && !isRunning) {
-                setHistoryIdx(null);
-                onSend();
-              }
-            }
-          }}
-          rows={1}
-          placeholder={m.composer.placeholder}
-          className="block min-h-[44px] w-full resize-none bg-transparent px-3.5 pt-3 pb-1.5 text-[16px] sm:text-[13.5px] leading-[1.5] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]/85 outline-none"
-        />
-
-        <div className="flex items-center justify-between gap-1 px-2 pb-2 pt-0.5">
-          <div className="flex min-w-0 flex-1 items-center gap-0.5">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              multiple
-              onChange={(e) => {
-                const files = e.target.files;
-                if (files && files.length > 0) onAddImages(Array.from(files));
-                e.target.value = '';
-              }}
-              className="hidden"
-            />
+        {/* Input row: on collapsed mobile pill shows inline + / Mic / Send (40x40px); expands cleanly keeping the exact same textarea mounted */}
+        <div
+          className={
+            mobileCollapsed ? 'flex items-center gap-1 px-2 py-1.5 sm:block sm:p-0' : 'block'
+          }
+        >
+          {mobileCollapsed && (
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
               title={m.composer.attachImageTitle}
               aria-label={m.composer.attachImage}
-              className="inline-flex h-8 w-8 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-lg text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+              className="gh-pressable inline-flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] sm:hidden"
             >
-              <Plus className="h-4 w-4" />
+              <Plus className="h-[20px] w-[20px]" strokeWidth={1.9} />
             </button>
+          )}
 
-            {onSelectSavedPrompt && onOpenPromptVault && (
-              <PromptVaultPopover
-                prompts={savedPrompts}
-                onSelect={(item) => {
-                  onSelectSavedPrompt(item);
-                  window.requestAnimationFrame(() => textareaRef.current?.focus());
-                }}
-                onOpenVault={onOpenPromptVault}
-              />
-            )}
-
-            {modelOption ? (
-              <ModelAndEffortPopover
-                modelOption={modelOption}
-                effortOption={effortOption}
-                availableModels={availableModels}
-                usageInfo={usageInfo}
-                onSelectModel={(val) => onConfigChange(modelOption, val)}
-                onSelectEffort={
-                  effortOption ? (val) => onConfigChange(effortOption, val) : undefined
+          <textarea
+            ref={textareaRef}
+            value={prompt}
+            onChange={(e) => {
+              onPromptChange(e.target.value);
+              setHistoryIdx(null);
+              setCaretPos(e.target.selectionStart ?? e.target.value.length);
+              setSlashIdx(0);
+            }}
+            onSelect={(e) => {
+              setCaretPos((e.target as HTMLTextAreaElement).selectionStart ?? prompt.length);
+            }}
+            onPaste={handlePaste}
+            onKeyDown={(e) => {
+              if (mentionFiles.length > 0) {
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  setMentionIdx((i) => (i + 1) % mentionFiles.length);
+                  return;
                 }
-                onSelectModelAndEffort={onSelectModelAndEffort}
-                onOpenUsageInspector={onOpenUsageInspector}
-              />
-            ) : (
-              <span className="inline-flex min-h-[28px] items-center rounded-full px-2.5 text-[12px] text-[var(--ink-muted)] animate-pulse">
-                {m.composer.loadingModels}
-              </span>
-            )}
-          </div>
+                if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  setMentionIdx((i) => (i - 1 + mentionFiles.length) % mentionFiles.length);
+                  return;
+                }
+                if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+                  e.preventDefault();
+                  insertMention(mentionFiles[mentionIdx]);
+                  return;
+                }
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setMentionFiles([]);
+                  setMentionDismissed(true);
+                  return;
+                }
+              }
 
-          <div className="flex shrink-0 items-center gap-1">
-            {modeOption && (
-              <PermissionsPopover
-                option={modeOption}
-                defaultMode={defaultMode}
-                onSelect={(val) => onConfigChange(modeOption, val)}
-              />
-            )}
+              if (matchingSlash.length > 0) {
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  setSlashIdx((i) => (i + 1) % matchingSlash.length);
+                  return;
+                }
+                if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  setSlashIdx((i) => (i - 1 + matchingSlash.length) % matchingSlash.length);
+                  return;
+                }
+                if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+                  e.preventDefault();
+                  onPromptChange(`/${matchingSlash[slashIdx].name} `);
+                  return;
+                }
+              }
 
-            {contextPct !== null && <ContextRing pct={contextPct} />}
+              if (
+                promptHistory.length > 0 &&
+                !e.shiftKey &&
+                !e.ctrlKey &&
+                !e.metaKey &&
+                !e.altKey
+              ) {
+                if (
+                  e.key === 'ArrowUp' &&
+                  (prompt.length === 0 || historyIdx !== null) &&
+                  (e.currentTarget.selectionStart ?? 0) === 0
+                ) {
+                  e.preventDefault();
+                  const nextIdx =
+                    historyIdx === null ? promptHistory.length - 1 : Math.max(0, historyIdx - 1);
+                  setHistoryIdx(nextIdx);
+                  onPromptChange(promptHistory[nextIdx]);
+                  return;
+                }
+                if (e.key === 'ArrowDown' && historyIdx !== null) {
+                  e.preventDefault();
+                  if (historyIdx >= promptHistory.length - 1) {
+                    setHistoryIdx(null);
+                    onPromptChange('');
+                  } else {
+                    const nextIdx = historyIdx + 1;
+                    setHistoryIdx(nextIdx);
+                    onPromptChange(promptHistory[nextIdx]);
+                  }
+                  return;
+                }
+              }
 
-            {hasSpeech && (
+              const shouldSubmit = enterToSend
+                ? e.key === 'Enter' && !e.shiftKey
+                : e.key === 'Enter' && (e.ctrlKey || e.metaKey);
+              if (shouldSubmit) {
+                e.preventDefault();
+                if (canSend && !isRunning) {
+                  setHistoryIdx(null);
+                  onSend();
+                }
+              }
+            }}
+            rows={1}
+            placeholder={mobileCollapsed ? m.composer.placeholderCompact : m.composer.placeholder}
+            className={`block w-full resize-none bg-transparent text-[16px] sm:text-[13.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]/85 outline-none ${
+              mobileCollapsed
+                ? 'h-[40px] min-h-[40px] flex-1 overflow-hidden whitespace-nowrap px-1.5 py-[8px] leading-[24px] sm:h-auto sm:min-h-[44px] sm:whitespace-normal sm:px-3.5 sm:pt-3 sm:pb-1.5 sm:leading-[1.48]'
+                : 'min-h-[48px] sm:min-h-[44px] px-3.5 pt-3 pb-1.5 leading-[1.48]'
+            }`}
+          />
+
+          {mobileCollapsed && (
+            <div className="flex shrink-0 items-center gap-1 sm:hidden">
+              {hasSpeech && (
+                <button
+                  type="button"
+                  onClick={toggleVoice}
+                  title={m.composer.startVoice}
+                  aria-label={m.composer.startVoice}
+                  className="inline-flex h-[40px] w-[40px] items-center justify-center rounded-full text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                >
+                  <Mic className="h-[19px] w-[19px]" />
+                </button>
+              )}
+              {isRunning ? (
+                <button
+                  type="button"
+                  onClick={onCancel}
+                  title={m.composer.stopTurn}
+                  aria-label={m.composer.stopTurn}
+                  className="gh-pressable relative inline-flex h-[40px] w-[40px] items-center justify-center rounded-full bg-[#dc2626] text-white shadow-xs hover:bg-[#ef4444]"
+                >
+                  <span className="absolute inset-0 rounded-full ring-2 ring-[#ef4444]/35 animate-pulse" />
+                  <Square className="h-3.5 w-3.5 fill-current" />
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={!canSend}
+                  aria-label={m.composer.sendMessage}
+                  className="inline-flex h-[40px] w-[40px] items-center justify-center rounded-full bg-[var(--bg-composer-idle-btn)] text-[var(--ink-muted)] disabled:opacity-75"
+                >
+                  <ArrowRight className="h-[19px] w-[19px]" strokeWidth={2.2} />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Expanded Action Row (always visible on Desktop >= 640px, unfolds smoothly on Mobile focus/draft/images) */}
+        <div
+          className="gh-composer-toolbar-collapse sm:block"
+          data-expanded={mobileCollapsed ? 'false' : 'true'}
+        >
+          <div className="flex min-w-0 items-center justify-between gap-1 px-2 pb-2 pt-0.5 sm:px-2 sm:pb-2 sm:pt-0.5">
+            <div className="flex min-w-0 flex-1 items-center gap-0.5 sm:gap-0.5">
               <button
                 type="button"
-                onClick={toggleVoice}
-                title={listening ? m.composer.stopVoice : m.composer.startVoice}
-                aria-label={m.composer.startVoice}
-                className={`inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full transition ${
-                  listening
-                    ? 'bg-[var(--status-error-bg)] text-[var(--status-error)]'
-                    : 'text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
-                }`}
+                onClick={() => fileInputRef.current?.click()}
+                title={m.composer.attachImageTitle}
+                aria-label={m.composer.attachImage}
+                className="gh-pressable inline-flex h-[36px] w-[36px] sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-full sm:rounded-lg text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
               >
-                {listening ? (
-                  <svg viewBox="0 0 14 14" className="h-3.5 w-3.5" fill="currentColor" aria-hidden="true">
-                    <rect x="2" y="3" width="2" height="8" rx="1" className="gh-eq-bar" style={{ animationDelay: '0ms' }} />
-                    <rect x="6" y="2" width="2" height="10" rx="1" className="gh-eq-bar" style={{ animationDelay: '180ms' }} />
-                    <rect x="10" y="4" width="2" height="7" rx="1" className="gh-eq-bar" style={{ animationDelay: '340ms' }} />
-                  </svg>
-                ) : (
-                  <Mic className="h-3.5 w-3.5" />
-                )}
+                <Plus className="h-[19px] w-[19px] sm:h-4 sm:w-4" strokeWidth={1.9} />
               </button>
-            )}
 
-            {isRunning ? (
-              <button
-                type="button"
-                onClick={onCancel}
-                title={m.composer.stopTurn}
-                aria-label={m.composer.stopTurn}
-                className="gh-pressable relative inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full bg-[#dc2626] text-white shadow-xs hover:bg-[#ef4444]"
-              >
-                <span className="absolute inset-0 rounded-full ring-2 ring-[#ef4444]/35 animate-pulse" />
-                <Square className="h-2.5 w-2.5 fill-current" />
-              </button>
-            ) : (
-              <button
-                type="submit"
-                disabled={!canSend}
-                title={enterToSend ? m.composer.sendTitleEnter : m.composer.sendTitleCtrlEnter}
-                aria-label={m.composer.sendMessage}
-                className={`gh-pressable inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full transition-all duration-150 ease-[var(--ease-out-expo)] ${
-                  canSend
-                    ? 'scale-100 bg-[#3b82f6] text-white shadow-[0_2px_10px_rgba(59,130,246,0.35)] hover:bg-[#60a5fa]'
-                    : 'scale-[0.94] bg-[var(--bg-composer-idle-btn)] text-[var(--ink-muted)]'
-                }`}
-              >
-                <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.2} />
-              </button>
-            )}
+              {onSelectSavedPrompt && onOpenPromptVault && (
+                <PromptVaultPopover
+                  prompts={savedPrompts}
+                  onSelect={(item) => {
+                    onSelectSavedPrompt(item);
+                    window.requestAnimationFrame(() => textareaRef.current?.focus());
+                  }}
+                  onOpenVault={onOpenPromptVault}
+                />
+              )}
+
+              {modelOption ? (
+                <ModelAndEffortPopover
+                  modelOption={modelOption}
+                  effortOption={effortOption}
+                  availableModels={availableModels}
+                  usageInfo={usageInfo}
+                  onSelectModel={(val) => onConfigChange(modelOption, val)}
+                  onSelectEffort={
+                    effortOption ? (val) => onConfigChange(effortOption, val) : undefined
+                  }
+                  onSelectModelAndEffort={onSelectModelAndEffort}
+                  onOpenUsageInspector={onOpenUsageInspector}
+                />
+              ) : (
+                <span className="inline-flex min-h-[32px] sm:min-h-[28px] items-center rounded-full px-2.5 text-[12.5px] sm:text-[12px] text-[var(--ink-muted)] animate-pulse">
+                  {m.composer.loadingModels}
+                </span>
+              )}
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1 sm:gap-1">
+              {modeOption && (
+                <PermissionsPopover
+                  option={modeOption}
+                  defaultMode={defaultMode}
+                  onSelect={(val) => onConfigChange(modeOption, val)}
+                />
+              )}
+
+              {contextPct !== null && <ContextRing pct={contextPct} />}
+
+              {hasSpeech && (
+                <button
+                  type="button"
+                  onClick={toggleVoice}
+                  title={listening ? m.composer.stopVoice : m.composer.startVoice}
+                  aria-label={m.composer.startVoice}
+                  className={`inline-flex h-[36px] w-[36px] sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-full transition ${
+                    listening
+                      ? 'bg-[var(--status-error-bg)] text-[var(--status-error)]'
+                      : 'text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  {listening ? (
+                    <svg viewBox="0 0 14 14" className="h-4 w-4 sm:h-3.5 sm:w-3.5" fill="currentColor" aria-hidden="true">
+                      <rect x="2" y="3" width="2" height="8" rx="1" className="gh-eq-bar" style={{ animationDelay: '0ms' }} />
+                      <rect x="6" y="2" width="2" height="10" rx="1" className="gh-eq-bar" style={{ animationDelay: '180ms' }} />
+                      <rect x="10" y="4" width="2" height="7" rx="1" className="gh-eq-bar" style={{ animationDelay: '340ms' }} />
+                    </svg>
+                  ) : (
+                    <Mic className="h-[19px] w-[19px] sm:h-3.5 sm:w-3.5" />
+                  )}
+                </button>
+              )}
+
+              {isRunning ? (
+                <button
+                  type="button"
+                  onClick={onCancel}
+                  title={m.composer.stopTurn}
+                  aria-label={m.composer.stopTurn}
+                  className="gh-pressable relative inline-flex h-[38px] w-[38px] sm:h-7 sm:w-7 items-center justify-center rounded-full bg-[#dc2626] text-white shadow-xs hover:bg-[#ef4444]"
+                >
+                  <span className="absolute inset-0 rounded-full ring-2 ring-[#ef4444]/35 animate-pulse" />
+                  <Square className="h-3.5 w-3.5 sm:h-2.5 sm:w-2.5 fill-current" />
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={!canSend}
+                  data-composer-send
+                  title={
+                    hasProcessingImages
+                      ? m.iosInstaller.processing
+                      : enterToSend
+                        ? m.composer.sendTitleEnter
+                        : m.composer.sendTitleCtrlEnter
+                  }
+                  aria-label={hasProcessingImages ? m.iosInstaller.processing : m.composer.sendMessage}
+                  className={`gh-pressable inline-flex h-[38px] w-[38px] sm:h-7 sm:w-7 items-center justify-center rounded-full transition-all duration-150 ease-[var(--ease-out-expo)] ${
+                    canSend
+                      ? 'scale-100 bg-[#3b82f6] text-white shadow-[0_2px_10px_rgba(59,130,246,0.35)] hover:bg-[#60a5fa]'
+                      : 'scale-[0.95] bg-[var(--bg-composer-idle-btn)] text-[var(--ink-muted)]'
+                  }`}
+                >
+                  {hasProcessingImages ? (
+                    <Loader2 className="h-[18px] w-[18px] sm:h-3.5 sm:w-3.5 animate-spin" />
+                  ) : (
+                    <ArrowRight className="h-[18px] w-[18px] sm:h-3.5 sm:w-3.5" strokeWidth={2.2} />
+                  )}
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </form>

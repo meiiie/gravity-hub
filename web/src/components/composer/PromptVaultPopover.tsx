@@ -40,13 +40,13 @@ export function PromptVaultPopover({
         title={m.composer.savedPromptsTitle}
         aria-label={m.composer.savedPromptsTitle}
         aria-expanded={open}
-        className={`relative inline-flex h-8 w-8 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-lg transition ${
+        className={`relative inline-flex h-[36px] w-[36px] sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-full sm:rounded-lg transition ${
           open
             ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
             : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
         }`}
       >
-        <Bookmark className="h-3.5 w-3.5" />
+        <Bookmark className="h-[18px] w-[18px] sm:h-3.5 sm:w-3.5" />
         {prompts.length > 0 && (
           <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-[#3b82f6]" />
         )}

@@ -105,6 +105,7 @@ export interface Messages {
   };
   composer: {
     placeholder: string;
+    placeholderCompact: string;
     mentionHeader: string;
     mentionLoading: string;
     mentionEmpty: (q: string) => string;
