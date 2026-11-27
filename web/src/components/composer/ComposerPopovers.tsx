@@ -262,14 +262,14 @@ export function ModelAndEffortPopover({
       : null;
 
   return (
-    <div ref={wrapRef} className="relative">
+    <div ref={wrapRef} className="relative min-w-0">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-haspopup="listbox"
         data-model-trigger
-        className={`gh-pressable-subtle inline-flex min-h-[34px] sm:min-h-[28px] max-w-[225px] sm:max-w-[270px] items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12.5px] ${
+        className={`gh-pressable-subtle inline-flex min-h-[34px] sm:min-h-[28px] max-w-full sm:max-w-[270px] min-w-0 items-center gap-1.5 rounded-full border px-2 sm:px-2.5 py-1 text-[12.5px] ${
           open
             ? 'border-[#4b83f7]/70 bg-[var(--bg-sidebar-active)] ring-1 ring-[#4b83f7]/25'
             : 'border-transparent hover:border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]'
@@ -856,17 +856,19 @@ export function PermissionsPopover({
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
+        aria-label={label}
+        title={label}
         data-mode-trigger
-        className={`gh-pressable-subtle inline-flex min-h-[34px] sm:min-h-[28px] items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] ${
+        className={`gh-pressable-subtle inline-flex h-[34px] w-[34px] sm:h-auto sm:w-auto sm:min-h-[28px] items-center justify-center sm:justify-start gap-1.5 rounded-full border p-0 sm:px-2.5 sm:py-1 text-[12px] ${
           open
             ? 'border-[var(--border-strong)] bg-[var(--bg-sidebar-active)] text-[var(--ink-primary)]'
             : 'border-transparent text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
         }`}
       >
-        <ModeIcon value={option.currentValue} className="h-3.5 w-3.5 opacity-80" />
-        <span className="truncate">{label}</span>
+        <ModeIcon value={option.currentValue} className="h-3.5 w-3.5 opacity-85" />
+        <span className="hidden sm:inline truncate">{label}</span>
         <ChevronDown
-          className={`h-3 w-3 shrink-0 transition-transform duration-200 ease-[var(--ease-out-expo)] ${
+          className={`hidden sm:inline h-3 w-3 shrink-0 transition-transform duration-200 ease-[var(--ease-out-expo)] ${
             open ? 'rotate-180 opacity-90' : 'opacity-55'
           }`}
         />

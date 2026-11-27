@@ -352,13 +352,15 @@ export const TopBar = memo(function TopBar({
           )}
         </div>
 
-        {/* Account avatar pill (opens Models & Usage) */}
+        {/* Account avatar pill (opens Models & Usage; hidden on narrow mobile session header so title breathes) */}
         <button
           type="button"
           onClick={() => (onOpenAccountUsage ? onOpenAccountUsage() : onOpenSettings())}
           title={m.topBar.accountUsageTitle(userDisplayName)}
           aria-label={m.topBar.accountUsageAria}
-          className="gh-pressable ml-1 inline-flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-full bg-gradient-to-b from-[#2b3446] to-[#1a1f2b] text-[11px] font-semibold text-[#e6edf9] ring-[1.5px] ring-[#4b83f7]/70 hover:ring-[#6ea0ff]"
+          className={`gh-pressable ml-1 h-[26px] w-[26px] shrink-0 items-center justify-center rounded-full bg-gradient-to-b from-[#2b3446] to-[#1a1f2b] text-[11px] font-semibold text-[#e6edf9] ring-[1.5px] ring-[#4b83f7]/70 hover:ring-[#6ea0ff] ${
+            activeView === 'session' ? 'hidden sm:inline-flex' : 'inline-flex'
+          }`}
         >
           {avatarInitial}
         </button>

@@ -4,6 +4,7 @@ import { buildContextualDiffLines, computeLineDiffCounts } from './diff.ts';
 import { healPartialMarkdown, splitStreamingBlocks } from './markdown-stream.ts';
 import {
   buildModelMenuEntries,
+  formatModelDisplayName,
   formatModelTriggerDisplay,
   modelSupportsThinkingEffort,
 } from './model-catalog.ts';
@@ -324,4 +325,12 @@ test('estimateVisualLines and searchSessionTurns handle wrapped paragraphs and f
   assert.equal(fileHits.length, 1);
   assert.equal(fileHits[0].turnIndex, 2);
   assert.equal(fileHits[0].source, 'tool');
+});
+
+test('formatModelDisplayName turns raw backend slugs into clean human-readable labels', () => {
+  const viEfforts = { low: 'Nhanh', medium: 'Vừa', high: 'Sâu', extraHigh: 'Tối đa' };
+  assert.equal(formatModelDisplayName('gemini-4-neon-high', viEfforts), 'Gemini 4 Neon · Sâu');
+  assert.equal(formatModelDisplayName('claude-opus-4-6-thinking', viEfforts), 'Claude Opus 4.6');
+  assert.equal(formatModelDisplayName('gpt-oss-120b-medium', viEfforts), 'GPT OSS 120B · Vừa');
+  assert.equal(formatModelDisplayName('Gemini 4 Neon', viEfforts), 'Gemini 4 Neon');
 });

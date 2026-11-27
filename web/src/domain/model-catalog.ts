@@ -283,6 +283,68 @@ export function formatModelTriggerDisplay(
   };
 }
 
+/**
+ * Formats a raw backend model slug (e.g. `gemini-4-neon-high`, `claude-opus-4-6-thinking`)
+ * into a clean human-readable label for TurnFooter so raw IDs never leak into the UI.
+ */
+export function formatModelDisplayName(
+  rawId: string | null | undefined,
+  effortLabels?: { low: string; medium: string; high: string; extraHigh: string }
+): string {
+  if (!rawId) return '';
+  const trimmed = rawId.trim();
+  if (!trimmed || trimmed.includes(' ')) return trimmed;
+
+  const lower = trimmed.toLowerCase();
+  let base = trimmed;
+  let effortKey: 'low' | 'medium' | 'high' | 'extraHigh' | null = null;
+
+  if (lower.endsWith('-xhigh') || lower.endsWith('-extra-high')) {
+    base = trimmed.replace(/-(xhigh|extra-high)$/i, '');
+    effortKey = 'extraHigh';
+  } else if (lower.endsWith('-high')) {
+    base = trimmed.replace(/-high$/i, '');
+    effortKey = 'high';
+  } else if (lower.endsWith('-medium') || lower.endsWith('-med')) {
+    base = trimmed.replace(/-(medium|med)$/i, '');
+    effortKey = 'medium';
+  } else if (lower.endsWith('-low')) {
+    base = trimmed.replace(/-low$/i, '');
+    effortKey = 'low';
+  } else if (lower.endsWith('-thinking')) {
+    base = trimmed.replace(/-thinking$/i, '');
+  }
+
+  const tokens = base.split('-').filter(Boolean);
+  const prettyTokens: string[] = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    const t = tokens[i];
+    const tl = t.toLowerCase();
+    // Join consecutive single-digit version parts like `4` + `6` -> `4.6`
+    if (/^\d+$/.test(t) && i + 1 < tokens.length && /^\d+$/.test(tokens[i + 1])) {
+      prettyTokens.push(`${t}.${tokens[i + 1]}`);
+      i += 1;
+      continue;
+    }
+    if (tl === 'gpt' || tl === 'oss' || tl === 'pro' || tl === 'ai') {
+      prettyTokens.push(tl === 'pro' ? 'Pro' : t.toUpperCase());
+    } else if (/^\d+[bm]$/i.test(t)) {
+      prettyTokens.push(t.toUpperCase());
+    } else {
+      prettyTokens.push(t.charAt(0).toUpperCase() + t.slice(1));
+    }
+  }
+
+  const name = prettyTokens.join(' ');
+  if (!effortKey) return name;
+  const effText = effortLabels
+    ? effortLabels[effortKey]
+    : effortKey === 'extraHigh'
+      ? 'Extra High'
+      : effortKey.charAt(0).toUpperCase() + effortKey.slice(1);
+  return `${name} · ${effText}`;
+}
+
 /** Local permission modes (protocol constants independent of account model catalog). */
 export const FALLBACK_MODE_OPTION: ConfigOption = {
   id: 'mode',

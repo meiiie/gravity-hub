@@ -1,5 +1,6 @@
 import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Check, Copy, History, ThumbsDown, ThumbsUp } from 'lucide-react';
+import { formatModelDisplayName } from '../domain/model-catalog';
 import {
   describeToolCall,
   formatRelativeTime,
@@ -7,7 +8,7 @@ import {
 } from '../domain/turn-grouping';
 import { useI18n } from '../i18n';
 import type { ApprovalRequest, ToolCallInfo } from '../types';
-import { copyTextUniversal } from '../lib/nativeBridge';
+import { copyTextUniversal, triggerNativeHaptic } from '../lib/nativeBridge';
 import { FileTypeBadge } from './FileTypeBadge';
 import { MarkdownView, prewarmMarkdownBlocks } from './MarkdownView';
 import {
@@ -109,18 +110,23 @@ const TurnFooter = memo(function TurnFooter({ turn }: { turn: ConversationTurn }
         <button
           type="button"
           onClick={() => setShowMeta((v) => !v)}
-          className="ml-1 rounded px-1.5 py-0.5 font-mono text-[10.5px] opacity-65 transition hover:bg-[var(--bg-hover)] hover:opacity-100"
+          className="ml-1 rounded px-1.5 py-0.5 text-[11px] opacity-65 transition hover:bg-[var(--bg-hover)] hover:opacity-100"
         >
-          {showMeta
-            ? `${turn.model ?? ''}${
-                turn.usage
-                  ? `${turn.model ? ' · ' : ''}${m.timeline.tokenBreakdown(
-                      formatCompactCount(turn.usage.inputTokens),
-                      formatCompactCount(turn.usage.outputTokens)
-                    )}`
-                  : ''
-              }`
-            : turn.model ?? m.timeline.tokensLabel}
+          {(() => {
+            const niceModel = turn.model
+              ? formatModelDisplayName(turn.model, m.composer.effortLabels)
+              : '';
+            return showMeta
+              ? `${niceModel}${
+                  turn.usage
+                    ? `${niceModel ? ' · ' : ''}${m.timeline.tokenBreakdown(
+                        formatCompactCount(turn.usage.inputTokens),
+                        formatCompactCount(turn.usage.outputTokens)
+                      )}`
+                    : ''
+                }`
+              : niceModel || m.timeline.tokensLabel;
+          })()}
         </button>
       )}
     </div>
@@ -153,17 +159,23 @@ export function LiveApprovalCard({
               <button
                 key={opt.optionId}
                 type="button"
-                onClick={() => onRespond(approval.requestId, opt.optionId, false)}
+                onClick={() => {
+                  triggerNativeHaptic('medium');
+                  onRespond(approval.requestId, opt.optionId, false);
+                }}
                 title={opt.warning ?? opt.label}
-                className="rounded-lg bg-[var(--cta-fill)] px-3 py-1.5 text-[12.5px] font-medium text-[var(--cta-ink)] transition hover:bg-[var(--cta-fill-hover)]"
+                className="gh-pressable min-h-[38px] sm:min-h-[30px] rounded-lg bg-[var(--cta-fill)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--cta-ink)] transition hover:bg-[var(--cta-fill-hover)]"
               >
                 {opt.label}
               </button>
             ))}
             <button
               type="button"
-              onClick={() => onRespond(approval.requestId, null, true)}
-              className="rounded-lg border border-[var(--border-strong)] bg-transparent px-3 py-1.5 text-[12.5px] font-medium text-[var(--ink-primary)] transition hover:bg-[var(--bg-hover)]"
+              onClick={() => {
+                triggerNativeHaptic('warning');
+                onRespond(approval.requestId, null, true);
+              }}
+              className="gh-pressable min-h-[38px] sm:min-h-[30px] rounded-lg border border-[var(--border-strong)] bg-transparent px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--ink-primary)] transition hover:bg-[var(--bg-hover)]"
             >
               {m.timeline.decline}
             </button>

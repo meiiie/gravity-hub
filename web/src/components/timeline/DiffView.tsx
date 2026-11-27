@@ -1,5 +1,8 @@
-import { memo, useMemo } from 'react';
+import { memo, useMemo, useState } from 'react';
+import { Check, Copy } from 'lucide-react';
 import { buildContextualDiffLines, type EditDiffInfo } from '../../domain/turn-grouping';
+import { useI18n } from '../../i18n';
+import { copyTextUniversal } from '../../lib/nativeBridge';
 
 /**
  * Shared contextual diff hunk renderer used in both timeline tool steps and the right
@@ -58,14 +61,44 @@ export const ContextualDiffRows = memo(function ContextualDiffRows({
 });
 
 export function UnifiedDiffView({ diff }: { diff: EditDiffInfo }) {
+  const { m } = useI18n();
+  const [copied, setCopied] = useState(false);
+
   return (
     <div className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-code-block)] font-mono text-[11.5px] leading-relaxed">
-      <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-2.5 py-1 text-[11px] text-[var(--ink-muted)]">
-        <span className="truncate">{diff.filePath}</span>
-        <span className="shrink-0 tabular-nums">
-          <span className="text-[var(--diff-add-ink)]">+{diff.added}</span>{' '}
-          <span className="text-[var(--diff-del-ink)]">-{diff.removed}</span>
-        </span>
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-2.5 py-1 text-[11px] text-[var(--ink-muted)]">
+        <span className="min-w-0 truncate">{diff.filePath}</span>
+        <div className="flex shrink-0 items-center gap-2 tabular-nums">
+          <span>
+            <span className="text-[var(--diff-add-ink)]">+{diff.added}</span>{' '}
+            <span className="text-[var(--diff-del-ink)]">-{diff.removed}</span>
+          </span>
+          {diff.replacement && (
+            <button
+              type="button"
+              onClick={() => {
+                void copyTextUniversal(diff.replacement).then((ok) => {
+                  if (!ok) return;
+                  setCopied(true);
+                  window.setTimeout(() => setCopied(false), 1400);
+                });
+              }}
+              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-sans text-[10.5px] text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+            >
+              {copied ? (
+                <>
+                  <Check className="h-3 w-3 text-[var(--status-success)]" />
+                  <span className="text-[var(--status-success)]">{m.timeline.codeCopied}</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3 w-3" />
+                  <span>{m.timeline.codeCopy}</span>
+                </>
+              )}
+            </button>
+          )}
+        </div>
       </div>
       <ContextualDiffRows target={diff.target} replacement={diff.replacement} />
     </div>

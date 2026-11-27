@@ -24,6 +24,7 @@ import { useSidebarResize } from './hooks/useSidebarResize';
 import { useSmartAutoScroll, type ScrollSnapshot } from './hooks/useSmartAutoScroll';
 import { useTheme } from './hooks/useTheme';
 import { useI18n } from './i18n';
+import { triggerNativeHaptic } from './lib/nativeBridge';
 import type {
   ApprovalRequest,
   ConfigOption,
@@ -819,6 +820,7 @@ export default function App() {
 
   const handleSend = async () => {
     if (!activeSessionId || (!prompt.trim() && images.length === 0)) return;
+    triggerNativeHaptic('light');
     const text = prompt.trim();
     const attached = images.map(({ mimeType, dataBase64 }) => ({ mimeType, dataBase64 }));
     recordPromptHistory(text);
@@ -838,6 +840,7 @@ export default function App() {
 
   const handleCancel = async () => {
     if (!activeSessionId) return;
+    triggerNativeHaptic('medium');
     try {
       await api.cancelTurn(activeSessionId);
     } catch (err) {
@@ -995,6 +998,7 @@ export default function App() {
     (text: string, existingId: string | null) => {
       const trimmed = text.trim();
       if (!trimmed) return;
+      triggerNativeHaptic('light');
       if (existingId) {
         void api
           .deletePrompt(existingId)
@@ -1155,6 +1159,21 @@ export default function App() {
     ]
   );
 
+  // Sync mobile visualViewport height so iOS Safari/WKWebView software keyboards never push Composer offscreen
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const sync = () => {
+      document.documentElement.style.setProperty('--gh-vvh', `${Math.round(vv.height)}px`);
+    };
+    sync();
+    vv.addEventListener('resize', sync);
+    return () => {
+      vv.removeEventListener('resize', sync);
+      document.documentElement.style.removeProperty('--gh-vvh');
+    };
+  }, []);
+
   if (!authReady) return <ConnectingScreen />;
   if (!authenticated) return <PairingGate onAuthenticated={() => setAuthenticated(true)} />;
 
@@ -1190,7 +1209,7 @@ export default function App() {
   );
 
   return (
-    <div className="relative flex h-dvh w-screen overflow-hidden bg-[var(--bg-shell)] text-[var(--ink-primary)]">
+    <div className="relative flex h-[var(--gh-vvh,100dvh)] w-screen overflow-hidden bg-[var(--bg-shell)] pt-[env(safe-area-inset-top)] md:pt-0 text-[var(--ink-primary)]">
       {isDesktop && (
         <aside
           aria-hidden={!desktopSidebarOpen}

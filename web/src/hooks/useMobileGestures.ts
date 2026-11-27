@@ -1,4 +1,5 @@
 import { useRef } from 'react';
+import { triggerNativeHaptic } from '../lib/nativeBridge';
 
 interface EdgeSwipeState {
   x: number;
@@ -83,6 +84,7 @@ export function useMobileGestures({
       if (underlay) underlay.style.transition = 'transform 220ms var(--ease-out-expo)';
       if (scrim) scrim.style.transition = 'opacity 220ms var(--ease-out-expo)';
       if (shouldBack) {
+        triggerNativeHaptic('light');
         el.style.transform = `translate3d(${window.innerWidth}px, 0, 0)`;
         if (underlay) underlay.style.transform = 'translate3d(0%, 0, 0)';
         if (scrim) scrim.style.opacity = '0';

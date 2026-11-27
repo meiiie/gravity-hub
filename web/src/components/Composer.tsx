@@ -447,7 +447,7 @@ export const Composer = memo(function Composer({
         />
 
         <div className="flex items-center justify-between gap-1 px-2 pb-2 pt-0.5">
-          <div className="flex min-w-0 items-center gap-0.5">
+          <div className="flex min-w-0 flex-1 items-center gap-0.5">
             <input
               ref={fileInputRef}
               type="file"
@@ -577,8 +577,8 @@ export const Composer = memo(function Composer({
         className="pointer-events-none absolute inset-x-0 -top-10 h-10 bg-gradient-to-t from-[var(--bg-canvas)] via-[var(--bg-canvas)]/75 to-transparent"
       />
       {floatingSlot && (
-        <div className="pointer-events-none absolute inset-x-0 -top-10 z-20 flex justify-center">
-          {floatingSlot}
+        <div className="pointer-events-none absolute inset-x-4 sm:inset-x-6 -top-10 z-20 flex justify-center">
+          <div className="flex w-full max-w-[720px] justify-end pr-0.5">{floatingSlot}</div>
         </div>
       )}
       <div className="mx-auto w-full max-w-[720px]">{formNode}</div>
