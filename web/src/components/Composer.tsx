@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, Mic, MicOff, Plus, Square, X } from 'lucide-react';
+import { ArrowRight, ImagePlus, Mic, Plus, Square, X } from 'lucide-react';
 import { api } from '../api';
 import { useVoiceDictation } from '../hooks/useVoiceDictation';
 import { useI18n } from '../i18n';
@@ -112,7 +112,7 @@ export const Composer = memo(function Composer({
     const rafId = window.requestAnimationFrame(() => {
       el.style.height = 'auto';
       if (el.scrollHeight > 0) {
-        el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
+        el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
       }
     });
     return () => window.cancelAnimationFrame(rafId);
@@ -294,40 +294,39 @@ export const Composer = memo(function Composer({
           }
         }}
         onDrop={handleDrop}
-        className={`relative ${
+        className={`gh-composer-surface relative ${
           embedded
             ? 'rounded-[12px] border border-[var(--border-strong)]/80 bg-[var(--bg-composer)]'
             : 'rounded-[14px] border border-[var(--border-strong)]/75 bg-[var(--bg-composer)] shadow-[var(--composer-halo)]'
-        } transition-colors focus-within:border-[var(--border-focus)] ${
-          dragging ? 'border-[#3b82f6] ring-2 ring-[#3b82f6]/25' : ''
-        }`}
+        } ${dragging ? 'border-[#3b82f6] ring-2 ring-[#3b82f6]/25' : ''}`}
       >
         {dragging && (
-          <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-2xl bg-[var(--bg-elevated)]/90 text-[12.5px] font-medium text-[var(--ink-primary)] backdrop-blur-xs">
-            {m.composer.dropImagesHint}
+          <div className="pointer-events-none absolute inset-1.5 z-20 flex items-center justify-center gap-2 rounded-[10px] border border-dashed border-[#3b82f6]/70 bg-[var(--bg-elevated)]/92 text-[12.5px] font-medium text-[var(--ink-primary)] backdrop-blur-xs">
+            <ImagePlus className="h-4 w-4 text-[#3b82f6]" />
+            <span>{m.composer.dropImagesHint}</span>
           </div>
         )}
 
         {images.length > 0 && (
-          <div className="flex flex-wrap gap-2 px-3 pt-2.5">
+          <div className="flex flex-wrap gap-2 px-3 pt-3 pb-0.5">
             {images.map((img, i) => (
               <div
                 key={`${img.name}-${i}`}
-                className="group relative inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 pr-2 text-[11.5px] text-[var(--ink-secondary)]"
+                title={img.name}
+                className="group relative h-12 w-12 overflow-hidden rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] shadow-xs"
               >
                 <img
                   src={`data:${img.mimeType};base64,${img.dataBase64}`}
                   alt={img.name}
-                  className="h-7 w-7 rounded object-cover"
+                  className="h-full w-full object-cover"
                 />
-                <span className="max-w-28 truncate">{img.name}</span>
                 <button
                   type="button"
                   aria-label={m.composer.removeImage}
                   onClick={() => onRemoveImage(i)}
-                  className="text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                  className="absolute right-0.5 top-0.5 inline-flex h-4.5 w-4.5 items-center justify-center rounded-full bg-black/70 text-white opacity-90 transition hover:bg-black sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100"
                 >
-                  <X className="h-3 w-3" />
+                  <X className="h-2.5 w-2.5" />
                 </button>
               </div>
             ))}
@@ -436,10 +435,10 @@ export const Composer = memo(function Composer({
           }}
           rows={1}
           placeholder={m.composer.placeholder}
-          className="block min-h-[40px] w-full resize-none bg-transparent px-3.5 pt-2.5 pb-1 text-[16px] sm:text-[13.5px] leading-[1.48] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none"
+          className="block min-h-[44px] w-full resize-none bg-transparent px-3.5 pt-3 pb-1.5 text-[16px] sm:text-[13.5px] leading-[1.5] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]/85 outline-none"
         />
 
-        <div className="flex items-center justify-between gap-1 px-2 pb-1.5 pt-0.5">
+        <div className="flex items-center justify-between gap-1 px-2 pb-2 pt-0.5">
           <div className="flex min-w-0 items-center gap-0.5">
             <input
               ref={fileInputRef}
@@ -502,11 +501,19 @@ export const Composer = memo(function Composer({
                 aria-label={m.composer.startVoice}
                 className={`inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full transition ${
                   listening
-                    ? 'bg-[var(--status-error-bg)] text-[var(--status-error)] animate-pulse'
+                    ? 'bg-[var(--status-error-bg)] text-[var(--status-error)]'
                     : 'text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
                 }`}
               >
-                {listening ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+                {listening ? (
+                  <svg viewBox="0 0 14 14" className="h-3.5 w-3.5" fill="currentColor" aria-hidden="true">
+                    <rect x="2" y="3" width="2" height="8" rx="1" className="gh-eq-bar" style={{ animationDelay: '0ms' }} />
+                    <rect x="6" y="2" width="2" height="10" rx="1" className="gh-eq-bar" style={{ animationDelay: '180ms' }} />
+                    <rect x="10" y="4" width="2" height="7" rx="1" className="gh-eq-bar" style={{ animationDelay: '340ms' }} />
+                  </svg>
+                ) : (
+                  <Mic className="h-3.5 w-3.5" />
+                )}
               </button>
             )}
 
@@ -516,26 +523,24 @@ export const Composer = memo(function Composer({
                 onClick={onCancel}
                 title={m.composer.stopTurn}
                 aria-label={m.composer.stopTurn}
-                className="gh-pressable inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full bg-[#dc2626] text-white hover:bg-[#ef4444]"
+                className="gh-pressable relative inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full bg-[#dc2626] text-white shadow-xs hover:bg-[#ef4444]"
               >
+                <span className="absolute inset-0 rounded-full ring-2 ring-[#ef4444]/35 animate-pulse" />
                 <Square className="h-2.5 w-2.5 fill-current" />
-              </button>
-            ) : canSend ? (
-              <button
-                type="submit"
-                aria-label={m.composer.sendMessage}
-                className="gh-pressable inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full bg-[#3b82f6] text-white hover:bg-[#60a5fa]"
-              >
-                <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.2} />
               </button>
             ) : (
               <button
                 type="submit"
-                disabled
+                disabled={!canSend}
+                title={enterToSend ? m.composer.sendTitleEnter : m.composer.sendTitleCtrlEnter}
                 aria-label={m.composer.sendMessage}
-                className="inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full bg-[var(--bg-composer-idle-btn)] text-[var(--ink-muted)]"
+                className={`gh-pressable inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full transition-all duration-150 ease-[var(--ease-out-expo)] ${
+                  canSend
+                    ? 'scale-100 bg-[#3b82f6] text-white shadow-[0_2px_10px_rgba(59,130,246,0.35)] hover:bg-[#60a5fa]'
+                    : 'scale-[0.94] bg-[var(--bg-composer-idle-btn)] text-[var(--ink-muted)]'
+                }`}
               >
-                <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.1} />
+                <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.2} />
               </button>
             )}
           </div>

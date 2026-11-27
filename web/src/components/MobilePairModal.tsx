@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, Copy, Globe, QrCode, Smartphone, Usb, Wifi, X } from 'lucide-react';
 import { api, type PairInfoResponse } from '../api';
 import { useDismissible } from '../hooks/useDismissible';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import { useI18n } from '../i18n';
 import { copyTextUniversal } from '../lib/nativeBridge';
 import { IosInstallerPanel } from './IosInstallerPanel';
@@ -15,6 +16,7 @@ export function MobilePairModal({
   onClose: () => void;
 }) {
   const { m } = useI18n();
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const [tab, setTab] = useState<'qr' | 'install'>('install');
   const [info, setInfo] = useState<PairInfoResponse | null>(null);
   const [originInput, setOriginInput] = useState(() => window.location.origin);
@@ -45,6 +47,7 @@ export function MobilePairModal({
   }, [open]);
 
   useDismissible(open, onClose);
+  useFocusTrap(open, dialogRef);
 
   if (!open) return null;
 
@@ -68,6 +71,7 @@ export function MobilePairModal({
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[var(--bg-backdrop)] p-0 sm:p-4 backdrop-blur-xs">
       <div onClick={onClose} className="fixed inset-0" />
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label={m.mobilePair.dialogAria}

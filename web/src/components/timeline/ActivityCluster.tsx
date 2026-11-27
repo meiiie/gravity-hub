@@ -174,6 +174,7 @@ export const TurnChangesCard = memo(function TurnChangesCard({
 });
 
 function ToolStepRow({ step }: { step: ActivityToolStep }) {
+  const { m } = useI18n();
   const [open, setOpen] = useState(false);
   const hasPayload = Boolean(
     step.editDiff ||
@@ -183,6 +184,10 @@ function ToolStepRow({ step }: { step: ActivityToolStep }) {
       step.tool.output !== undefined
   );
   const showDiffStats = step.linesAdded !== undefined && step.linesRemoved !== undefined;
+  const localizedLabel =
+    step.verb !== 'Tool' && step.verb in m.timeline.verbs
+      ? m.timeline.verbs[step.verb as keyof typeof m.timeline.verbs]
+      : step.label;
 
   return (
     <div className="min-w-0">
@@ -192,7 +197,7 @@ function ToolStepRow({ step }: { step: ActivityToolStep }) {
         onClick={() => hasPayload && setOpen((v) => !v)}
         className="group flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[12.5px] transition hover:bg-[var(--bg-hover)] disabled:cursor-default disabled:hover:bg-transparent"
       >
-        <span className="shrink-0 text-[var(--ink-muted)]">{step.label}</span>
+        <span className="shrink-0 text-[var(--ink-muted)]">{localizedLabel}</span>
         <StepIcon step={step} />
         <span className="min-w-0 truncate text-[var(--ink-body)] group-hover:text-[var(--ink-primary)]">
           {step.fileName || step.detail || step.tool.name}
@@ -291,6 +296,15 @@ export const ActivityCluster = memo(function ActivityCluster({
   const dur = formatDuration(cluster.durationSec, locale);
   const hasDetails = cluster.steps.length > 0;
   const isSingleThoughtOnly = cluster.toolCount === 0 && cluster.thoughtCount === 1;
+  const clusterSummaryLabel = cluster.focusTitle
+    ? cluster.focusTitle
+    : dur
+      ? m.timeline.workedFor(dur)
+      : cluster.toolCount === 0
+        ? cluster.thoughtCount === 1
+          ? m.timeline.thoughtBriefly
+          : m.timeline.thoughtCount(cluster.thoughtCount)
+        : m.timeline.workedSteps(cluster.toolCount);
 
   return (
     <div className="my-1" data-activity-cluster>
@@ -302,7 +316,7 @@ export const ActivityCluster = memo(function ActivityCluster({
           onClick={() => hasDetails && setOpenSteps((v) => !v)}
           className="inline-flex max-w-full items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left text-[12.5px] text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:cursor-default disabled:hover:bg-transparent"
         >
-          <span className="truncate">{cluster.summaryText}</span>
+          <span className="truncate">{clusterSummaryLabel}</span>
           {cluster.focusTitle && dur && (
             <span className="shrink-0 font-mono text-[11.5px] tabular-nums text-[var(--ink-muted)]">
               {dur}

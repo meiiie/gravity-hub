@@ -158,19 +158,25 @@
   }
 }
 
-@keyframes gh-skeleton-pulse {
-  0%,
-  100% {
-    opacity: 0.35;
+@keyframes gh-skeleton-shimmer {
+  0% {
+    background-position: 160% 0;
   }
-  50% {
-    opacity: 0.68;
+  100% {
+    background-position: -160% 0;
   }
 }
 
 .gh-skeleton {
-  background: var(--bg-active);
-  animation: gh-skeleton-pulse 1.5s ease-in-out infinite;
+  background-color: var(--bg-active);
+  background-image: linear-gradient(
+    105deg,
+    transparent 24%,
+    var(--skeleton-sheen) 50%,
+    transparent 76%
+  );
+  background-size: 240% 100%;
+  animation: gh-skeleton-shimmer 1.65s linear infinite;
 }
 
 /* Tactile micro-press feedback on interactive controls */
@@ -280,83 +286,201 @@
   --turn-gap: 2.15rem;
 }
 
-/* Rune-grade smooth CSS-grid accordion */
+/* Smooth CSS-grid accordion with soft opacity glide */
 .gh-accordion {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows var(--dur-base) var(--ease-out-expo);
+  opacity: 0;
+  transition:
+    grid-template-rows var(--dur-base) var(--ease-out-expo),
+    opacity 180ms ease;
 }
 
 .gh-accordion[data-open='true'] {
   grid-template-rows: 1fr;
+  opacity: 1;
 }
 
 .gh-accordion > .gh-accordion-inner {
   overflow: hidden;
+  min-height: 0;
 }
 
-/* Antigravity signature specular Shine sweep text */
+/* Silk-smooth constant-velocity specular Shine sweep (scoped to text width for consistent optical speed) */
 @keyframes gh-shine-sweep {
   0% {
-    background-position: 185% 0;
+    background-position: 120% 0;
   }
   100% {
-    background-position: -125% 0;
+    background-position: -120% 0;
   }
 }
 
 .gh-shine {
+  display: inline-block;
+  max-width: 100%;
   background-image: linear-gradient(
-    110deg,
+    105deg,
+    var(--shine-base) 0%,
     var(--shine-base) 30%,
-    var(--shine-mid) 45%,
+    var(--shine-mid) 43%,
     var(--shine-peak) 50%,
-    var(--shine-mid) 55%,
-    var(--shine-base) 70%
+    var(--shine-mid) 57%,
+    var(--shine-base) 70%,
+    var(--shine-base) 100%
   );
-  background-size: 260% 100%;
+  background-size: 240% 100%;
+  background-repeat: no-repeat;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  animation: gh-shine-sweep 1.85s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  animation: gh-shine-sweep 2.15s linear infinite;
+  will-change: background-position;
 }
 
-/* Antigravity 2x2 matrix pulsing dots */
-@keyframes gh-matrix-pulse {
+/* Gentle streaming text reveal & live breathing caret */
+@keyframes gh-msg-appear {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.gh-msg-in {
+  animation: gh-msg-appear 180ms var(--ease-out-expo) both;
+}
+
+@keyframes gh-stream-caret-blink {
   0%,
   100% {
-    opacity: 0.26;
-    transform: scale(0.86);
+    opacity: 0.92;
+    transform: scaleY(1);
   }
-  45% {
+  50% {
+    opacity: 0.25;
+    transform: scaleY(0.86);
+  }
+}
+
+.gh-prose-streaming > :last-child::after {
+  content: '';
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 3px;
+  vertical-align: -0.14em;
+  border-radius: 9999px;
+  background-color: var(--ink-secondary);
+  animation: gh-stream-caret-blink 1.05s ease-in-out infinite;
+}
+
+/* Voice dictation 3-bar equalizer */
+@keyframes gh-eq-bar {
+  0%,
+  100% {
+    transform: scaleY(0.38);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.gh-eq-bar {
+  transform-origin: center bottom;
+  animation: gh-eq-bar 0.72s ease-in-out infinite;
+}
+
+/* Composer subtle focus halo & active running pulse */
+.gh-composer-surface {
+  transition:
+    border-color var(--dur-fast) ease,
+    box-shadow 200ms var(--ease-out-expo),
+    background-color var(--dur-fast) ease;
+}
+
+.gh-composer-surface:focus-within {
+  border-color: var(--border-focus);
+  box-shadow: var(--composer-focus-halo);
+}
+
+/* Balanced quarter-phase 2x2 orbital dot matrix spinner (4 × 300ms = 1200ms seamless cycle) */
+@keyframes gh-matrix-pulse {
+  0% {
+    opacity: 0.22;
+    transform: scale(0.8);
+  }
+  32% {
     opacity: 1;
-    transform: scale(1.06);
+    transform: scale(1.08);
+  }
+  72%,
+  100% {
+    opacity: 0.22;
+    transform: scale(0.8);
   }
 }
 
 .gh-matrix-dot {
   transform-box: fill-box;
   transform-origin: center;
-  animation: gh-matrix-pulse 1.25s ease-in-out infinite;
+  animation: gh-matrix-pulse 1.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 .gh-matrix-dot-1 {
   animation-delay: 0ms;
 }
 .gh-matrix-dot-2 {
-  animation-delay: 160ms;
+  animation-delay: 300ms;
 }
 .gh-matrix-dot-3 {
-  animation-delay: 320ms;
+  animation-delay: 600ms;
 }
 .gh-matrix-dot-4 {
-  animation-delay: 480ms;
+  animation-delay: 900ms;
 }
+
+/* Theme-calibrated micro-badge colors for FileTypeBadge (WCAG AA on both Obsidian Dark & Paper Light) */
+.gh-ft-ts { color: #60a5fa; background: rgba(59, 130, 246, 0.13); }
+.gh-ft-tsx { color: #38bdf8; background: rgba(56, 189, 248, 0.13); }
+.gh-ft-js { color: #facc15; background: rgba(234, 179, 8, 0.14); }
+.gh-ft-rs { color: #fb923c; background: rgba(251, 146, 60, 0.14); }
+.gh-ft-py { color: #60a5fa; background: rgba(96, 165, 250, 0.14); }
+.gh-ft-go { color: #22d3ee; background: rgba(34, 211, 238, 0.13); }
+.gh-ft-css { color: #38bdf8; background: rgba(56, 189, 248, 0.13); }
+.gh-ft-scss { color: #f472b6; background: rgba(236, 72, 153, 0.14); }
+.gh-ft-html { color: #fb923c; background: rgba(249, 115, 22, 0.14); }
+.gh-ft-json { color: #fbbf24; background: rgba(245, 158, 11, 0.14); }
+.gh-ft-sh { color: #4ade80; background: rgba(74, 222, 128, 0.13); }
+.gh-ft-sql { color: #c084fc; background: rgba(167, 139, 250, 0.14); }
+.gh-ft-img { color: #c084fc; background: rgba(192, 132, 252, 0.14); }
+.gh-ft-doc { color: #94a3b8; background: rgba(148, 163, 184, 0.14); }
+
+[data-theme='light'] .gh-ft-ts { color: #1d4ed8; background: rgba(29, 78, 216, 0.09); }
+[data-theme='light'] .gh-ft-tsx { color: #0369a1; background: rgba(3, 105, 161, 0.09); }
+[data-theme='light'] .gh-ft-js { color: #a16207; background: rgba(161, 98, 7, 0.1); }
+[data-theme='light'] .gh-ft-rs { color: #c2410c; background: rgba(194, 65, 12, 0.09); }
+[data-theme='light'] .gh-ft-py { color: #1d4ed8; background: rgba(29, 78, 216, 0.09); }
+[data-theme='light'] .gh-ft-go { color: #0e7490; background: rgba(14, 116, 144, 0.09); }
+[data-theme='light'] .gh-ft-css { color: #0369a1; background: rgba(3, 105, 161, 0.09); }
+[data-theme='light'] .gh-ft-scss { color: #be185d; background: rgba(190, 24, 93, 0.09); }
+[data-theme='light'] .gh-ft-html { color: #c2410c; background: rgba(194, 65, 12, 0.09); }
+[data-theme='light'] .gh-ft-json { color: #b45309; background: rgba(180, 83, 9, 0.09); }
+[data-theme='light'] .gh-ft-sh { color: #15803d; background: rgba(21, 128, 61, 0.09); }
+[data-theme='light'] .gh-ft-sql { color: #7e22ce; background: rgba(126, 34, 206, 0.09); }
+[data-theme='light'] .gh-ft-img { color: #7e22ce; background: rgba(126, 34, 206, 0.09); }
+[data-theme='light'] .gh-ft-doc { color: #475569; background: rgba(71, 85, 105, 0.09); }
 
 @media (prefers-reduced-motion: reduce) {
   .gh-accordion,
   .gh-shine,
   .gh-matrix-dot,
+  .gh-skeleton,
+  .gh-eq-bar,
+  .gh-msg-in,
   * {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;

@@ -49,6 +49,22 @@ function formatCompactTokens(n: number): string {
   return String(n);
 }
 
+function localizeEffortText(
+  raw: string | null | undefined,
+  effortLabels: { low: string; medium: string; high: string; extraHigh: string; extraHighCompact: string },
+  compact = false
+): string | null {
+  if (!raw) return null;
+  const k = raw.trim().toLowerCase().replace(/[\s_-]+/g, '');
+  if (k === 'low') return effortLabels.low;
+  if (k === 'medium' || k === 'med') return effortLabels.medium;
+  if (k === 'high') return effortLabels.high;
+  if (k === 'extrahigh' || k === 'xhigh' || k === 'max') {
+    return compact ? effortLabels.extraHighCompact : effortLabels.extraHigh;
+  }
+  return raw;
+}
+
 function ModeIcon({ value, className = 'h-3.5 w-3.5' }: { value: string; className?: string }) {
   const cls = `${className} shrink-0`;
   if (value === 'request-review') return <Eye className={cls} />;
@@ -262,8 +278,12 @@ export function ModelAndEffortPopover({
         <span className="truncate font-medium text-[var(--ink-primary)]">{trigger.primary}</span>
         {trigger.secondary && (
           <span className="shrink-0 font-normal text-[var(--ink-muted)]">
-            <span className="sm:hidden">{trigger.compactSecondary}</span>
-            <span className="hidden sm:inline">{trigger.secondary}</span>
+            <span className="sm:hidden">
+              {localizeEffortText(trigger.compactSecondary, m.composer.effortLabels, true)}
+            </span>
+            <span className="hidden sm:inline">
+              {localizeEffortText(trigger.secondary, m.composer.effortLabels)}
+            </span>
           </span>
         )}
         <ChevronDown
@@ -300,19 +320,23 @@ export function ModelAndEffortPopover({
                 const isHovered = entry.key === hoveredKey;
                 const isMobileExpanded = mobileExpandedKey === entry.key;
 
-                // Secondary effort / variant hint right beside model name (matches Antigravity Real)
+                // Secondary effort / variant hint right beside model name
                 let inlineHint: string | null = null;
                 if (entry.orchestratorVariants) {
                   const activeOrch =
                     entry.orchestratorVariants.find((v) => v.value === modelOption.currentValue) ??
                     entry.orchestratorVariants[0];
-                  const eff = isSelected && activeEffortLabel ? activeEffortLabel : 'High';
-                  inlineHint = `${activeOrch.label} ${eff}`;
+                  const eff = localizeEffortText(
+                    isSelected && activeEffortLabel ? activeEffortLabel : 'High',
+                    m.composer.effortLabels
+                  );
+                  inlineHint = `${activeOrch.label} ${eff ?? ''}`.trim();
                 } else if (entry.supportsEffort) {
-                  inlineHint =
+                  const rawEff =
                     isSelected && activeEffortLabel
                       ? activeEffortLabel
                       : (entry.defaultEffortLabel ?? null);
+                  inlineHint = localizeEffortText(rawEff, m.composer.effortLabels);
                 }
 
                 return (
@@ -433,7 +457,7 @@ export function ModelAndEffortPopover({
                                           : 'text-[var(--ink-muted)] hover:bg-[var(--bg-hover)]'
                                       }`}
                                     >
-                                      {choice.name === 'Extra High' ? 'XHigh' : choice.name}
+                                      {localizeEffortText(choice.name, m.composer.effortLabels, true)}
                                     </button>
                                   );
                                 })}
@@ -581,7 +605,7 @@ export function ModelAndEffortPopover({
                             : 'text-[var(--ink-body)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
                         }`}
                       >
-                        <span>{choice.name}</span>
+                        <span>{localizeEffortText(choice.name, m.composer.effortLabels)}</span>
                         {isSelectedPair && (
                           <Check className="h-3.5 w-3.5 shrink-0 text-[var(--ink-primary)]" />
                         )}

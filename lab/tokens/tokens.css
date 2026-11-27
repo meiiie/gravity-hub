@@ -38,8 +38,9 @@
   --border-subtle: rgba(255, 255, 255, 0.075);
   --border-strong: rgba(255, 255, 255, 0.125);
   --border-popover: #27272b;
-  --border-focus: rgba(255, 255, 255, 0.22);
+  --border-focus: rgba(255, 255, 255, 0.24);
   --composer-halo: 0 8px 28px -12px rgba(0, 0, 0, 0.65);
+  --composer-focus-halo: 0 0 0 3px rgba(96, 165, 250, 0.14), 0 12px 32px -12px rgba(0, 0, 0, 0.72);
   --shadow-frame: inset 0 1px 0 rgba(255, 255, 255, 0.025);
 
   --ink-primary: #f0f0f4;
@@ -48,9 +49,10 @@
   --ink-muted: #7a7a85;
   --ink-code-inline: #a8c7fa;
 
-  --shine-base: #767680;
-  --shine-mid: #c8c8d2;
+  --shine-base: #7c7c88;
+  --shine-mid: #bdbdc9;
   --shine-peak: #ffffff;
+  --skeleton-sheen: rgba(255, 255, 255, 0.065);
 
   --cta-fill: #ececf0;
   --cta-fill-hover: #ffffff;
@@ -117,6 +119,7 @@
   --border-popover: rgba(0, 0, 0, 0.12);
   --border-focus: rgba(0, 0, 0, 0.28);
   --composer-halo: 0 4px 16px -8px rgba(15, 15, 25, 0.1);
+  --composer-focus-halo: 0 0 0 3px rgba(59, 130, 246, 0.14), 0 8px 24px -10px rgba(15, 15, 25, 0.14);
   --shadow-frame: 0 1px 3px rgba(15, 15, 25, 0.04);
 
   --ink-primary: #111113;
@@ -128,6 +131,7 @@
   --shine-base: #8a8a94;
   --shine-mid: #3a3a42;
   --shine-peak: #09090b;
+  --skeleton-sheen: rgba(255, 255, 255, 0.72);
 
   --cta-fill: #141416;
   --cta-fill-hover: #27272a;

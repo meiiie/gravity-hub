@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { formatRelativeTime } from '../domain/turn-grouping';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import type { ThemeMode } from '../hooks/useTheme';
 import { useI18n } from '../i18n';
 import type { ProjectGroup, SessionSummary, SlashCommandInfo } from '../types';
@@ -86,6 +87,8 @@ export function CommandPalette({
   const [query, setQuery] = useState('');
   const [activeIdx, setActiveIdx] = useState(0);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useFocusTrap(open, dialogRef);
 
   useEffect(() => {
     if (open) {
@@ -315,6 +318,7 @@ export function CommandPalette({
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-[var(--bg-backdrop)] px-3 pt-[11vh] backdrop-blur-xs">
       <div onClick={onClose} className="fixed inset-0" />
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label={m.palette.ariaLabel}

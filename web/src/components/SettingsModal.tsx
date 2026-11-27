@@ -25,6 +25,7 @@ import {
 import { api } from '../api';
 import { formatUptime } from '../domain/time';
 import { useDismissible } from '../hooks/useDismissible';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import type { ThemeMode } from '../hooks/useTheme';
 import { type Locale, useI18n } from '../i18n';
 import { copyTextUniversal } from '../lib/nativeBridge';
@@ -141,6 +142,8 @@ export function SettingsModal({
   const [usageWindow, setUsageWindow] = useState<'5h' | '7d'>('5h');
   const savedTimerRef = useRef<number | null>(null);
   const navRef = useRef<HTMLElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useFocusTrap(open, dialogRef);
 
   const fetchUsage = useCallback((refresh = false) => {
     if (!refresh && cachedSettingsUsage && Date.now() - cachedSettingsUsage.at < SETTINGS_USAGE_TTL_MS) {
@@ -261,6 +264,7 @@ export function SettingsModal({
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[var(--bg-backdrop)] p-0 sm:p-5 backdrop-blur-xs">
       <div onClick={onClose} className="fixed inset-0" />
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label={m.settings.title}

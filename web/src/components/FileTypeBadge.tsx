@@ -1,6 +1,6 @@
 import { FileText, Folder } from 'lucide-react';
 
-/** Color-coded Antigravity-style file-type micro-badge (TS, JS, </>, Sass, RS, PY, Angular, JSON). */
+/** Theme-calibrated micro-chip file-type badge (WCAG AA on both Obsidian Dark & Paper Light). */
 export function FileTypeBadge({
   fileName,
   isDir = false,
@@ -17,17 +17,17 @@ export function FileTypeBadge({
   const lower = fileName.toLowerCase();
 
   let text = '•';
-  let color = 'text-[var(--ink-muted)]';
+  let tone = 'gh-ft-doc';
 
   if (lower.endsWith('.component.ts') || lower.endsWith('.service.ts')) {
-    text = 'A';
-    color = 'text-[#5b9cf6]';
+    text = 'NG';
+    tone = 'gh-ft-ts';
   } else if (lower.endsWith('.tsx')) {
     text = 'TSX';
-    color = 'text-[#38bdf8]';
+    tone = 'gh-ft-tsx';
   } else if (lower.endsWith('.ts')) {
     text = 'TS';
-    color = 'text-[#3b82f6]';
+    tone = 'gh-ft-ts';
   } else if (
     lower.endsWith('.mjs') ||
     lower.endsWith('.cjs') ||
@@ -35,43 +35,48 @@ export function FileTypeBadge({
     lower.endsWith('.jsx')
   ) {
     text = 'JS';
-    color = 'text-[#eab308]';
+    tone = 'gh-ft-js';
   } else if (lower.endsWith('.html') || lower.endsWith('.htm')) {
     text = '</>';
-    color = 'text-[#f97316]';
+    tone = 'gh-ft-html';
   } else if (lower.endsWith('.scss') || lower.endsWith('.sass')) {
-    text = 'S';
-    color = 'text-[#ec4899]';
+    text = 'SC';
+    tone = 'gh-ft-scss';
   } else if (lower.endsWith('.css')) {
-    text = '#';
-    color = 'text-[#38bdf8]';
+    text = 'CSS';
+    tone = 'gh-ft-css';
   } else if (lower.endsWith('.rs')) {
     text = 'RS';
-    color = 'text-[#fb923c]';
+    tone = 'gh-ft-rs';
   } else if (lower.endsWith('.go')) {
     text = 'GO';
-    color = 'text-[#22d3ee]';
+    tone = 'gh-ft-go';
   } else if (lower.endsWith('.py')) {
     text = 'PY';
-    color = 'text-[#60a5fa]';
+    tone = 'gh-ft-py';
   } else if (lower.endsWith('.java')) {
     text = 'JV';
-    color = 'text-[#fb923c]';
+    tone = 'gh-ft-rs';
   } else if (lower.endsWith('.kt') || lower.endsWith('.kts')) {
     text = 'KT';
-    color = 'text-[#a78bfa]';
-  } else if (lower.endsWith('.cpp') || lower.endsWith('.cc') || lower.endsWith('.c') || lower.endsWith('.h')) {
+    tone = 'gh-ft-sql';
+  } else if (
+    lower.endsWith('.cpp') ||
+    lower.endsWith('.cc') ||
+    lower.endsWith('.c') ||
+    lower.endsWith('.h')
+  ) {
     text = 'C+';
-    color = 'text-[#38bdf8]';
+    tone = 'gh-ft-tsx';
   } else if (lower.endsWith('.cs')) {
     text = 'C#';
-    color = 'text-[#4ade80]';
+    tone = 'gh-ft-sh';
   } else if (lower.endsWith('.xml')) {
     text = '<>';
-    color = 'text-[#f59e0b]';
+    tone = 'gh-ft-json';
   } else if (lower.endsWith('.txt')) {
     text = 'TXT';
-    color = 'text-[#94a3b8]';
+    tone = 'gh-ft-doc';
   } else if (
     lower.endsWith('.json') ||
     lower.endsWith('.toml') ||
@@ -79,16 +84,16 @@ export function FileTypeBadge({
     lower.endsWith('.yml')
   ) {
     text = '{}';
-    color = 'text-[#f59e0b]';
+    tone = 'gh-ft-json';
   } else if (lower.endsWith('.md')) {
     text = 'MD';
-    color = 'text-[#94a3b8]';
+    tone = 'gh-ft-doc';
   } else if (lower.endsWith('.sh') || lower.endsWith('.ps1') || lower.endsWith('.cmd')) {
     text = '$_';
-    color = 'text-[#4ade80]';
+    tone = 'gh-ft-sh';
   } else if (lower.endsWith('.sql')) {
     text = 'SQL';
-    color = 'text-[#a78bfa]';
+    tone = 'gh-ft-sql';
   } else if (
     lower.endsWith('.png') ||
     lower.endsWith('.jpg') ||
@@ -97,14 +102,14 @@ export function FileTypeBadge({
     lower.endsWith('.svg')
   ) {
     text = 'IMG';
-    color = 'text-[#c084fc]';
+    tone = 'gh-ft-img';
   } else {
     return <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />;
   }
 
   return (
     <span
-      className={`inline-flex w-5 shrink-0 items-center justify-center font-mono text-[10px] font-bold tracking-tighter ${color}`}
+      className={`inline-flex h-[16px] min-w-[22px] shrink-0 items-center justify-center rounded-[4px] px-1 font-mono text-[8.5px] font-semibold leading-none tracking-tight ${tone}`}
     >
       {text}
     </span>

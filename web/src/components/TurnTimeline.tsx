@@ -136,7 +136,7 @@ export function LiveApprovalCard({
 }) {
   const { m } = useI18n();
   return (
-    <div className="rounded-xl border border-[var(--status-approval)]/40 bg-[var(--status-approval-bg)] p-4">
+    <div className="gh-msg-in rounded-xl border border-[var(--status-approval)]/40 bg-[var(--status-approval-bg)] p-4">
       <div className="flex items-start gap-3">
         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--status-approval)]" />
         <div className="min-w-0 flex-1 space-y-2.5">
@@ -306,18 +306,23 @@ const LiveStreamTail = memo(function LiveStreamTail({
   streamText: string;
   liveStatusLabel: string;
 }) {
+  const { m } = useI18n();
   if (!isRunning && liveTools.length === 0 && !streamThought && !streamText) {
     return null;
   }
   return (
-    <section className="space-y-2.5">
+    <section className="gh-msg-in space-y-2.5">
       {liveTools.length > 0 && (
         <div className="space-y-1">
           {liveTools.map((tool) => {
             const info = describeToolCall(tool);
+            const verbLabel =
+              info.verb !== 'Tool' && info.verb in m.timeline.verbs
+                ? m.timeline.verbs[info.verb as keyof typeof m.timeline.verbs]
+                : info.label;
             return (
               <div key={tool.id} className="flex items-center gap-2 text-[12.5px]">
-                <span className="text-[var(--ink-muted)]">{info.label}</span>
+                <span className="text-[var(--ink-muted)]">{verbLabel}</span>
                 {info.fileName && <FileTypeBadge fileName={info.fileName} />}
                 <span className="truncate font-medium gh-shine">
                   {info.fileName || info.detail || tool.name}
@@ -336,7 +341,9 @@ const LiveStreamTail = memo(function LiveStreamTail({
         isRunning &&
         !streamThought &&
         liveTools.length === 0 && (
-          <div className="text-[13px] font-medium gh-shine">{liveStatusLabel}</div>
+          <div>
+            <span className="text-[13px] font-medium gh-shine">{liveStatusLabel}</span>
+          </div>
         )
       )}
     </section>

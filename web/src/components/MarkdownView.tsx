@@ -235,7 +235,7 @@ export const MarkdownView = memo(function MarkdownView({
 
   return (
     <div
-      className="gh-prose"
+      className={isStreaming ? 'gh-prose gh-prose-streaming' : 'gh-prose'}
       onClick={handleClick}
       dangerouslySetInnerHTML={{ __html: html }}
     />

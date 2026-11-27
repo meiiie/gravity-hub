@@ -112,10 +112,19 @@ export interface Messages {
     startVoice: string;
     stopTurn: string;
     sendMessage: string;
+    sendTitleEnter: string;
+    sendTitleCtrlEnter: string;
     modelHeader: string;
     backendModel: string;
     thinkingEffort: string;
     thinkingEffortTip: string;
+    effortLabels: {
+      low: string;
+      medium: string;
+      high: string;
+      extraHigh: string;
+      extraHighCompact: string;
+    };
     viewUsage: string;
     usageHeader: string;
     syncingUsage: string;
@@ -165,6 +174,17 @@ export interface Messages {
     codeWrapTitle: string;
     codeCopy: string;
     codeCopied: string;
+    workedFor: (dur: string) => string;
+    thoughtBriefly: string;
+    thoughtCount: (n: number) => string;
+    workedSteps: (n: number) => string;
+    verbs: {
+      Analyzed: string;
+      Edited: string;
+      Created: string;
+      Ran: string;
+      Searched: string;
+    };
   };
   inspector: {
     changesTab: string;
