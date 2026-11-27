@@ -47,7 +47,10 @@ export const UserMessageBubble = memo(function UserMessageBubble({
       )}
 
       {hasText && (
-        <div className="max-w-[88%] sm:max-w-[78%] rounded-[16px] border border-[var(--border-subtle)] bg-[var(--bg-user-bubble)] px-3.5 py-2.5 text-[13.5px] leading-[1.55] whitespace-pre-wrap text-[var(--ink-primary)]">
+        <div
+          className="max-w-[88%] sm:max-w-[78%] rounded-[16px] border border-[var(--border-subtle)] bg-[var(--bg-user-bubble)] px-3.5 py-2.5 leading-[1.55] whitespace-pre-wrap text-[var(--ink-primary)]"
+          style={{ fontSize: 'var(--prose-size)' }}
+        >
           <div className={isLong && !expanded ? 'relative max-h-[14.5rem] overflow-hidden' : ''}>
             {parts.map((part, idx) =>
               part.kind === 'file' ? (

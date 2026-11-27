@@ -62,6 +62,7 @@ export const InspectorDrawer = memo(function InspectorDrawer({
   const [copiedWorkspace, setCopiedWorkspace] = useState(false);
   const [copiedFile, setCopiedFile] = useState<string | null>(null);
   const [fileQuery, setFileQuery] = useState('');
+  const [turnQuery, setTurnQuery] = useState('');
   const [visibleFilesLimit, setVisibleFilesLimit] = useState(INITIAL_VISIBLE_FILES);
   const [expandedFile, setExpandedFile] = useState<string | null>(null);
   const { summary } = detail;
@@ -70,7 +71,16 @@ export const InspectorDrawer = memo(function InspectorDrawer({
     setVisibleFilesLimit(INITIAL_VISIBLE_FILES);
   }, [summary.id, fileQuery]);
 
+  useEffect(() => {
+    setTurnQuery('');
+  }, [summary.id]);
+
   const userTurns = useMemo(() => turns.filter((t) => Boolean(t.userMessage)), [turns]);
+  const filteredUserTurns = useMemo(() => {
+    const q = turnQuery.trim().toLowerCase();
+    if (!q) return userTurns;
+    return userTurns.filter((t) => (t.userMessage?.text ?? '').toLowerCase().includes(q));
+  }, [userTurns, turnQuery]);
   const ctxPct =
     summary.contextUsed && summary.contextLimit
       ? Math.min(100, Math.round((summary.contextUsed / summary.contextLimit) * 100))
@@ -404,13 +414,41 @@ export const InspectorDrawer = memo(function InspectorDrawer({
             <div className="space-y-2 border-t border-[var(--border-subtle)] pt-4">
               <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
                 <span>Mục lục lượt hỏi</span>
-                <span className="font-mono tabular-nums">{userTurns.length}</span>
+                <span className="font-mono tabular-nums">
+                  {turnQuery.trim() ? `${filteredUserTurns.length}/${userTurns.length}` : userTurns.length}
+                </span>
               </div>
+              {userTurns.length > 8 && (
+                <div className="relative flex items-center">
+                  <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--ink-muted)]" />
+                  <input
+                    type="text"
+                    value={turnQuery}
+                    onChange={(e) => setTurnQuery(e.target.value)}
+                    placeholder="Lọc lượt hỏi..."
+                    className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-1.5 pl-8 pr-7 text-[16px] sm:text-[12px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+                  />
+                  {turnQuery && (
+                    <button
+                      type="button"
+                      aria-label="Xóa lọc lượt hỏi"
+                      onClick={() => setTurnQuery('')}
+                      className="absolute right-2 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              )}
               {userTurns.length === 0 ? (
                 <p className="text-[12px] text-[var(--ink-muted)]">Chưa có tin nhắn nào.</p>
+              ) : filteredUserTurns.length === 0 ? (
+                <p className="py-3 text-center text-[12px] text-[var(--ink-muted)]">
+                  Không có lượt hỏi khớp &ldquo;{turnQuery}&rdquo;.
+                </p>
               ) : (
                 <div className="space-y-0.5">
-                  {userTurns.map((t, idx) => (
+                  {filteredUserTurns.map((t) => (
                     <button
                       key={t.id}
                       type="button"
@@ -418,7 +456,7 @@ export const InspectorDrawer = memo(function InspectorDrawer({
                       className="flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
                     >
                       <span className="mt-0.5 font-mono text-[10.5px] tabular-nums text-[var(--ink-muted)]">
-                        {idx + 1}.
+                        {t.index + 1}.
                       </span>
                       <span className="line-clamp-2 min-w-0 flex-1 leading-snug">
                         {t.userMessage?.text}

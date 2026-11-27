@@ -31,10 +31,10 @@ export function QuotaRing({
   const dashOffset = circumference * (1 - clamped / 100);
   const stroke =
     clamped <= 10
-      ? '#ef4444'
+      ? 'var(--status-error)'
       : clamped <= 25
-        ? '#f59e0b'
-        : '#4ade80';
+        ? 'var(--status-working-accent)'
+        : 'var(--status-success)';
 
   return (
     <svg

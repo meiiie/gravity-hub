@@ -69,7 +69,7 @@ export function MobilePairModal({
         role="dialog"
         aria-modal="true"
         aria-label="Kết nối điện thoại"
-        className="gh-sheet-in sm:gh-popover-in relative z-10 w-full sm:max-w-[460px] max-h-[92dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-[var(--shadow-modal)] space-y-4"
+        className="gh-modal-responsive-in relative z-10 w-full sm:max-w-[460px] max-h-[92dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-[var(--shadow-modal)] space-y-4"
       >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">

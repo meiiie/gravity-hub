@@ -55,7 +55,10 @@ const TurnFooter = memo(function TurnFooter({ turn }: { turn: ConversationTurn }
         className="inline-flex items-center gap-1 rounded-md p-1 transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
       >
         {copied ? (
-          <Check className="h-3.5 w-3.5 text-[var(--status-success)]" />
+          <>
+            <Check className="h-3.5 w-3.5 text-[var(--status-success)]" />
+            <span className="text-[11px] text-[var(--status-success)]">Đã chép</span>
+          </>
         ) : (
           <Copy className="h-3.5 w-3.5" />
         )}
@@ -452,7 +455,10 @@ export const TurnTimeline = memo(function TurnTimeline({
   const liveStatusLabel = trailingClusterShowsFocus ? 'Working' : lastTurn?.latestFocus || 'Working';
 
   return (
-    <div className="mx-auto w-full max-w-[720px] space-y-7 pb-14">
+    <div
+      className="mx-auto flex w-full max-w-[720px] flex-col pb-14"
+      style={{ rowGap: 'var(--turn-gap)' }}
+    >
       {hiddenCount > 0 && (
         <div ref={topSentinelRef} className="flex justify-center">
           <button

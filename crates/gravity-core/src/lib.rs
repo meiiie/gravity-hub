@@ -159,6 +159,13 @@ impl HubRuntime {
             tokio::spawn(async move {
                 rt.sync_sessions_from_adapter().await;
                 rt.sync_account_catalog_from_adapter().await;
+                // Background pre-warm usage summary so first click on Models & Usage is instant
+                let _ = rt.usage_summary(false).await;
+            });
+        } else {
+            let rt = Arc::clone(&runtime);
+            tokio::spawn(async move {
+                let _ = rt.usage_summary(false).await;
             });
         }
 

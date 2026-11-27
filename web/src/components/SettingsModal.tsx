@@ -160,6 +160,7 @@ export function SettingsModal({
   const [usageLoading, setUsageLoading] = useState(false);
   const [usageWindow, setUsageWindow] = useState<'5h' | '7d'>('5h');
   const savedTimerRef = useRef<number | null>(null);
+  const navRef = useRef<HTMLElement | null>(null);
 
   const fetchUsage = useCallback((refresh = false) => {
     if (!refresh && cachedSettingsUsage && Date.now() - cachedSettingsUsage.at < SETTINGS_USAGE_TTL_MS) {
@@ -180,9 +181,14 @@ export function SettingsModal({
   useEffect(() => {
     if (open) {
       setSection(initialSection);
+    }
+  }, [open, initialSection]);
+
+  useEffect(() => {
+    if (open) {
       setDraft(settings);
     }
-  }, [open, initialSection, settings]);
+  }, [open, settings]);
 
   useEffect(() => {
     return () => {
@@ -250,17 +256,45 @@ export function SettingsModal({
   const tunnelCmd = `cloudflared tunnel --url ${window.location.origin}`;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--bg-backdrop)] p-3 sm:p-5 backdrop-blur-xs">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[var(--bg-backdrop)] p-0 sm:p-5 backdrop-blur-xs">
       <div onClick={onClose} className="fixed inset-0" />
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Settings"
-        className="gh-popover-in relative z-10 flex h-[min(600px,86dvh)] w-full max-w-[780px] flex-col overflow-hidden rounded-2xl bg-[var(--bg-elevated)] shadow-[var(--shadow-modal)] sm:flex-row"
+        className="gh-modal-responsive-in relative z-10 flex h-[88dvh] sm:h-[min(600px,86dvh)] w-full max-w-[780px] flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl bg-[var(--bg-elevated)] shadow-[var(--shadow-modal)] sm:flex-row"
       >
         {/* Left Navigation (Official Antigravity Settings sidebar) */}
         <div className="relative shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] sm:w-[204px] sm:border-b-0 sm:border-r">
-          <nav className="flex flex-row gap-1 overflow-x-auto p-2 pr-8 sm:flex-col sm:p-3">
+          <div className="mx-auto mt-2 mb-0.5 h-1 w-9 rounded-full bg-[var(--border-strong)] sm:hidden" />
+          <nav
+            ref={navRef}
+            role="tablist"
+            aria-label="Mục cài đặt"
+            onKeyDown={(e) => {
+              const curIdx = navItems.findIndex((n) => n.id === section);
+              if (curIdx < 0) return;
+              let nextIdx = -1;
+              if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+                nextIdx = (curIdx + 1) % navItems.length;
+              } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+                nextIdx = (curIdx - 1 + navItems.length) % navItems.length;
+              } else if (e.key === 'Home') {
+                nextIdx = 0;
+              } else if (e.key === 'End') {
+                nextIdx = navItems.length - 1;
+              }
+              if (nextIdx >= 0) {
+                e.preventDefault();
+                const nextId = navItems[nextIdx].id;
+                setSection(nextId);
+                navRef.current
+                  ?.querySelector<HTMLButtonElement>(`[data-settings-tab="${nextId}"]`)
+                  ?.focus();
+              }
+            }}
+            className="flex flex-row gap-1 overflow-x-auto p-2 pr-8 sm:flex-col sm:p-3"
+          >
             <div className="hidden px-2.5 pb-2 pt-1 text-[12px] font-semibold text-[var(--ink-muted)] sm:block">
               Settings
             </div>
@@ -270,6 +304,10 @@ export function SettingsModal({
                 <button
                   key={item.id}
                   type="button"
+                  role="tab"
+                  data-settings-tab={item.id}
+                  tabIndex={active ? 0 : -1}
+                  aria-selected={active}
                   onClick={() => setSection(item.id)}
                   className={`gh-pressable-subtle flex shrink-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] font-medium transition ${
                     active
@@ -835,6 +873,29 @@ export function SettingsModal({
                         <span className="text-[11px]">{label}</span>
                       </button>
                     ))}
+                  </div>
+
+                  {/* Live typography rhythm preview using real --prose-size / --code-size tokens */}
+                  <div
+                    data-appearance-preview
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 space-y-1.5"
+                  >
+                    <div className="text-[10.5px] font-medium uppercase tracking-wider text-[var(--ink-muted)]">
+                      Xem trước nhịp đọc
+                    </div>
+                    <p
+                      className="m-0 text-[var(--ink-body)]"
+                      style={{ fontSize: 'var(--prose-size)', lineHeight: 'var(--prose-leading)' }}
+                    >
+                      Đã tối ưu xong cache nén sẵn trong{' '}
+                      <code
+                        className="rounded bg-[var(--bg-inline-code)] px-1 py-0.5 font-mono text-[var(--ink-code-inline)]"
+                        style={{ fontSize: 'var(--code-size)' }}
+                      >
+                        handlers.rs
+                      </code>{' '}
+                      và giữ nguyên nhịp chữ tiếng Việt có dấu rõ nét.
+                    </p>
                   </div>
                 </div>
               </div>

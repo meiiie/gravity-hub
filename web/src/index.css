@@ -145,6 +145,19 @@
   will-change: transform, opacity;
 }
 
+/* Responsive modal entrance: bottom sheet slide on mobile, subtle scale-fade on desktop */
+.gh-modal-responsive-in {
+  animation: gh-sheet-enter var(--dur-base) var(--ease-out-expo) both;
+  will-change: transform, opacity;
+}
+
+@media (min-width: 640px) {
+  .gh-modal-responsive-in {
+    animation: gh-popover-enter var(--dur-fast) var(--ease-out-expo) both;
+    transform-origin: center center;
+  }
+}
+
 @keyframes gh-skeleton-pulse {
   0%,
   100% {
@@ -241,12 +254,30 @@
   overflow-anchor: none;
 }
 
+:root {
+  --prose-size: 13.5px;
+  --prose-leading: 1.66;
+  --thought-size: 12.25px;
+  --code-size: 12px;
+  --turn-gap: 1.75rem;
+}
+
 [data-font-scale='compact'] {
   font-size: 12.75px;
+  --prose-size: 12.5px;
+  --prose-leading: 1.56;
+  --thought-size: 11.5px;
+  --code-size: 11.25px;
+  --turn-gap: 1.25rem;
 }
 
 [data-font-scale='comfortable'] {
   font-size: 14.5px;
+  --prose-size: 15px;
+  --prose-leading: 1.74;
+  --thought-size: 13.25px;
+  --code-size: 13px;
+  --turn-gap: 2.15rem;
 }
 
 /* Rune-grade smooth CSS-grid accordion */
@@ -339,8 +370,8 @@
 /* Antigravity × Orca open-canvas markdown reading rhythm */
 .gh-prose {
   color: var(--ink-body);
-  font-size: 13.5px;
-  line-height: 1.66;
+  font-size: var(--prose-size);
+  line-height: var(--prose-leading);
   word-break: break-word;
   overflow-wrap: anywhere;
 }
@@ -356,7 +387,7 @@
 /* Quieter, crisp engineering-notebook typography for Thought Process reasoning cards */
 .gh-prose-thought .gh-prose {
   color: var(--ink-secondary);
-  font-size: 12.25px;
+  font-size: var(--thought-size);
   line-height: 1.6;
 }
 
@@ -594,7 +625,7 @@
   margin: 0;
   padding: 0.8rem 0.95rem;
   overflow-x: auto;
-  font-size: 12px;
+  font-size: var(--code-size);
   line-height: 1.6;
   color: var(--ink-primary);
 }
