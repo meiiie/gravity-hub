@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, Folder, GitBranch, Laptop, Monitor } from 'lucide-react';
+import { ArrowUpRight, Check, ChevronDown, Folder, GitBranch, Laptop, Monitor } from 'lucide-react';
 import { api } from '../api';
 import { FALLBACK_MODE_OPTION } from '../domain/model-catalog';
 import { useDismissible } from '../hooks/useDismissible';
@@ -9,11 +9,13 @@ import type {
   HubHealthResponse,
   ProjectGroup,
   SavedPrompt,
+  SessionSummary,
   SlashCommandInfo,
   WorkspaceGitInfo,
 } from '../types';
 import { BrandMark } from './BrandMark';
 import { Composer, type PendingImage } from './Composer';
+import { StatusGlyph } from './StatusGlyph';
 
 /**
  * 1:1 Official Antigravity `+ New Conversation` Welcome Canvas with centered emblem,
@@ -38,6 +40,7 @@ export function NewConversationView({
   onDraftConfigChange,
   creating,
   onSubmitNew,
+  onSelectSession,
   onSelectSavedPrompt,
   onOpenPromptVault,
   onOpenUsage,
@@ -60,6 +63,7 @@ export function NewConversationView({
   onDraftConfigChange: (patch: Partial<{ model: string; thoughtLevel: string; mode: string }>) => void;
   creating: boolean;
   onSubmitNew: () => void;
+  onSelectSession?: (sessionId: string) => void;
   onSelectSavedPrompt?: (prompt: SavedPrompt) => void;
   onOpenPromptVault?: () => void;
   onOpenUsage?: () => void;
@@ -141,6 +145,18 @@ export function NewConversationView({
 
   const greetingName = health?.userDisplayName || m.newConv.defaultName;
 
+  const latestSession = useMemo<SessionSummary | null>(() => {
+    let best: SessionSummary | null = null;
+    for (const g of projects) {
+      for (const s of g.sessions) {
+        if (!best || (s.updatedAt || '') > (best.updatedAt || '')) {
+          best = s;
+        }
+      }
+    }
+    return best;
+  }, [projects]);
+
   const composerUsageInfo = useMemo(
     () => ({
       agyVersion: health?.agyVersion,
@@ -176,13 +192,28 @@ export function NewConversationView({
   return (
     <div className="flex h-full w-full flex-col items-center px-0 sm:px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-1 pt-2">
       {/* Centered Emblem + Greeting floating cleanly in the framed obsidian canvas */}
-      <div className="flex flex-1 w-full max-w-[720px] flex-col items-center justify-center text-center pb-8 px-2">
+      <div className="flex flex-1 w-full max-w-[720px] flex-col items-center justify-center text-center pb-6 px-2">
         <div className="mb-4 text-[var(--ink-primary)]">
           <BrandMark size={52} subtle />
         </div>
         <h1 className="text-balance text-[23px] sm:text-[28px] font-medium tracking-[-0.028em] leading-[1.22] text-[var(--ink-primary)]">
           {m.newConv.greeting(greetingName)}
         </h1>
+        {latestSession && onSelectSession && (
+          <button
+            type="button"
+            data-home-resume-latest
+            onClick={() => onSelectSession(latestSession.id)}
+            className="gh-pressable-subtle mt-5 inline-flex max-w-full items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/80 px-3.5 py-1.5 text-[12px] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
+          >
+            <StatusGlyph status={latestSession.status} />
+            <span className="shrink-0 text-[var(--ink-muted)]">{m.newConv.resumeRecent}:</span>
+            <span className="max-w-[210px] sm:max-w-[300px] truncate font-medium text-[var(--ink-primary)]">
+              {latestSession.title}
+            </span>
+            <ArrowUpRight className="h-3.5 w-3.5 shrink-0 opacity-60" />
+          </button>
+        )}
       </div>
 
       {/* Double-Deck Composer Tray */}

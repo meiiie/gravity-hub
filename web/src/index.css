@@ -53,11 +53,31 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* SOTA CSS layout+paint containment for off-screen historical turns (1,000+ turns at 60/120fps) */
+/* Lightweight layout+style containment without content-visibility:auto (prevents iOS WebKit 0.2s black scroll tiles) */
 .gh-turn-section {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 240px;
-  contain: layout style paint;
+  contain: layout style;
+}
+
+/* Smooth iOS keyboard height glide so dismissing the software keyboard never snaps Composer down abruptly */
+.gh-app-shell {
+  height: var(--gh-vvh, 100dvh);
+}
+
+[data-kb-anim='down'] .gh-app-shell {
+  transition: height 250ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+[data-kb-anim='up'] .gh-app-shell {
+  transition: height 180ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* Native iOS slide-over sidebar drawer (GPU transform only, zero mount/unmount flash) */
+.gh-mobile-drawer {
+  transition: transform 260ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.gh-mobile-scrim {
+  transition: opacity 240ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 /* Smooth GPU-composited popover & bottom-sheet entrance */
@@ -131,24 +151,20 @@
 
 @keyframes gh-sheet-enter {
   from {
-    opacity: 0.4;
-    transform: translateY(28px);
+    transform: translate3d(0, 100%, 0);
   }
   to {
-    opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 .gh-sheet-in {
-  animation: gh-sheet-enter var(--dur-base) var(--ease-out-expo) both;
-  will-change: transform, opacity;
+  animation: gh-sheet-enter 260ms cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 
-/* Responsive modal entrance: bottom sheet slide on mobile, subtle scale-fade on desktop */
+/* Responsive modal entrance: silky bottom sheet glide on mobile, subtle scale-fade on desktop */
 .gh-modal-responsive-in {
-  animation: gh-sheet-enter var(--dur-base) var(--ease-out-expo) both;
-  will-change: transform, opacity;
+  animation: gh-sheet-enter 260ms cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 
 @media (min-width: 640px) {
@@ -181,21 +197,21 @@
 
 /* Tactile micro-press feedback on interactive controls */
 .gh-pressable {
-  transition: transform 110ms var(--ease-out-expo), background-color var(--dur-fast) ease,
+  transition: transform 95ms cubic-bezier(0.32, 0.72, 0, 1), background-color var(--dur-fast) ease,
     border-color var(--dur-fast) ease, color var(--dur-fast) ease, opacity var(--dur-fast) ease;
 }
 
 .gh-pressable:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.985);
 }
 
 .gh-pressable-subtle {
-  transition: transform 110ms var(--ease-out-expo), background-color var(--dur-fast) ease,
-    border-color var(--dur-fast) ease, color var(--dur-fast) ease, opacity var(--dur-fast) ease;
+  transition: background-color var(--dur-fast) ease, border-color var(--dur-fast) ease,
+    color var(--dur-fast) ease, opacity var(--dur-fast) ease;
 }
 
 .gh-pressable-subtle:active:not(:disabled) {
-  transform: scale(0.986);
+  opacity: 0.82;
 }
 
 /* Whisper sidebar scrollbar: zero reserved gutter at rest so pill right-edges align symmetrically */
@@ -338,20 +354,18 @@
   will-change: background-position;
 }
 
-/* Gentle streaming text reveal & live breathing caret */
+/* Whisper-quiet opacity reveal (zero vertical jump on mobile) */
 @keyframes gh-msg-appear {
   from {
     opacity: 0;
-    transform: translateY(4px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
   }
 }
 
 .gh-msg-in {
-  animation: gh-msg-appear 180ms var(--ease-out-expo) both;
+  animation: gh-msg-appear 130ms ease-out both;
 }
 
 @keyframes gh-stream-caret-blink {

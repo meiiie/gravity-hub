@@ -3,7 +3,7 @@ import { Marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { healPartialMarkdown, splitStreamingBlocks } from '../domain/markdown-stream';
 import { getMessages, resolveInitialLocale, type Locale, useI18n } from '../i18n';
-import { copyTextUniversal } from '../lib/nativeBridge';
+import { copyTextUniversal, triggerNativeHaptic } from '../lib/nativeBridge';
 import hljs from 'highlight.js/lib/core';
 import bash from 'highlight.js/lib/languages/bash';
 import css from 'highlight.js/lib/languages/css';
@@ -59,6 +59,14 @@ function escapeHtml(text: string): string {
 
 let activeRenderLocale: Locale = 'vi';
 
+function isLocalFileHref(href: string): boolean {
+  const trimmed = href.trim();
+  if (/^file:\/\//i.test(trimmed)) return true;
+  if (/^[a-zA-Z]:[\\/]/.test(trimmed)) return true;
+  if (/^\/(?:Users|home|var|tmp|mnt|Volumes|opt|srv|etc)\//.test(trimmed)) return true;
+  return false;
+}
+
 const renderer = {
   code({ text, lang }: { text: string; lang?: string }) {
     const rawLang = (lang || '').trim().toLowerCase();
@@ -83,8 +91,12 @@ const renderer = {
   },
   link({ href, title, text }: { href: string; title?: string | null; text: string }) {
     const safeHref = href || '#';
-    const isExternal = /^https?:\/\//i.test(safeHref);
     const titleAttr = title ? ` title="${title.replace(/"/g, '&quot;')}"` : '';
+    if (isLocalFileHref(safeHref)) {
+      const encoded = safeHref.replace(/"/g, '&quot;');
+      return `<a href="#local-file" data-local-file="${encoded}"${titleAttr}>${text}</a>`;
+    }
+    const isExternal = /^https?:\/\//i.test(safeHref);
     const extra = isExternal ? ' target="_blank" rel="noopener noreferrer"' : '';
     return `<a href="${safeHref}"${titleAttr}${extra}>${text}</a>`;
   },
@@ -123,7 +135,7 @@ function renderSanitizedMarkdown(input: string, cacheable: boolean, locale: Loca
   activeRenderLocale = locale;
   const rendered = markedInstance.parse(input) as string;
   const clean = DOMPurify.sanitize(rendered, {
-    ADD_ATTR: ['target', 'rel', 'data-copy-code', 'data-wrap-code', 'class', 'title'],
+    ADD_ATTR: ['target', 'rel', 'data-copy-code', 'data-wrap-code', 'data-local-file', 'class', 'title'],
   });
   if (cacheable) {
     if (markdownHtmlCache.size >= MAX_MD_CACHE) {
@@ -205,6 +217,16 @@ export const MarkdownView = memo(function MarkdownView({
   const handleClick = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
       const target = e.target as HTMLElement | null;
+      const localLink = target?.closest('a[data-local-file], a[href^="file:"]') as HTMLAnchorElement | null;
+      if (localLink) {
+        e.preventDefault();
+        const rawHref = localLink.getAttribute('data-local-file') || localLink.getAttribute('href') || '';
+        if (rawHref) {
+          triggerNativeHaptic('light');
+          window.dispatchEvent(new CustomEvent('gh:open-local-file', { detail: { href: rawHref } }));
+        }
+        return;
+      }
       const wrapBtn = target?.closest('button[data-wrap-code]') as HTMLButtonElement | null;
       if (wrapBtn) {
         const wrap = wrapBtn.closest('.gh-code-wrap');

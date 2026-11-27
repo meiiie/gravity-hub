@@ -104,6 +104,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/prompts/{id}/use", post(handlers::api_use_prompt))
         .route("/api/workspace/files", get(handlers::api_workspace_files))
         .route("/api/workspace/git", get(handlers::api_workspace_git))
+        .route("/api/files/preview", get(handlers::api_file_preview))
+        .route("/api/files/raw", get(handlers::api_file_raw))
         .route("/api/sync", post(handlers::api_sync))
         .route("/api/sessions", post(handlers::api_create_session))
         .route("/api/sessions/{id}", get(handlers::api_get_session))

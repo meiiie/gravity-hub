@@ -1,4 +1,4 @@
-import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Check, Copy, History, ThumbsDown, ThumbsUp } from 'lucide-react';
 import { formatModelDisplayName } from '../domain/model-catalog';
 import {
@@ -20,8 +20,8 @@ import {
 import { LiveStreamingThought } from './timeline/ThoughtProcess';
 import { UserMessageBubble } from './timeline/UserMessageBubble';
 
-const INITIAL_VISIBLE_TURNS = 8;
-const LOAD_MORE_BATCH = 2;
+const INITIAL_VISIBLE_TURNS = 14;
+const LOAD_MORE_BATCH = 6;
 
 function formatCompactCount(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
@@ -471,7 +471,7 @@ export const TurnTimeline = memo(function TurnTimeline({
     autoRevealReadyRef.current = false;
     const timer = window.setTimeout(() => {
       autoRevealReadyRef.current = true;
-    }, 450);
+    }, 180);
     return () => window.clearTimeout(timer);
   }, [sessionId]);
 
@@ -480,9 +480,7 @@ export const TurnTimeline = memo(function TurnTimeline({
     if (scroller) {
       prependScrollHeightRef.current = scroller.scrollHeight;
     }
-    startTransition(() => {
-      setVisibleCount((c) => c + LOAD_MORE_BATCH);
-    });
+    setVisibleCount((c) => c + LOAD_MORE_BATCH);
   }, [scrollContainerRef]);
 
   useLayoutEffect(() => {
@@ -532,13 +530,13 @@ export const TurnTimeline = memo(function TurnTimeline({
         if (
           entries[0]?.isIntersecting &&
           autoRevealReadyRef.current &&
-          now - lastAutoLoadAtRef.current > 180
+          now - lastAutoLoadAtRef.current > 70
         ) {
           lastAutoLoadAtRef.current = now;
           loadOlderTurns();
         }
       },
-      { root, rootMargin: '280px 0px 0px 0px' }
+      { root, rootMargin: '1000px 0px 0px 0px' }
     );
     io.observe(sentinel);
     return () => io.disconnect();

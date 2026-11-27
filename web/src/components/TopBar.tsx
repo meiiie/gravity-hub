@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
-  ChevronLeft,
   Copy,
   Download,
   FileDiff,
@@ -105,14 +104,15 @@ export const TopBar = memo(function TopBar({
           : 'border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] md:border-b-0 md:bg-transparent'
       }`}
     >
-      {/* Mobile back button */}
+      {/* Mobile sidebar drawer toggle (clear panel button instead of ambiguous back arrow) */}
       <button
         type="button"
+        data-open-mobile-sidebar
         onClick={onBackToMobileInbox}
-        aria-label={m.topBar.backToProjects}
-        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] md:hidden"
+        aria-label={m.sidebar.showSidebar}
+        className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] md:hidden"
       >
-        <ChevronLeft className="h-5 w-5" />
+        <SidebarToggleIcon open={false} className="h-[17px] w-[17px]" />
       </button>
 
       {/* Desktop sidebar toggle when collapsed + Back/Forward history controls */}

@@ -97,6 +97,7 @@ export const en: Messages = {
   newConv: {
     greeting: (name) => `Hey ${name}, what should we build today?`,
     defaultName: 'there',
+    resumeRecent: 'Continue',
     thisComputer: 'This Computer',
     selectProject: 'Select project',
     localWorkspace: 'Local workspace',
@@ -576,6 +577,19 @@ export const en: Messages = {
     prev: 'Previous image',
     next: 'Next image',
     alt: (idx) => `Enlarged image ${idx}`,
+  },
+  filePreview: {
+    loading: 'Loading file from computer...',
+    loadError: 'Could not open this file from the host computer.',
+    viewRendered: 'Preview',
+    viewSource: 'Source',
+    copyContent: 'Copy content',
+    copyPath: 'Copy path',
+    download: 'Download',
+    openOriginal: 'Open raw file',
+    truncatedNotice: 'File exceeds 512 KB, showing the first part. Download to inspect the full file.',
+    binaryHint: 'This file format cannot be previewed inline. You can download it to your device.',
+    linesTag: (start, end) => (end && end !== start ? `Lines ${start}–${end}` : `Line ${start}`),
   },
   errors: {
     unexpectedRender: 'Unexpected render error',

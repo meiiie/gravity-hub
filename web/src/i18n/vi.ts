@@ -97,6 +97,7 @@ export const vi: Messages = {
   newConv: {
     greeting: (name) => `Chào ${name}, hôm nay làm gì nào?`,
     defaultName: 'bạn',
+    resumeRecent: 'Tiếp tục',
     thisComputer: 'Máy này',
     selectProject: 'Chọn dự án',
     localWorkspace: 'Thư mục cục bộ',
@@ -576,6 +577,19 @@ export const vi: Messages = {
     prev: 'Ảnh trước',
     next: 'Ảnh tiếp theo',
     alt: (idx) => `Ảnh phóng to ${idx}`,
+  },
+  filePreview: {
+    loading: 'Đang tải tệp từ máy tính...',
+    loadError: 'Không mở được tệp này từ máy tính.',
+    viewRendered: 'Xem hiển thị',
+    viewSource: 'Xem mã nguồn',
+    copyContent: 'Chép nội dung',
+    copyPath: 'Chép đường dẫn',
+    download: 'Tải tệp',
+    openOriginal: 'Mở tệp gốc',
+    truncatedNotice: 'Tệp lớn hơn 512 KB, đang hiển thị phần đầu. Bấm Tải tệp để xem đầy đủ.',
+    binaryHint: 'Định dạng tệp này không xem trực tiếp được trong ứng dụng. Bạn có thể tải về máy.',
+    linesTag: (start, end) => (end && end !== start ? `Dòng ${start}–${end}` : `Dòng ${start}`),
   },
   errors: {
     unexpectedRender: 'Lỗi hiển thị không mong đợi',

@@ -338,12 +338,13 @@ export const Sidebar = memo(function Sidebar({
 
         <button
           type="button"
+          data-close-mobile-sidebar
           onClick={onToggleDesktopSidebar}
           title={m.sidebar.hideSidebarTitle}
           aria-label={m.sidebar.hideSidebar}
-          className="gh-pressable hidden md:inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-secondary)] hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--ink-primary)]"
+          className="gh-pressable inline-flex h-9 w-9 md:h-7 md:w-7 items-center justify-center rounded-md text-[var(--ink-secondary)] hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--ink-primary)]"
         >
-          <SidebarToggleIcon open className="h-[15px] w-[15px]" />
+          <SidebarToggleIcon open className="h-[16px] w-[16px] md:h-[15px] md:w-[15px]" />
         </button>
 
         <button

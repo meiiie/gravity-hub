@@ -110,6 +110,21 @@ export interface IosInstallJobSnapshot {
   updatedAt: string;
 }
 
+export interface LocalFilePreviewResponse {
+  path: string;
+  fileName: string;
+  ext: string;
+  kind: 'markdown' | 'code' | 'image' | 'video' | 'audio' | 'pdf' | 'binary';
+  language: string;
+  mime: string;
+  sizeBytes: number;
+  text: string | null;
+  truncated: boolean;
+  streamUrl: string;
+  startLine: number | null;
+  endLine: number | null;
+}
+
 export interface IosInstallerStatusResponse {
   usbmuxdAvailable: boolean;
   devices: ConnectedIosDevice[];
@@ -235,6 +250,8 @@ export const api = {
     ),
   workspaceGit: (cwd: string) =>
     apiFetch<WorkspaceGitInfo>(`/api/workspace/git?cwd=${encodeURIComponent(cwd)}`),
+  filePreview: (path: string) =>
+    apiFetch<LocalFilePreviewResponse>(`/api/files/preview?path=${encodeURIComponent(path)}`),
   sync: () => apiFetch<{ projects: ProjectGroup[] }>('/api/sync', { method: 'POST' }),
   createSession: (payload: CreateSessionPayload) =>
     apiFetch<{ session: SessionSummary }>('/api/sessions', {

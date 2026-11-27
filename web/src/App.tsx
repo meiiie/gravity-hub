@@ -58,6 +58,9 @@ const SettingsModal = lazy(() =>
 const SessionSearchBar = lazy(() =>
   import('./components/SessionSearchBar').then((m) => ({ default: m.SessionSearchBar }))
 );
+const FilePreviewModal = lazy(() =>
+  import('./components/FilePreviewModal').then((m) => ({ default: m.FilePreviewModal }))
+);
 
 interface NavEntry {
   view: MainViewKind;
@@ -92,7 +95,8 @@ export default function App() {
   const [loadingCust, setLoadingCust] = useState(false);
 
   const [activeView, setActiveView] = useState<MainViewKind>('new');
-  const [mobileShowContent, setMobileShowContent] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [previewFilePath, setPreviewFilePath] = useState<string | null>(null);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [selectedNewProjectKey, setSelectedNewProjectKey] = useState<string | null>(null);
   const [detail, setDetail] = useState<SessionDetail | null>(null);
@@ -206,18 +210,30 @@ export default function App() {
   } = useSmartAutoScroll(applyProgressBar);
 
   const {
-    mainRef,
-    mobileUnderlayRef,
-    mobileScrimRef,
+    drawerRef,
+    scrimRef,
     sheetRef,
     sheetBackdropRef,
     mainTouchHandlers,
+    drawerTouchHandlers,
     sheetHandleTouchHandlers,
   } = useMobileGestures({
     isDesktop,
-    onNavigateBackToInbox: () => setMobileShowContent(false),
+    sidebarOpen: mobileSidebarOpen,
+    onOpenSidebar: () => setMobileSidebarOpen(true),
+    onCloseSidebar: () => setMobileSidebarOpen(false),
     onDismissSheet: () => setInspectorOpen(false),
   });
+
+  // Listen for local laptop file links clicked inside any MarkdownView (`.md`, `.mp4`, `.png`, code, etc.)
+  useEffect(() => {
+    const onOpenLocalFile = (ev: Event) => {
+      const href = (ev as CustomEvent<{ href?: string }>).detail?.href;
+      if (href) setPreviewFilePath(href);
+    };
+    window.addEventListener('gh:open-local-file', onOpenLocalFile);
+    return () => window.removeEventListener('gh:open-local-file', onOpenLocalFile);
+  }, []);
 
   // Per-session draft isolation
   const activeDraftKey = activeView === 'session' && activeSessionId ? activeSessionId : '__new__';
@@ -494,7 +510,7 @@ export default function App() {
         sendWs({ type: 'unsubscribe', session_id: prevId });
       }
       setActiveView('session');
-      setMobileShowContent(true);
+      setMobileSidebarOpen(false);
       setActiveSessionId(sessionId);
       setSessionSearchOpen(false);
       resetStreamState();
@@ -610,7 +626,7 @@ export default function App() {
       }
       if (projectKey) setSelectedNewProjectKey(projectKey);
       setActiveView('new');
-      setMobileShowContent(true);
+      setMobileSidebarOpen(false);
       setActiveSessionId(null);
       setInspectorOpen(false);
       if (recordHistory) {
@@ -626,7 +642,7 @@ export default function App() {
         scrollPosBySessionRef.current.set(activeIdRef.current, getScrollSnapshot());
       }
       setActiveView('prompts');
-      setMobileShowContent(true);
+      setMobileSidebarOpen(false);
       setInspectorOpen(false);
       setSessionSearchOpen(false);
       void refreshSavedPrompts();
@@ -643,7 +659,7 @@ export default function App() {
         scrollPosBySessionRef.current.set(activeIdRef.current, getScrollSnapshot());
       }
       setActiveView('customizations');
-      setMobileShowContent(true);
+      setMobileSidebarOpen(false);
       setInspectorOpen(false);
       setSessionSearchOpen(false);
       void refreshCustomizations();
@@ -1126,17 +1142,35 @@ export default function App() {
   );
 
   // Stable callbacks & memoized objects so typing in Composer never re-renders Sidebar or TopBar
-  const handleToggleDesktopSidebar = useCallback(() => setDesktopSidebarOpen((v) => !v), []);
-  const handleOpenCommandPalette = useCallback(() => setCommandOpen(true), []);
-  const handleOpenSettingsGeneral = useCallback(() => openSettings('general'), [openSettings]);
-  const handleOpenSettingsModels = useCallback(() => openSettings('models'), [openSettings]);
-  const handleOpenPairModal = useCallback(() => setPairModalOpen(true), []);
+  const handleToggleDesktopSidebar = useCallback(() => {
+    if (isDesktop) setDesktopSidebarOpen((v) => !v);
+    else setMobileSidebarOpen(false);
+  }, [isDesktop]);
+  const handleOpenCommandPalette = useCallback(() => {
+    setMobileSidebarOpen(false);
+    setCommandOpen(true);
+  }, []);
+  const handleOpenSettingsGeneral = useCallback(() => {
+    setMobileSidebarOpen(false);
+    openSettings('general');
+  }, [openSettings]);
+  const handleOpenSettingsModels = useCallback(() => {
+    setMobileSidebarOpen(false);
+    openSettings('models');
+  }, [openSettings]);
+  const handleOpenPairModal = useCallback(() => {
+    setMobileSidebarOpen(false);
+    setPairModalOpen(true);
+  }, []);
   const handleCopyPathToast = useCallback(
     () => showToast(m.errors.copiedProjectPath, 'info'),
     [showToast, m.errors.copiedProjectPath]
   );
   const handleSelectSessionCb = useCallback((id: string) => void openSession(id), [openSession]);
-  const handleBackToMobileInbox = useCallback(() => setMobileShowContent(false), []);
+  const handleOpenMobileSidebar = useCallback(() => {
+    triggerNativeHaptic('light');
+    setMobileSidebarOpen(true);
+  }, []);
   const handleToggleChangesPanel = useCallback(() => {
     setInspectorOpen((open) => {
       if (open && inspectorTab === 'changes') return false;
@@ -1182,20 +1216,52 @@ export default function App() {
     ]
   );
 
-  // Sync mobile visualViewport height so iOS Safari/WKWebView software keyboards never push Composer offscreen
+  // Smooth mobile visualViewport keyboard glide (matches iOS keyboard curve so dismissing never snaps abruptly)
   useEffect(() => {
     const vv = window.visualViewport;
-    if (!vv) return;
-    const sync = () => {
-      document.documentElement.style.setProperty('--gh-vvh', `${Math.round(vv.height)}px`);
-    };
-    sync();
-    vv.addEventListener('resize', sync);
-    return () => {
-      vv.removeEventListener('resize', sync);
+    if (!vv || isDesktop) {
       document.documentElement.style.removeProperty('--gh-vvh');
+      document.documentElement.removeAttribute('data-kb-anim');
+      return;
+    }
+    let prevHeight = Math.round(vv.height);
+    let clearAnimTimer: number | null = null;
+    document.documentElement.style.setProperty('--gh-vvh', `${prevHeight}px`);
+
+    const syncHeight = () => {
+      const nextHeight = Math.round(vv.height);
+      const delta = nextHeight - prevHeight;
+      if (Math.abs(delta) > 60) {
+        document.documentElement.setAttribute('data-kb-anim', delta > 0 ? 'down' : 'up');
+        if (clearAnimTimer !== null) window.clearTimeout(clearAnimTimer);
+        clearAnimTimer = window.setTimeout(() => {
+          document.documentElement.removeAttribute('data-kb-anim');
+          clearAnimTimer = null;
+        }, 280);
+      }
+      prevHeight = nextHeight;
+      document.documentElement.style.setProperty('--gh-vvh', `${nextHeight}px`);
+      if (window.scrollY !== 0) {
+        window.scrollTo(0, 0);
+      }
     };
-  }, []);
+
+    const syncScroll = () => {
+      if (window.scrollY !== 0) {
+        window.scrollTo(0, 0);
+      }
+    };
+
+    vv.addEventListener('resize', syncHeight);
+    vv.addEventListener('scroll', syncScroll);
+    return () => {
+      if (clearAnimTimer !== null) window.clearTimeout(clearAnimTimer);
+      vv.removeEventListener('resize', syncHeight);
+      vv.removeEventListener('scroll', syncScroll);
+      document.documentElement.style.removeProperty('--gh-vvh');
+      document.documentElement.removeAttribute('data-kb-anim');
+    };
+  }, [isDesktop]);
 
   if (!authReady) return <ConnectingScreen />;
   if (!authenticated) return <PairingGate onAuthenticated={() => setAuthenticated(true)} />;
@@ -1232,7 +1298,7 @@ export default function App() {
   );
 
   return (
-    <div className="relative flex h-[var(--gh-vvh,100dvh)] w-screen overflow-hidden bg-[var(--bg-shell)] pt-[env(safe-area-inset-top)] md:pt-0 text-[var(--ink-primary)]">
+    <div className="gh-app-shell relative flex w-screen overflow-hidden bg-[var(--bg-shell)] pt-[env(safe-area-inset-top)] md:pt-0 text-[var(--ink-primary)]">
       {isDesktop && (
         <aside
           aria-hidden={!desktopSidebarOpen}
@@ -1275,38 +1341,40 @@ export default function App() {
         </aside>
       )}
 
+      {/* Native iOS Slide-Over Sidebar Drawer (zero mount/unmount flash; <main> stays stationary underneath) */}
       {!isDesktop && (
-        <div
-          ref={mobileUnderlayRef}
-          aria-hidden={mobileShowContent}
-          style={
-            mobileShowContent
-              ? { visibility: 'hidden', transform: 'translate3d(-22%, 0, 0)' }
-              : undefined
-          }
-          className={
-            mobileShowContent ? 'fixed inset-0 z-0 will-change-transform' : 'relative h-full w-full'
-          }
-        >
-          {sidebarNode}
-          {mobileShowContent && (
-            <div
-              ref={mobileScrimRef}
-              style={{ opacity: 0.45 }}
-              className="pointer-events-none fixed inset-0 bg-black will-change-[opacity]"
-            />
-          )}
-        </div>
+        <>
+          <div
+            ref={scrimRef}
+            aria-hidden={!mobileSidebarOpen}
+            onClick={() => setMobileSidebarOpen(false)}
+            {...drawerTouchHandlers}
+            className={`gh-mobile-scrim fixed inset-0 z-30 bg-black/50 ${
+              mobileSidebarOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+            }`}
+          />
+          <aside
+            ref={drawerRef}
+            data-mobile-sidebar-drawer
+            data-open={mobileSidebarOpen ? 'true' : 'false'}
+            aria-hidden={!mobileSidebarOpen}
+            {...drawerTouchHandlers}
+            className={`gh-mobile-drawer fixed inset-y-0 left-0 z-40 w-[min(84vw,320px)] max-w-[320px] border-r border-[var(--border-subtle)] bg-[var(--bg-sidebar)] pt-[env(safe-area-inset-top)] shadow-[16px_0_48px_rgba(0,0,0,0.45)] ${
+              mobileSidebarOpen
+                ? 'translate-x-0 pointer-events-auto'
+                : '-translate-x-full pointer-events-none'
+            }`}
+          >
+            {sidebarNode}
+          </aside>
+        </>
       )}
 
       <main
-        ref={mainRef}
         {...mainTouchHandlers}
-        className={`${
-          isDesktop || mobileShowContent ? 'flex' : 'hidden'
-        } relative z-10 min-w-0 flex-1 flex-col h-full bg-[var(--bg-shell)] ${
+        className={`relative z-10 flex min-w-0 flex-1 flex-col h-full bg-[var(--bg-shell)] ${
           desktopSidebarOpen ? 'md:pr-[12px] md:pb-[12px]' : 'md:px-[12px] md:pb-[12px]'
-        } will-change-transform`}
+        }`}
       >
         <TopBar
           activeView={activeView}
@@ -1325,7 +1393,7 @@ export default function App() {
           onToggleTheme={handleToggleThemeWithSave}
           onToggleDesktopSidebar={handleToggleDesktopSidebar}
           onNavigateHistory={navigateHistory}
-          onBackToMobileInbox={handleBackToMobileInbox}
+          onBackToMobileInbox={handleOpenMobileSidebar}
           onOpenChangesPanel={handleToggleChangesPanel}
           onToggleInspector={handleToggleInspectorInfo}
           onToggleSessionSearch={handleToggleSessionSearch}
@@ -1409,6 +1477,7 @@ export default function App() {
                 onDraftConfigChange={updateDraftConfig}
                 creating={sending}
                 onSubmitNew={() => void handleSubmitNewConversation()}
+                onSelectSession={handleSelectSessionCb}
                 onSelectSavedPrompt={handleInsertSavedPrompt}
                 onOpenPromptVault={openPromptVault}
                 onOpenUsage={() => openSettings('models')}
@@ -1646,6 +1715,13 @@ export default function App() {
 
         {pairModalOpen && (
           <MobilePairModal open={pairModalOpen} onClose={() => setPairModalOpen(false)} />
+        )}
+
+        {previewFilePath && (
+          <FilePreviewModal
+            filePath={previewFilePath}
+            onClose={() => setPreviewFilePath(null)}
+          />
         )}
       </Suspense>
 

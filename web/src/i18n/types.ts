@@ -97,6 +97,7 @@ export interface Messages {
   newConv: {
     greeting: (name: string) => string;
     defaultName: string;
+    resumeRecent: string;
     thisComputer: string;
     selectProject: string;
     localWorkspace: string;
@@ -547,6 +548,19 @@ export interface Messages {
     prev: string;
     next: string;
     alt: (idx: number) => string;
+  };
+  filePreview: {
+    loading: string;
+    loadError: string;
+    viewRendered: string;
+    viewSource: string;
+    copyContent: string;
+    copyPath: string;
+    download: string;
+    openOriginal: string;
+    truncatedNotice: string;
+    binaryHint: string;
+    linesTag: (start: number, end: number | null) => string;
   };
   errors: {
     unexpectedRender: string;
