@@ -24,6 +24,7 @@ import { useSidebarResize } from './hooks/useSidebarResize';
 import { useSmartAutoScroll, type ScrollSnapshot } from './hooks/useSmartAutoScroll';
 import { useTheme } from './hooks/useTheme';
 import { useI18n } from './i18n';
+import { compressImageFile } from './lib/imageCompress';
 import { triggerNativeHaptic } from './lib/nativeBridge';
 import type {
   ApprovalRequest,
@@ -174,7 +175,16 @@ export default function App() {
   }, []);
 
   const activeIdRef = useRef<string | null>(null);
-  const draftsByKeyRef = useRef<Record<string, string>>({});
+  const draftsByKeyRef = useRef<Record<string, string>>(
+    (() => {
+      try {
+        const raw = window.sessionStorage.getItem('gh_drafts_v1');
+        return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+      } catch {
+        return {};
+      }
+    })()
+  );
   const scrollPosBySessionRef = useRef<Map<string, ScrollSnapshot>>(new Map());
   const progressBarRef = useRef<HTMLDivElement | null>(null);
 
@@ -235,13 +245,24 @@ export default function App() {
     return () => window.removeEventListener('gh:open-local-file', onOpenLocalFile);
   }, []);
 
-  // Per-session draft isolation
+  // Per-session draft isolation + sessionStorage backup so switching apps on iPhone never loses typed text
   const activeDraftKey = activeView === 'session' && activeSessionId ? activeSessionId : '__new__';
   const prevDraftKeyRef = useRef(activeDraftKey);
-  const updatePrompt = useCallback((next: string) => {
-    draftsByKeyRef.current[prevDraftKeyRef.current] = next;
-    setPrompt(next);
+  const persistDrafts = useCallback(() => {
+    try {
+      window.sessionStorage.setItem('gh_drafts_v1', JSON.stringify(draftsByKeyRef.current));
+    } catch {
+      // ignore storage quota
+    }
   }, []);
+  const updatePrompt = useCallback(
+    (next: string) => {
+      draftsByKeyRef.current[prevDraftKeyRef.current] = next;
+      persistDrafts();
+      setPrompt(next);
+    },
+    [persistDrafts]
+  );
 
   useEffect(() => {
     if (prevDraftKeyRef.current !== activeDraftKey) {
@@ -754,10 +775,13 @@ export default function App() {
       selectable[0];
     const cwd = chosen?.path || health?.cliProjectPath || 'default-cli-project';
     const text = prompt.trim();
+    const prevPrompt = prompt;
+    const prevImages = images;
     const attached = images.map(({ mimeType, dataBase64 }) => ({ mimeType, dataBase64 }));
 
     recordPromptHistory(text);
     draftsByKeyRef.current['__new__'] = '';
+    persistDrafts();
     setPrompt('');
     setImages([]);
     setSending(true);
@@ -781,7 +805,19 @@ export default function App() {
       await openSession(session.id);
     } catch (err) {
       setSending(false);
-      showToast(err instanceof Error ? err.message : m.errors.cannotCreateSession);
+      // Never lose user's prompt or attached photos on network/403/413 failure
+      draftsByKeyRef.current['__new__'] = prevPrompt;
+      persistDrafts();
+      setPrompt((cur) => (cur.trim() ? cur : prevPrompt));
+      setImages((cur) => (cur.length > 0 ? cur : prevImages));
+      const msg = err instanceof Error ? err.message : '';
+      const friendly =
+        msg === 'HTTP_413'
+          ? m.errors.sendTooLarge
+          : msg === 'HTTP_403'
+            ? m.errors.sendBlocked403
+            : msg || m.errors.cannotCreateSession;
+      showToast(friendly);
     }
   };
 
@@ -839,18 +875,13 @@ export default function App() {
   );
 
   const handleAddImages = useCallback((files: File[]) => {
-    files.forEach((file) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const result = typeof reader.result === 'string' ? reader.result : '';
-        const base64 = result.includes(',') ? result.split(',')[1] : result;
-        setImages((prev) => [
-          ...prev,
-          { mimeType: file.type || 'image/png', dataBase64: base64, name: file.name || 'image.png' },
-        ]);
-      };
-      reader.readAsDataURL(file);
-    });
+    void Promise.all(files.map((file) => compressImageFile(file)))
+      .then((compressed) => {
+        if (compressed.length > 0) {
+          setImages((prev) => [...prev, ...compressed]);
+        }
+      })
+      .catch(() => undefined);
   }, []);
 
   const handleRemoveImage = useCallback((idx: number) => {
@@ -860,20 +891,38 @@ export default function App() {
   const handleSend = async () => {
     if (!activeSessionId || (!prompt.trim() && images.length === 0)) return;
     triggerNativeHaptic('light');
+    const targetSessionId = activeSessionId;
+    const prevPrompt = prompt;
+    const prevImages = images;
     const text = prompt.trim();
     const attached = images.map(({ mimeType, dataBase64 }) => ({ mimeType, dataBase64 }));
     recordPromptHistory(text);
-    draftsByKeyRef.current[activeSessionId] = '';
-    scrollPosBySessionRef.current.delete(activeSessionId);
+    draftsByKeyRef.current[targetSessionId] = '';
+    persistDrafts();
+    scrollPosBySessionRef.current.delete(targetSessionId);
     setPrompt('');
     setImages([]);
     setSending(true);
     jumpToBottomInstant();
     try {
-      await api.sendPrompt(activeSessionId, text, attached);
+      await api.sendPrompt(targetSessionId, text, attached);
     } catch (err) {
       setSending(false);
-      showToast(err instanceof Error ? err.message : m.errors.sendFailed);
+      // Always preserve prompt & attached images if sending fails (403/413/offline)
+      draftsByKeyRef.current[targetSessionId] = prevPrompt;
+      persistDrafts();
+      if (activeIdRef.current === targetSessionId) {
+        setPrompt((cur) => (cur.trim() ? cur : prevPrompt));
+        setImages((cur) => (cur.length > 0 ? cur : prevImages));
+      }
+      const msg = err instanceof Error ? err.message : '';
+      const friendly =
+        msg === 'HTTP_413'
+          ? m.errors.sendTooLarge
+          : msg === 'HTTP_403'
+            ? m.errors.sendBlocked403
+            : msg || m.errors.sendFailed;
+      showToast(friendly);
     }
   };
 
@@ -1216,52 +1265,57 @@ export default function App() {
     ]
   );
 
-  // Smooth mobile visualViewport keyboard glide (matches iOS keyboard curve so dismissing never snaps abruptly)
+  // Non-fighting iOS keyboard handling:
+  // - Inside native SwiftUI WKWebView, SwiftUI already resizes the webview frame cleanly on keyboard
+  //   show/hide; we NEVER override root height (eliminating the double-push stutter) and only lock window.scrollY=0.
+  // - In mobile Safari where the keyboard overlays window.innerHeight, glide only the GPU Composer dock via --gh-kb.
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv || isDesktop) {
-      document.documentElement.style.removeProperty('--gh-vvh');
-      document.documentElement.removeAttribute('data-kb-anim');
+      document.documentElement.style.removeProperty('--gh-kb');
       return;
     }
-    let prevHeight = Math.round(vv.height);
-    let clearAnimTimer: number | null = null;
-    document.documentElement.style.setProperty('--gh-vvh', `${prevHeight}px`);
+    const isNativeIos =
+      (window as unknown as { __GRAVITYHUB_NATIVE__?: { platform?: string } }).__GRAVITYHUB_NATIVE__
+        ?.platform === 'ios';
 
-    const syncHeight = () => {
-      const nextHeight = Math.round(vv.height);
-      const delta = nextHeight - prevHeight;
-      if (Math.abs(delta) > 60) {
-        document.documentElement.setAttribute('data-kb-anim', delta > 0 ? 'down' : 'up');
-        if (clearAnimTimer !== null) window.clearTimeout(clearAnimTimer);
-        clearAnimTimer = window.setTimeout(() => {
-          document.documentElement.removeAttribute('data-kb-anim');
-          clearAnimTimer = null;
-        }, 280);
-      }
-      prevHeight = nextHeight;
-      document.documentElement.style.setProperty('--gh-vvh', `${nextHeight}px`);
+    const syncViewport = () => {
       if (window.scrollY !== 0) {
         window.scrollTo(0, 0);
       }
-    };
-
-    const syncScroll = () => {
-      if (window.scrollY !== 0) {
-        window.scrollTo(0, 0);
+      if (isNativeIos) {
+        document.documentElement.style.setProperty('--gh-kb', '0px');
+        return;
       }
+      const overlayKb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+      document.documentElement.style.setProperty('--gh-kb', overlayKb > 60 ? `${overlayKb}px` : '0px');
     };
 
-    vv.addEventListener('resize', syncHeight);
-    vv.addEventListener('scroll', syncScroll);
+    syncViewport();
+    vv.addEventListener('resize', syncViewport);
+    vv.addEventListener('scroll', syncViewport);
     return () => {
-      if (clearAnimTimer !== null) window.clearTimeout(clearAnimTimer);
-      vv.removeEventListener('resize', syncHeight);
-      vv.removeEventListener('scroll', syncScroll);
-      document.documentElement.style.removeProperty('--gh-vvh');
-      document.documentElement.removeAttribute('data-kb-anim');
+      vv.removeEventListener('resize', syncViewport);
+      vv.removeEventListener('scroll', syncViewport);
+      document.documentElement.style.removeProperty('--gh-kb');
     };
   }, [isDesktop]);
+
+  // Keep pinned conversations smoothly anchored to the bottom when the iOS keyboard resizes the canvas
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    let prevHeight = el.clientHeight;
+    const ro = new ResizeObserver(() => {
+      const nextHeight = el.clientHeight;
+      if (nextHeight !== prevHeight && nextHeight < prevHeight) {
+        followIfPinned(false);
+      }
+      prevHeight = nextHeight;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [scrollContainerRef, followIfPinned, activeView]);
 
   if (!authReady) return <ConnectingScreen />;
   if (!authenticated) return <PairingGate onAuthenticated={() => setAuthenticated(true)} />;
@@ -1298,7 +1352,7 @@ export default function App() {
   );
 
   return (
-    <div className="gh-app-shell relative flex w-screen overflow-hidden bg-[var(--bg-shell)] pt-[env(safe-area-inset-top)] md:pt-0 text-[var(--ink-primary)]">
+    <div className="gh-app-shell relative flex w-full overflow-hidden bg-[var(--bg-shell)] pt-[env(safe-area-inset-top)] md:pt-0 text-[var(--ink-primary)]">
       {isDesktop && (
         <aside
           aria-hidden={!desktopSidebarOpen}
@@ -1359,10 +1413,10 @@ export default function App() {
             data-open={mobileSidebarOpen ? 'true' : 'false'}
             aria-hidden={!mobileSidebarOpen}
             {...drawerTouchHandlers}
-            className={`gh-mobile-drawer fixed inset-y-0 left-0 z-40 w-[min(84vw,320px)] max-w-[320px] border-r border-[var(--border-subtle)] bg-[var(--bg-sidebar)] pt-[env(safe-area-inset-top)] shadow-[16px_0_48px_rgba(0,0,0,0.45)] ${
+            className={`gh-mobile-drawer fixed inset-y-0 left-0 z-40 w-[min(84vw,320px)] max-w-[320px] bg-[var(--bg-sidebar)] pt-[env(safe-area-inset-top)] ${
               mobileSidebarOpen
-                ? 'translate-x-0 pointer-events-auto'
-                : '-translate-x-full pointer-events-none'
+                ? 'translate-x-0 pointer-events-auto border-r border-[var(--border-subtle)] shadow-[16px_0_48px_rgba(0,0,0,0.45)]'
+                : '-translate-x-full pointer-events-none border-r-0 shadow-none'
             }`}
           >
             {sidebarNode}
@@ -1455,7 +1509,7 @@ export default function App() {
             onTouchMove={handleTimelineTouchMove}
             onTouchEnd={handleTimelineTouchEnd}
             onScroll={onCanvasScroll}
-            className="gh-scroll-canvas relative flex-1 overflow-y-auto px-4 sm:px-6 pt-5 pb-4 md:rounded-t-[12px]"
+            className="gh-scroll-canvas relative flex-1 overflow-y-auto px-5 sm:px-6 pt-5 pb-4 md:rounded-t-[12px]"
           >
             {activeView === 'new' ? (
               <NewConversationView

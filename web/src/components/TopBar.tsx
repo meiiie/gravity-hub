@@ -98,7 +98,7 @@ export const TopBar = memo(function TopBar({
 
   return (
     <header
-      className={`relative z-20 flex h-[44px] shrink-0 items-center gap-2 px-3 md:px-2.5 transition-colors duration-200 ${
+      className={`relative z-20 flex h-[44px] shrink-0 items-center gap-1.5 sm:gap-2 px-2.5 transition-colors duration-200 ${
         isCalmWelcome
           ? 'bg-transparent border-b border-transparent'
           : 'border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] md:border-b-0 md:bg-transparent'
@@ -182,7 +182,7 @@ export const TopBar = memo(function TopBar({
       </div>
 
       {/* Right Action Row */}
-      <div className="flex shrink-0 items-center gap-1">
+      <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
         {activeView === 'session' && summary && (
           <>
             {onToggleSessionSearch && (

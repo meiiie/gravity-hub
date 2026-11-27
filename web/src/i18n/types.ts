@@ -577,6 +577,8 @@ export interface Messages {
     syncFailed: string;
     saveSettingsFailed: string;
     sendFailed: string;
+    sendTooLarge: string;
+    sendBlocked403: string;
     stopFailed: string;
     configFailed: string;
     modelChangeFailed: string;

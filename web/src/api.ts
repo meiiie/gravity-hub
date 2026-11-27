@@ -27,7 +27,16 @@ async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(typeof data.error === 'string' ? data.error : `HTTP ${res.status}`);
+    if (typeof data.error === 'string' && data.error.trim()) {
+      throw new Error(data.error);
+    }
+    if (res.status === 413) {
+      throw new Error('HTTP_413');
+    }
+    if (res.status === 403) {
+      throw new Error('HTTP_403');
+    }
+    throw new Error(`HTTP ${res.status}`);
   }
   return data as T;
 }

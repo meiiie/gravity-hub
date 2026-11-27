@@ -58,17 +58,16 @@
   contain: layout style;
 }
 
-/* Smooth iOS keyboard height glide so dismissing the software keyboard never snaps Composer down abruptly */
+/* Rock-solid full-height app shell: never animate root height (avoids double-push stutter with SwiftUI keyboard avoidance) */
 .gh-app-shell {
-  height: var(--gh-vvh, 100dvh);
+  height: 100%;
+  height: 100dvh;
 }
 
-[data-kb-anim='down'] .gh-app-shell {
-  transition: height 250ms cubic-bezier(0.32, 0.72, 0, 1);
-}
-
-[data-kb-anim='up'] .gh-app-shell {
-  transition: height 180ms cubic-bezier(0.32, 0.72, 0, 1);
+/* Pure GPU keyboard offset for mobile Safari overlay keyboards (zero flex height reflow) */
+.gh-composer-dock {
+  transform: translate3d(0, calc(-1 * var(--gh-kb, 0px)), 0);
+  transition: transform 240ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 /* Native iOS slide-over sidebar drawer (GPU transform only, zero mount/unmount flash) */
@@ -265,11 +264,16 @@
   transition: visibility 0s linear 0s;
 }
 
-/* Scroll anchoring & font-scale preference modes */
+/* Scroll anchoring & symmetric mobile margins (only reserve scrollbar gutter on desktop mouse devices) */
 .gh-scroll-canvas {
   overflow-anchor: auto;
-  scrollbar-gutter: stable;
   -webkit-overflow-scrolling: touch;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .gh-scroll-canvas {
+    scrollbar-gutter: stable;
+  }
 }
 
 .gh-scroll-anchor-none {
@@ -282,6 +286,17 @@
   --thought-size: 12.25px;
   --code-size: 12px;
   --turn-gap: 1.75rem;
+}
+
+/* Balanced, airy mobile typography matching native iOS reading standards */
+@media (max-width: 639px) {
+  :root {
+    --prose-size: 15px;
+    --prose-leading: 1.64;
+    --thought-size: 13.25px;
+    --code-size: 12.5px;
+    --turn-gap: 1.5rem;
+  }
 }
 
 [data-font-scale='compact'] {
@@ -642,6 +657,13 @@
 
 .gh-prose :not(pre) > code.gh-code-short {
   white-space: nowrap;
+}
+
+@media (max-width: 639px) {
+  .gh-prose :not(pre) > code.gh-code-short {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 
 .gh-prose a > code {

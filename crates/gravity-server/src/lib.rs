@@ -107,7 +107,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/files/preview", get(handlers::api_file_preview))
         .route("/api/files/raw", get(handlers::api_file_raw))
         .route("/api/sync", post(handlers::api_sync))
-        .route("/api/sessions", post(handlers::api_create_session))
+        .route(
+            "/api/sessions",
+            post(handlers::api_create_session)
+                .layer(DefaultBodyLimit::max(32 * 1024 * 1024)),
+        )
         .route("/api/sessions/{id}", get(handlers::api_get_session))
         .route(
             "/api/sessions/{id}/media/{filename}",
@@ -119,7 +123,8 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/sessions/{id}/prompt",
-            post(handlers::api_send_prompt),
+            post(handlers::api_send_prompt)
+                .layer(DefaultBodyLimit::max(32 * 1024 * 1024)),
         )
         .route(
             "/api/sessions/{id}/cancel",

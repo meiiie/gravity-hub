@@ -304,8 +304,8 @@ export const Composer = memo(function Composer({
         onDrop={handleDrop}
         className={`gh-composer-surface relative ${
           embedded
-            ? 'rounded-[12px] border border-[var(--border-strong)]/80 bg-[var(--bg-composer)]'
-            : 'rounded-[14px] border border-[var(--border-strong)]/75 bg-[var(--bg-composer)] shadow-[var(--composer-halo)]'
+            ? 'rounded-[16px] sm:rounded-[12px] border border-[var(--border-strong)]/80 bg-[var(--bg-composer)]'
+            : 'rounded-[20px] sm:rounded-[14px] border border-[var(--border-strong)]/75 bg-[var(--bg-composer)] shadow-[var(--composer-halo)]'
         } ${dragging ? 'border-[#3b82f6] ring-2 ring-[#3b82f6]/25' : ''}`}
       >
         {dragging && (
@@ -571,13 +571,13 @@ export const Composer = memo(function Composer({
   if (embedded) return formNode;
 
   return (
-    <div className="relative shrink-0 bg-[var(--bg-canvas)] px-4 sm:px-6 pt-1 pb-[max(0.95rem,env(safe-area-inset-bottom))] md:rounded-b-[12px]">
+    <div className="gh-composer-dock relative shrink-0 bg-[var(--bg-canvas)] px-3.5 sm:px-6 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:rounded-b-[12px]">
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 -top-10 h-10 bg-gradient-to-t from-[var(--bg-canvas)] via-[var(--bg-canvas)]/75 to-transparent"
+        className="pointer-events-none absolute inset-x-0 -top-7 h-7 bg-gradient-to-t from-[var(--bg-canvas)] via-[var(--bg-canvas)]/70 to-transparent"
       />
       {floatingSlot && (
-        <div className="pointer-events-none absolute inset-x-4 sm:inset-x-6 -top-10 z-20 flex justify-center">
+        <div className="pointer-events-none absolute inset-x-3.5 sm:inset-x-6 -top-10 z-20 flex justify-center">
           <div className="flex w-full max-w-[720px] justify-end pr-0.5">{floatingSlot}</div>
         </div>
       )}
