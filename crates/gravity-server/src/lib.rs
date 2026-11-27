@@ -121,6 +121,10 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/api/ios/status", get(ios_installer::api_ios_status))
         .route(
+            "/api/ios/devmode/reveal",
+            post(ios_installer::api_ios_reveal_devmode),
+        )
+        .route(
             "/api/ios/upload-ipa",
             post(ios_installer::api_ios_upload_ipa)
                 .layer(DefaultBodyLimit::max(125 * 1024 * 1024)),

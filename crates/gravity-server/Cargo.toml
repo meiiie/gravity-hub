@@ -34,6 +34,6 @@ rust-embed.workspace = true
 chrono.workspace = true
 dirs.workspace = true
 isideload = "0.5.2"
-idevice = { version = "0.1.61", default-features = false, features = ["usbmuxd", "ring"] }
+idevice = { version = "0.1.61", default-features = false, features = ["usbmuxd", "ring", "amfi", "installation_proxy"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 sha2 = "0.10"

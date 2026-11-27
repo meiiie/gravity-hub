@@ -8,6 +8,8 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use chrono::Utc;
 use idevice::IdeviceService;
+use idevice::amfi::AmfiClient;
+use idevice::installation_proxy::InstallationProxyClient;
 use idevice::lockdown::LockdownClient;
 use idevice::provider::IdeviceProvider;
 use idevice::usbmuxd::{Connection as UsbmuxdConnKind, UsbmuxdAddr, UsbmuxdConnection};
@@ -29,6 +31,7 @@ use tracing::{info, warn};
 use crate::AppState;
 
 const MAX_IPA_BYTES: usize = 120 * 1024 * 1024;
+const GRAVITYHUB_BUNDLE_PREFIX: &str = "local.gravityhub.remote";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -39,6 +42,8 @@ pub struct ConnectedIosDevice {
     pub product_type: Option<String>,
     pub connection_type: String,
     pub paired: bool,
+    pub developer_mode: Option<bool>,
+    pub installed_version: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -75,12 +80,59 @@ impl From<TwoFactorCallbackParams> for TwoFactorPromptView {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct InstallStepView {
+    pub id: String,
+    pub label: String,
+    pub status: String,
+    pub detail: Option<String>,
+}
+
+fn default_install_steps() -> Vec<InstallStepView> {
+    vec![
+        InstallStepView {
+            id: "device".to_string(),
+            label: "Kiểm tra iPhone & kết nối USB".to_string(),
+            status: "todo".to_string(),
+            detail: None,
+        },
+        InstallStepView {
+            id: "devmode".to_string(),
+            label: "Chế độ nhà phát triển (Developer Mode)".to_string(),
+            status: "todo".to_string(),
+            detail: None,
+        },
+        InstallStepView {
+            id: "account".to_string(),
+            label: "Đăng nhập Apple ID & xác thực 2FA".to_string(),
+            status: "todo".to_string(),
+            detail: None,
+        },
+        InstallStepView {
+            id: "sign".to_string(),
+            label: "Tạo chứng chỉ & ký GravityHub.ipa".to_string(),
+            status: "todo".to_string(),
+            detail: None,
+        },
+        InstallStepView {
+            id: "install".to_string(),
+            label: "Cài đặt qua USB & xác minh trên máy".to_string(),
+            status: "todo".to_string(),
+            detail: None,
+        },
+    ]
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct IosInstallJobSnapshot {
     pub phase: String,
     pub progress_pct: u8,
     pub message: String,
     pub device_udid: Option<String>,
     pub device_name: Option<String>,
+    pub installed_version: Option<String>,
+    pub devmode_needs_manual_toggle: bool,
+    pub steps: Vec<InstallStepView>,
     pub two_factor: Option<TwoFactorPromptView>,
     pub error: Option<String>,
     pub updated_at: String,
@@ -94,6 +146,9 @@ impl Default for IosInstallJobSnapshot {
             message: String::new(),
             device_udid: None,
             device_name: None,
+            installed_version: None,
+            devmode_needs_manual_toggle: false,
+            steps: default_install_steps(),
             two_factor: None,
             error: None,
             updated_at: Utc::now().to_rfc3339(),
@@ -125,6 +180,15 @@ impl IosInstallerState {
 
     pub async fn snapshot(&self) -> IosInstallJobSnapshot {
         self.job.read().await.clone()
+    }
+
+    async fn update_step(&self, step_id: &str, status: &str, detail: Option<String>) {
+        let mut g = self.job.write().await;
+        if let Some(step) = g.steps.iter_mut().find(|s| s.id == step_id) {
+            step.status = status.to_string();
+            step.detail = detail;
+        }
+        g.updated_at = Utc::now().to_rfc3339();
     }
 
     async fn set_job(
@@ -187,6 +251,45 @@ fn compute_sha256_prefix(path: &Path) -> Option<String> {
     hasher.update(&bytes);
     let digest = hex::encode(hasher.finalize());
     Some(digest.chars().take(12).collect())
+}
+
+async fn query_developer_mode(provider: &impl IdeviceProvider) -> Option<bool> {
+    let Ok(Ok(mut amfi)) =
+        tokio::time::timeout(Duration::from_secs(2), AmfiClient::connect(provider)).await
+    else {
+        return None;
+    };
+    tokio::time::timeout(Duration::from_secs(2), amfi.get_developer_mode_status())
+        .await
+        .ok()
+        .and_then(Result::ok)
+}
+
+async fn query_installed_gravityhub_version(provider: &impl IdeviceProvider) -> Option<String> {
+    let Ok(Ok(mut proxy)) =
+        tokio::time::timeout(Duration::from_secs(2), InstallationProxyClient::connect(provider))
+            .await
+    else {
+        return None;
+    };
+    let Ok(Ok(apps)) =
+        tokio::time::timeout(Duration::from_secs(3), proxy.get_apps(Some("User"), None)).await
+    else {
+        return None;
+    };
+    for (bundle_id, info) in apps {
+        if bundle_id == GRAVITYHUB_BUNDLE_PREFIX
+            || bundle_id.starts_with(&format!("{GRAVITYHUB_BUNDLE_PREFIX}."))
+        {
+            let ver = info
+                .as_dictionary()
+                .and_then(|d| d.get("CFBundleShortVersionString"))
+                .and_then(|v| v.as_string())
+                .unwrap_or("0.1.0");
+            return Some(ver.to_string());
+        }
+    }
+    None
 }
 
 async fn probe_connected_devices() -> (bool, Vec<ConnectedIosDevice>) {
@@ -259,6 +362,15 @@ async fn probe_connected_devices() -> (bool, Vec<ConnectedIosDevice>) {
             }
         }
 
+        let (developer_mode, installed_version) = if paired {
+            tokio::join!(
+                query_developer_mode(&provider),
+                query_installed_gravityhub_version(&provider)
+            )
+        } else {
+            (None, None)
+        };
+
         // Deduplicate USB + Wi-Fi entries for the same UDID, preferring USB
         if let Some(existing) = out.iter_mut().find(|d: &&mut ConnectedIosDevice| d.udid == dev.udid) {
             if conn_type == "usb" {
@@ -266,6 +378,12 @@ async fn probe_connected_devices() -> (bool, Vec<ConnectedIosDevice>) {
                 existing.paired = existing.paired || paired;
                 if existing.ios_version.is_none() {
                     existing.ios_version = ios_version;
+                }
+                if existing.developer_mode.is_none() {
+                    existing.developer_mode = developer_mode;
+                }
+                if existing.installed_version.is_none() {
+                    existing.installed_version = installed_version;
                 }
             }
         } else {
@@ -276,6 +394,8 @@ async fn probe_connected_devices() -> (bool, Vec<ConnectedIosDevice>) {
                 product_type,
                 connection_type: conn_type,
                 paired,
+                developer_mode,
+                installed_version,
             });
         }
     }
@@ -320,6 +440,80 @@ pub(crate) async fn api_ios_status(State(state): State<AppState>) -> impl IntoRe
         "ipa": ipa,
         "job": job,
     }))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RevealDevModeBody {
+    udid: String,
+}
+
+/// Poki-inspired helper: invokes Apple's `amfi` lockdown service to reveal the hidden
+/// Developer Mode switch in iOS Settings -> Privacy & Security (and turns it on directly
+/// if the device has no passcode).
+pub(crate) async fn api_ios_reveal_devmode(Json(body): Json<RevealDevModeBody>) -> Response {
+    let udid = body.udid.trim();
+    let Ok(mut usbmuxd) = UsbmuxdConnection::default().await else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "error": "Không kết nối được dịch vụ Apple USB (usbmuxd)." })),
+        )
+            .into_response();
+    };
+    let Ok(devs) = usbmuxd.get_devices().await else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "error": "Không đọc được danh sách thiết bị USB." })),
+        )
+            .into_response();
+    };
+    let Some(target) = devs.into_iter().find(|d| d.udid == udid) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "Không tìm thấy iPhone/iPad đang cắm cáp." })),
+        )
+            .into_response();
+    };
+    let Ok(addr) = UsbmuxdAddr::from_env_var() else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let provider = target.to_provider(addr, "gravityhub-devmode");
+
+    if query_developer_mode(&provider).await == Some(true) {
+        return Json(json!({
+            "ok": true,
+            "enabled": true,
+            "message": "Chế độ nhà phát triển trên iPhone đã được bật sẵn."
+        }))
+        .into_response();
+    }
+
+    // amfid handles 1 command per connection, so open fresh connections just like Poki Setup.
+    if let Ok(mut amfi) = AmfiClient::connect(&provider).await {
+        let _ = amfi.reveal_developer_mode_option_in_ui().await;
+    }
+
+    let message = match AmfiClient::connect(&provider).await {
+        Ok(mut amfi) => match amfi.enable_developer_mode().await {
+            Ok(()) => "iPhone đang khởi động lại để bật Chế độ nhà phát triển. Khi máy lên lại, bấm Bật và nhập mật khẩu máy.",
+            Err(err) => {
+                let s = err.to_string().to_ascii_lowercase();
+                if s.contains("passcode") || s.contains("locked") {
+                    "Đã hiện mục Chế độ nhà phát triển trên iPhone! Hãy mở Cài đặt → Quyền riêng tư & Bảo mật → Chế độ nhà phát triển, gạt bật rồi khởi động lại máy."
+                } else {
+                    "Đã gửi lệnh hiện mục Chế độ nhà phát triển. Hãy kiểm tra Cài đặt → Quyền riêng tư & Bảo mật trên iPhone."
+                }
+            }
+        },
+        Err(_) => "Hãy mở khóa iPhone, bấm Tin cậy máy tính này rồi thử lại.",
+    };
+
+    Json(json!({
+        "ok": true,
+        "enabled": false,
+        "message": message,
+    }))
+    .into_response()
 }
 
 pub(crate) async fn api_ios_upload_ipa(
@@ -556,20 +750,30 @@ pub(crate) async fn api_ios_install_start(
 
     {
         let mut g = installer.job.write().await;
-        g.phase = "authenticating".to_string();
-        g.progress_pct = 8;
-        g.message = "Đang kết nối và xác thực Apple ID...".to_string();
-        g.device_udid = Some(udid.clone());
-        g.device_name = None;
-        g.two_factor = None;
-        g.error = None;
-        g.updated_at = Utc::now().to_rfc3339();
+        *g = IosInstallJobSnapshot {
+            phase: "authenticating".to_string(),
+            progress_pct: 6,
+            message: "Đang kiểm tra kết nối USB tới iPhone...".to_string(),
+            device_udid: Some(udid.clone()),
+            device_name: None,
+            installed_version: None,
+            devmode_needs_manual_toggle: false,
+            steps: default_install_steps(),
+            two_factor: None,
+            error: None,
+            updated_at: Utc::now().to_rfc3339(),
+        };
     }
 
     tokio::spawn(async move {
         let res = run_ios_install_job(installer.clone(), udid, apple_id, password, ipa_path).await;
         match res {
-            Ok(()) => {
+            Ok((device_name, installed_version)) => {
+                {
+                    let mut g = installer.job.write().await;
+                    g.device_name = Some(device_name);
+                    g.installed_version = installed_version;
+                }
                 installer
                     .set_job(
                         "done",
@@ -583,6 +787,15 @@ pub(crate) async fn api_ios_install_start(
             Err(err_text) => {
                 warn!("iOS install failed: {err_text}");
                 let friendly = friendly_vietnamese_error(&err_text);
+                {
+                    let mut g = installer.job.write().await;
+                    for step in &mut g.steps {
+                        if step.status == "running" || step.status == "waiting" {
+                            step.status = "error".to_string();
+                            step.detail = Some(friendly.clone());
+                        }
+                    }
+                }
                 installer
                     .set_job("error", 0, "Cài đặt chưa hoàn tất", None, Some(friendly))
                     .await;
@@ -605,8 +818,11 @@ async fn run_ios_install_job(
     apple_id: String,
     password: String,
     ipa_path: PathBuf,
-) -> Result<(), String> {
-    // 1. Verify target USB device is still connected before touching Apple auth
+) -> Result<(String, Option<String>), String> {
+    // Step 1: Verify target USB device is connected & paired
+    installer
+        .update_step("device", "running", Some("Đang kiểm tra cáp USB...".into()))
+        .await;
     let mut usbmuxd = UsbmuxdConnection::default()
         .await
         .map_err(|e| format!("usbmuxd error: {e}"))?;
@@ -621,7 +837,64 @@ async fn run_ios_install_job(
     let addr = UsbmuxdAddr::from_env_var().map_err(|e| e.to_string())?;
     let provider = target_dev.to_provider(addr, "gravityhub-installer");
 
-    // 2. Authenticate Apple ID with interactive 2FA bridge
+    let mut device_name = format!("iPhone ({})", &udid[..udid.len().min(8)]);
+    if let Ok(mut lockdown) = LockdownClient::connect(&provider).await {
+        if let Ok(pairing) = provider.get_pairing_file().await {
+            let _ = lockdown.start_session(&pairing).await;
+        }
+        if let Ok(val) = lockdown.get_value(Some("DeviceName"), None).await
+            && let Some(s) = val.as_string()
+            && !s.trim().is_empty()
+        {
+            device_name = s.to_string();
+        }
+    }
+    installer
+        .update_step("device", "done", Some(device_name.clone()))
+        .await;
+
+    // Step 2: Poki-style Developer Mode check & automatic reveal in iOS Settings
+    installer
+        .update_step(
+            "devmode",
+            "running",
+            Some("Kiểm tra Chế độ nhà phát triển...".into()),
+        )
+        .await;
+    match query_developer_mode(&provider).await {
+        Some(true) => {
+            installer
+                .update_step("devmode", "done", Some("Đã bật".into()))
+                .await;
+        }
+        Some(false) => {
+            if let Ok(mut amfi) = AmfiClient::connect(&provider).await {
+                let _ = amfi.reveal_developer_mode_option_in_ui().await;
+            }
+            installer.job.write().await.devmode_needs_manual_toggle = true;
+            installer
+                .update_step(
+                    "devmode",
+                    "done",
+                    Some("Đã mở mục cài đặt trên iPhone (cần gạt bật sau khi cài xong)".into()),
+                )
+                .await;
+        }
+        None => {
+            installer
+                .update_step("devmode", "done", Some("Bỏ qua kiểm tra (iOS cũ hoặc chưa sẵn sàng)".into()))
+                .await;
+        }
+    }
+
+    // Step 3: Authenticate Apple ID with interactive 2FA bridge
+    installer
+        .update_step("account", "running", Some("Đang đăng nhập Apple ID...".into()))
+        .await;
+    installer
+        .set_job("authenticating", 16, "Đang đăng nhập Apple ID...", None, None)
+        .await;
+
     let anisette = RemoteV3AnisetteProvider::default()
         .map_err(|e| format!("Không khởi tạo được Anisette V3: {e}"))?
         .set_serial_number("2".to_string());
@@ -637,13 +910,22 @@ async fn run_ios_install_job(
             } else {
                 "Apple đã gửi mã xác thực 6 số tới iPhone/iPad tin cậy của bạn."
             };
-            inst.set_job("waiting_2fa", 22, msg, Some(params.into()), None)
+            inst.update_step("account", "waiting", Some(msg.into())).await;
+            inst.set_job("waiting_2fa", 24, msg, Some(params.into()), None)
                 .await;
 
             match rx.await {
                 Ok(choice) => {
-                    inst.set_job("authenticating", 28, "Đang xác minh mã 2FA với Apple...", None, None)
+                    inst.update_step("account", "running", Some("Đang xác minh mã 2FA...".into()))
                         .await;
+                    inst.set_job(
+                        "authenticating",
+                        30,
+                        "Đang xác minh mã 2FA với Apple...",
+                        None,
+                        None,
+                    )
+                    .await;
                     Ok(choice)
                 }
                 Err(_) => Ok(TwoFactorCallbackResponse::Abort),
@@ -657,11 +939,18 @@ async fn run_ios_install_job(
         .await
         .map_err(|e| format!("{e}"))?;
     drop(password);
+    installer
+        .update_step("account", "done", Some(apple_id.clone()))
+        .await;
 
+    // Step 4: Provision certificate & sign IPA
+    installer
+        .update_step("sign", "running", Some("Đang lấy chứng chỉ & ký gói...".into()))
+        .await;
     installer
         .set_job(
             "provisioning",
-            36,
+            40,
             "Đang tạo phiên Apple Developer & chứng chỉ ký...",
             None,
             None,
@@ -689,7 +978,7 @@ async fn run_ios_install_job(
     installer
         .set_job(
             "signing",
-            45,
+            48,
             "Đang ký gói GravityHub.ipa và đẩy qua cáp USB...",
             None,
             None,
@@ -700,14 +989,26 @@ async fn run_ios_install_job(
     let progress_cb = move |p: f32| {
         let inst = inst_progress.clone();
         async move {
-            let pct = (45.0 + p.clamp(0.0, 1.0) * 53.0).round() as u8;
-            let phase = if p < 0.45 { "signing" } else { "installing" };
-            let msg = if p < 0.45 {
-                format!("Đang ký gói ứng dụng... ({pct}%)")
+            let pct = (48.0 + p.clamp(0.0, 1.0) * 48.0).round() as u8;
+            if p < 0.45 {
+                inst.update_step("sign", "running", Some(format!("Đang ký ({pct}%)")))
+                    .await;
+                inst.set_job("signing", pct, format!("Đang ký gói ứng dụng... ({pct}%)"), None, None)
+                    .await;
             } else {
-                format!("Đang cài GravityHub qua USB lên iPhone... ({pct}%)")
-            };
-            inst.set_job(phase, pct, msg, None, None).await;
+                inst.update_step("sign", "done", Some("Đã ký xong".into()))
+                    .await;
+                inst.update_step("install", "running", Some(format!("Đang đẩy qua USB ({pct}%)")))
+                    .await;
+                inst.set_job(
+                    "installing",
+                    pct,
+                    format!("Đang cài GravityHub qua USB lên iPhone... ({pct}%)"),
+                    None,
+                    None,
+                )
+                .await;
+            }
         }
     };
 
@@ -716,7 +1017,24 @@ async fn run_ios_install_job(
         .await
         .map_err(|e| format!("{e}"))?;
 
-    Ok(())
+    // Step 5: Read back installed version directly from the iPhone (Poki verification rule!)
+    let installed_version = query_installed_gravityhub_version(&provider).await;
+    installer
+        .update_step("sign", "done", Some("Đã ký xong".into()))
+        .await;
+    installer
+        .update_step(
+            "install",
+            "done",
+            Some(
+                installed_version
+                    .as_deref()
+                    .map_or_else(|| "Đã cài lên iPhone".into(), |v| format!("Đã xác minh v{v}")),
+            ),
+        )
+        .await;
+
+    Ok((device_name, installed_version))
 }
 
 #[derive(Debug, Deserialize)]

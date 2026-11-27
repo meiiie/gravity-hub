@@ -50,6 +50,8 @@ export interface ConnectedIosDevice {
   productType: string | null;
   connectionType: string;
   paired: boolean;
+  developerMode: boolean | null;
+  installedVersion: string | null;
 }
 
 export interface LocalIpaInfo {
@@ -75,12 +77,22 @@ export interface TwoFactorPromptView {
   numbers: TwoFactorTrustedNumber[];
 }
 
+export interface InstallStepView {
+  id: string;
+  label: string;
+  status: 'todo' | 'running' | 'waiting' | 'done' | 'error';
+  detail: string | null;
+}
+
 export interface IosInstallJobSnapshot {
   phase: 'idle' | 'authenticating' | 'waiting_2fa' | 'provisioning' | 'signing' | 'installing' | 'done' | 'error';
   progressPct: number;
   message: string;
   deviceUdid: string | null;
   deviceName: string | null;
+  installedVersion: string | null;
+  devmodeNeedsManualToggle: boolean;
+  steps: InstallStepView[];
   twoFactor: TwoFactorPromptView | null;
   error: string | null;
   updatedAt: string;
@@ -97,6 +109,11 @@ export const api = {
   authStatus: () => apiFetch<{ authenticated: boolean }>('/api/auth/status'),
   pairInfo: () => apiFetch<PairInfoResponse>('/api/auth/pair-info'),
   iosStatus: () => apiFetch<IosInstallerStatusResponse>('/api/ios/status'),
+  iosRevealDevMode: (udid: string) =>
+    apiFetch<{ ok: boolean; enabled: boolean; message: string }>('/api/ios/devmode/reveal', {
+      method: 'POST',
+      body: JSON.stringify({ udid }),
+    }),
   iosUploadIpa: async (file: File): Promise<{ ok: boolean; ipa: LocalIpaInfo | null }> => {
     const form = new FormData();
     form.append('file', file, file.name);

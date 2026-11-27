@@ -116,7 +116,11 @@ export function MobilePairModal({
         </div>
 
         {tab === 'install' ? (
-          <IosInstallerPanel active={open && tab === 'install'} onSwitchToQr={() => setTab('qr')} />
+          <IosInstallerPanel
+            active={open && tab === 'install'}
+            pairUrl={token ? pairUrl : null}
+            onSwitchToQr={() => setTab('qr')}
+          />
         ) : (
           <div className="space-y-4">
             {(info?.publicOrigin || info?.lanOrigin) && (
