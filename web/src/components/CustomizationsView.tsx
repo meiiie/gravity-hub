@@ -11,6 +11,7 @@ import {
   Webhook,
   X,
 } from 'lucide-react';
+import { useI18n } from '../i18n';
 import { copyTextUniversal } from '../lib/nativeBridge';
 import type { CustomizationsResponse } from '../types';
 
@@ -27,6 +28,7 @@ export function CustomizationsView({
   onRefresh: () => void;
   onUseSkill?: (skillName: string) => void;
 }) {
+  const { m } = useI18n();
   const [tab, setTab] = useState<CustTab>('skills');
   const [query, setQuery] = useState('');
   const [copiedRules, setCopiedRules] = useState(false);
@@ -77,11 +79,11 @@ export function CustomizationsView({
   );
 
   const tabs: { id: CustTab; label: string; count: number; icon: React.ReactNode }[] = [
-    { id: 'skills', label: 'Skills', count: data?.skills.length ?? 0, icon: <Sparkles className="h-3.5 w-3.5" /> },
-    { id: 'plugins', label: 'Plugins', count: data?.plugins.length ?? 0, icon: <Blocks className="h-3.5 w-3.5" /> },
-    { id: 'mcp', label: 'MCP Servers', count: data?.mcpServers.length ?? 0, icon: <Plug className="h-3.5 w-3.5" /> },
-    { id: 'hooks', label: 'Hooks', count: data?.hooks.length ?? 0, icon: <Webhook className="h-3.5 w-3.5" /> },
-    { id: 'rules', label: 'Global Rules', count: data?.globalRulesLines ?? 0, icon: <BookOpen className="h-3.5 w-3.5" /> },
+    { id: 'skills', label: m.customizations.tabs.skills, count: data?.skills.length ?? 0, icon: <Sparkles className="h-3.5 w-3.5" /> },
+    { id: 'plugins', label: m.customizations.tabs.plugins, count: data?.plugins.length ?? 0, icon: <Blocks className="h-3.5 w-3.5" /> },
+    { id: 'mcp', label: m.customizations.tabs.mcp, count: data?.mcpServers.length ?? 0, icon: <Plug className="h-3.5 w-3.5" /> },
+    { id: 'hooks', label: m.customizations.tabs.hooks, count: data?.hooks.length ?? 0, icon: <Webhook className="h-3.5 w-3.5" /> },
+    { id: 'rules', label: m.customizations.tabs.rules, count: data?.globalRulesLines ?? 0, icon: <BookOpen className="h-3.5 w-3.5" /> },
   ];
 
   return (
@@ -89,10 +91,14 @@ export function CustomizationsView({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-[19px] font-semibold tracking-tight text-[var(--ink-primary)]">
-            Customizations
+            {m.customizations.title}
           </h1>
           <p className="mt-0.5 text-[12.5px] text-[var(--ink-muted)]">
-            Đồng bộ trực tiếp read-only từ <code className="font-mono text-[11.5px] text-[var(--ink-code-inline)]">~/.gemini/config</code> và Antigravity local.
+            {m.customizations.subtitlePrefix}{' '}
+            <code className="font-mono text-[11.5px] text-[var(--ink-code-inline)]">
+              ~/.gemini/config
+            </code>{' '}
+            {m.customizations.subtitleSuffix}
           </p>
         </div>
 
@@ -102,7 +108,7 @@ export function CustomizationsView({
           className="gh-pressable inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-code-block)] px-3 py-1.5 text-[12px] font-medium text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-composer)] hover:text-[var(--ink-primary)]"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-          <span>Tải lại</span>
+          <span>{m.common.reload}</span>
         </button>
       </div>
 
@@ -139,13 +145,13 @@ export function CustomizationsView({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Lọc nhanh..."
+              placeholder={m.customizations.filterPlaceholder}
               className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-code-block)] py-1.5 pl-8 pr-7 text-[16px] sm:text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
             />
             {query && (
               <button
                 type="button"
-                aria-label="Xóa từ khóa lọc"
+                aria-label={m.common.clearFilter}
                 onClick={() => setQuery('')}
                 className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
               >
@@ -161,7 +167,7 @@ export function CustomizationsView({
         <div className="grid gap-2.5 sm:grid-cols-2">
           {filteredSkills.length === 0 ? (
             <div className="col-span-full py-10 text-center text-[13px] text-[var(--ink-muted)]">
-              Không tìm thấy skill phù hợp.
+              {m.customizations.emptySkills}
             </div>
           ) : (
             filteredSkills.map((sk) => (
@@ -183,7 +189,7 @@ export function CustomizationsView({
                     )}
                     {onUseSkill && (
                       <span className="rounded bg-[var(--bg-hover)] px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-[var(--ink-muted)] group-hover:text-[var(--ink-primary)]">
-                        Dùng →
+                        {m.customizations.useSkill}
                       </span>
                     )}
                   </div>
@@ -203,7 +209,7 @@ export function CustomizationsView({
         <div className="space-y-2.5">
           {filteredPlugins.length === 0 ? (
             <div className="py-10 text-center text-[13px] text-[var(--ink-muted)]">
-              Chưa có plugin nào được cài đặt.
+              {m.customizations.emptyPlugins}
             </div>
           ) : (
             filteredPlugins.map((pl) => (
@@ -235,7 +241,7 @@ export function CustomizationsView({
                       : 'bg-[var(--bg-hover)] text-[var(--ink-muted)]'
                   }`}
                 >
-                  {pl.enabled ? 'Enabled' : 'Disabled'}
+                  {pl.enabled ? m.customizations.enabled : m.customizations.disabled}
                 </span>
               </div>
             ))
@@ -247,7 +253,7 @@ export function CustomizationsView({
         <div className="space-y-2.5">
           {filteredMcp.length === 0 ? (
             <div className="py-10 text-center text-[13px] text-[var(--ink-muted)]">
-              Không phát hiện MCP server nào.
+              {m.customizations.emptyMcp}
             </div>
           ) : (
             filteredMcp.map((srv) => (
@@ -260,7 +266,7 @@ export function CustomizationsView({
                     {srv.name}
                   </span>
                   <span className="font-mono text-[11.5px] text-[var(--ink-muted)]">
-                    {srv.toolCount} tools
+                    {m.customizations.toolsCount(srv.toolCount)}
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -283,7 +289,7 @@ export function CustomizationsView({
         <div className="space-y-2">
           {filteredHooks.length === 0 ? (
             <div className="py-10 text-center text-[13px] text-[var(--ink-muted)]">
-              Chưa có hook nào trong hooks.json.
+              {m.customizations.emptyHooks}
             </div>
           ) : (
             filteredHooks.map((hk, i) => (
@@ -316,7 +322,9 @@ export function CustomizationsView({
           <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3.5 py-2 text-[11.5px] text-[var(--ink-muted)]">
             <span className="font-mono">~/.gemini/config/GEMINI.md</span>
             <div className="flex items-center gap-2.5">
-              <span className="font-mono tabular-nums">{data?.globalRulesLines ?? 0} dòng</span>
+              <span className="font-mono tabular-nums">
+                {m.customizations.linesCount(data?.globalRulesLines ?? 0)}
+              </span>
               {data?.globalRulesPreview && (
                 <button
                   type="button"
@@ -334,13 +342,13 @@ export function CustomizationsView({
                   ) : (
                     <Copy className="h-3 w-3" />
                   )}
-                  <span>{copiedRules ? 'Đã chép' : 'Chép'}</span>
+                  <span>{copiedRules ? m.common.copied : m.common.copy}</span>
                 </button>
               )}
             </div>
           </div>
           <pre className="m-0 max-h-[60dvh] overflow-auto whitespace-pre-wrap p-4 font-mono text-[12px] leading-relaxed text-[var(--ink-body)]">
-            {data?.globalRulesPreview || 'Không tìm thấy tệp GEMINI.md toàn cục.'}
+            {data?.globalRulesPreview || m.customizations.emptyRules}
           </pre>
         </div>
       )}

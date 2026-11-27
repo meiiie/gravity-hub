@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FolderPlus,
   Gauge,
+  Globe,
   Moon,
   Plus,
   QrCode,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react';
 import { formatRelativeTime } from '../domain/turn-grouping';
 import type { ThemeMode } from '../hooks/useTheme';
+import { useI18n } from '../i18n';
 import type { ProjectGroup, SessionSummary, SlashCommandInfo } from '../types';
 import { StatusGlyph } from './StatusGlyph';
 
@@ -30,13 +32,6 @@ interface PaletteItem {
   session?: SessionSummary;
   onSelect: () => void;
 }
-
-const SECTION_LABELS: Record<PaletteKind, string> = {
-  session: 'Hội thoại',
-  project: 'Tạo phiên trong dự án',
-  skill: 'Lệnh & Skills',
-  action: 'Thao tác nhanh',
-};
 
 function HighlightedLabel({ text, query }: { text: string; query: string }) {
   const q = query.trim();
@@ -67,6 +62,7 @@ export function CommandPalette({
   onOpenUsage,
   onUseSkill,
   onToggleTheme,
+  onToggleLocale,
   onOpenPairModal,
   onSync,
 }: {
@@ -82,9 +78,11 @@ export function CommandPalette({
   onOpenUsage?: () => void;
   onUseSkill?: (skillName: string) => void;
   onToggleTheme: () => void;
+  onToggleLocale?: () => void;
   onOpenPairModal: () => void;
   onSync: () => void;
 }) {
+  const { locale, m } = useI18n();
   const [query, setQuery] = useState('');
   const [activeIdx, setActiveIdx] = useState(0);
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -118,7 +116,7 @@ export function CommandPalette({
           sessions.push({
             id: `s-${s.id}`,
             label: s.title,
-            sublabel: `${g.name} · ${formatRelativeTime(s.updatedAt)}`,
+            sublabel: `${g.name} · ${formatRelativeTime(s.updatedAt, locale)}`,
             badge: s.origin === 'antigravity_cli' ? 'CLI' : undefined,
             kind: 'session',
             session: s,
@@ -142,7 +140,7 @@ export function CommandPalette({
           .map((g) => ({
             id: `p-${g.key}`,
             label: g.name,
-            sublabel: `${g.sessionCount} phiên`,
+            sublabel: m.common.sessionsCount(g.sessionCount),
             kind: 'project' as const,
             onSelect: () => {
               onClose();
@@ -175,8 +173,8 @@ export function CommandPalette({
     const actions: PaletteItem[] = [
       {
         id: 'act-new',
-        label: 'New Conversation',
-        sublabel: 'Tạo hội thoại mới',
+        label: m.sidebar.newConversation,
+        sublabel: m.palette.actNewSub,
         shortcut: 'Ctrl+N',
         kind: 'action',
         onSelect: () => {
@@ -188,8 +186,8 @@ export function CommandPalette({
         ? [
             {
               id: 'act-usage',
-              label: 'Models & Usage',
-              sublabel: 'Gói tài khoản, catalog model & thống kê 7d/5h',
+              label: m.settings.tabs.models,
+              sublabel: m.palette.actUsageSub,
               kind: 'action' as const,
               onSelect: () => {
                 onClose();
@@ -200,8 +198,8 @@ export function CommandPalette({
         : []),
       {
         id: 'act-cust',
-        label: 'Customizations',
-        sublabel: 'Skills, Plugins, MCP, Hooks & Rules',
+        label: m.sidebar.customizations,
+        sublabel: m.palette.actCustSub,
         kind: 'action',
         onSelect: () => {
           onClose();
@@ -210,8 +208,8 @@ export function CommandPalette({
       },
       {
         id: 'act-settings',
-        label: 'Settings',
-        sublabel: 'Giao diện, quyền & Remote Control',
+        label: m.sidebar.settings,
+        sublabel: m.palette.actSettingsSub,
         shortcut: 'Ctrl+,',
         kind: 'action',
         onSelect: () => {
@@ -221,8 +219,8 @@ export function CommandPalette({
       },
       {
         id: 'act-pair',
-        label: 'Cài iOS / QR',
-        sublabel: 'Cài app iPhone qua USB, mã QR & Tunnel',
+        label: m.sidebar.iosAndQr,
+        sublabel: m.palette.actPairSub,
         kind: 'action',
         onSelect: () => {
           onClose();
@@ -231,21 +229,32 @@ export function CommandPalette({
       },
       {
         id: 'act-theme',
-        label:
-          theme === 'dark'
-            ? 'Chuyển sang giao diện sáng (Paper)'
-            : 'Chuyển sang giao diện tối (Obsidian)',
-        sublabel: 'Đổi bảng màu',
+        label: theme === 'dark' ? m.palette.actSwitchLight : m.palette.actSwitchDark,
+        sublabel: m.palette.actThemeSub,
         kind: 'action',
         onSelect: () => {
           onToggleTheme();
           onClose();
         },
       },
+      ...(onToggleLocale
+        ? [
+            {
+              id: 'act-lang',
+              label: m.palette.actSwitchLang,
+              sublabel: m.palette.actSwitchLangSub,
+              kind: 'action' as const,
+              onSelect: () => {
+                onToggleLocale();
+                onClose();
+              },
+            },
+          ]
+        : []),
       {
         id: 'act-sync',
-        label: 'Đồng bộ ngay toàn bộ phiên & catalog',
-        sublabel: 'Quét SQLite, ACP session/list và tài khoản',
+        label: m.palette.actSyncLabel,
+        sublabel: m.palette.actSyncSub,
         kind: 'action',
         onSelect: () => {
           onSync();
@@ -264,6 +273,8 @@ export function CommandPalette({
     skills,
     query,
     theme,
+    locale,
+    m,
     onSelectSession,
     onOpenNewConversation,
     onOpenCustomizations,
@@ -271,6 +282,7 @@ export function CommandPalette({
     onOpenUsage,
     onUseSkill,
     onToggleTheme,
+    onToggleLocale,
     onOpenPairModal,
     onSync,
     onClose,
@@ -305,7 +317,7 @@ export function CommandPalette({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Tìm nhanh phiên và thao tác"
+        aria-label={m.palette.ariaLabel}
         data-command-palette
         className="gh-popover-in relative z-10 w-full max-w-[540px] overflow-hidden rounded-[14px] bg-[var(--bg-elevated)] shadow-[var(--shadow-modal)]"
       >
@@ -318,14 +330,14 @@ export function CommandPalette({
               setQuery(e.target.value);
               setActiveIdx(0);
             }}
-            placeholder="Tìm hội thoại, dự án, /skill hoặc thao tác..."
+            placeholder={m.palette.placeholder}
             autoFocus
             className="w-full bg-transparent text-[16px] sm:text-[13.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none"
           />
           {query && (
             <button
               type="button"
-              aria-label="Xóa tìm kiếm"
+              aria-label={m.palette.clearSearch}
               onClick={() => {
                 setQuery('');
                 setActiveIdx(0);
@@ -343,7 +355,7 @@ export function CommandPalette({
         <div ref={listRef} className="max-h-[340px] overflow-y-auto p-1.5">
           {items.length === 0 ? (
             <div className="py-10 text-center text-[12.5px] text-[var(--ink-muted)]">
-              Không tìm thấy kết quả khớp &ldquo;{query}&rdquo;.
+              {m.palette.noResults(query)}
             </div>
           ) : (
             items.map((item, idx) => {
@@ -359,7 +371,7 @@ export function CommandPalette({
                           : 'mt-1.5 border-t border-[var(--border-subtle)] pt-2 pb-1'
                       }`}
                     >
-                      {SECTION_LABELS[item.kind]}
+                      {m.palette.sections[item.kind]}
                     </div>
                   )}
                   <button
@@ -389,6 +401,8 @@ export function CommandPalette({
                       <Settings className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
                     ) : item.id === 'act-pair' ? (
                       <QrCode className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
+                    ) : item.id === 'act-lang' ? (
+                      <Globe className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
                     ) : item.id === 'act-theme' ? (
                       theme === 'dark' ? (
                         <Sun className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
@@ -434,14 +448,14 @@ export function CommandPalette({
           <div className="flex items-center gap-3">
             <span className="inline-flex items-center gap-1">
               <kbd className="rounded border border-[var(--border-subtle)] px-1 font-mono text-[9.5px]">↑↓</kbd>
-              <span>Chọn</span>
+              <span>{m.palette.footerSelect}</span>
             </span>
             <span className="inline-flex items-center gap-1">
               <kbd className="rounded border border-[var(--border-subtle)] px-1 font-mono text-[9.5px]">↵</kbd>
-              <span>Mở</span>
+              <span>{m.palette.footerOpen}</span>
             </span>
           </div>
-          <span className="font-mono tabular-nums">{items.length} mục</span>
+          <span className="font-mono tabular-nums">{m.common.itemsCount(items.length)}</span>
         </div>
       </div>
     </div>

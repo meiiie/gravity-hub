@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ConversationTurn, SessionFileChange } from '../domain/turn-grouping';
+import { useI18n } from '../i18n';
 import { copyTextUniversal } from '../lib/nativeBridge';
 import type { SessionDetail } from '../types';
 import { FileTypeBadge } from './FileTypeBadge';
@@ -33,12 +34,6 @@ function shortParentDir(fullPath: string, projectPath?: string | null): string |
   return dir.length > 34 ? `…/${dir.slice(-32)}` : dir;
 }
 
-function originLabel(origin: SessionDetail['summary']['origin']): string {
-  if (origin === 'antigravity_app') return 'Antigravity App';
-  if (origin === 'antigravity_cli') return 'Antigravity CLI';
-  return 'GravityHub ACP';
-}
-
 export const InspectorDrawer = memo(function InspectorDrawer({
   detail,
   turns,
@@ -58,6 +53,7 @@ export const InspectorDrawer = memo(function InspectorDrawer({
   onCommentFile?: (filePath: string) => void;
   onClose: () => void;
 }) {
+  const { m } = useI18n();
   const [copiedId, setCopiedId] = useState(false);
   const [copiedWorkspace, setCopiedWorkspace] = useState(false);
   const [copiedFile, setCopiedFile] = useState<string | null>(null);
@@ -139,7 +135,7 @@ export const InspectorDrawer = memo(function InspectorDrawer({
             }`}
           >
             <FileDiff className="h-3.5 w-3.5" />
-            <span>Changes</span>
+            <span>{m.inspector.changesTab}</span>
             {fileChanges.length > 0 && (
               <span className="font-mono text-[10.5px] tabular-nums opacity-80">
                 {fileChanges.length}
@@ -156,14 +152,14 @@ export const InspectorDrawer = memo(function InspectorDrawer({
             }`}
           >
             <Info className="h-3.5 w-3.5" />
-            <span>Info</span>
+            <span>{m.inspector.infoTab}</span>
           </button>
         </div>
 
         <button
           type="button"
           onClick={onClose}
-          aria-label="Đóng bảng thông tin"
+          aria-label={m.inspector.closeAria}
           className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
         >
           <X className="h-3.5 w-3.5" />
@@ -175,13 +171,13 @@ export const InspectorDrawer = memo(function InspectorDrawer({
           <div className="space-y-3">
             {fileChanges.length === 0 ? (
               <div className="py-10 text-center text-[12px] text-[var(--ink-muted)]">
-                Chưa có tệp nào được tạo hoặc chỉnh sửa trong phiên này.
+                {m.inspector.noChanges}
               </div>
             ) : (
               <>
                 <div className="flex items-center justify-between rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-2.5 py-1.5 text-[11.5px]">
                   <span className="text-[var(--ink-secondary)]">
-                    {fileChanges.length} tệp thay đổi
+                    {m.inspector.filesChangedSummary(fileChanges.length)}
                   </span>
                   <span className="font-mono tabular-nums">
                     <span className="text-[var(--diff-add-ink)]">+{totalAdded.toLocaleString()}</span>{' '}
@@ -196,13 +192,13 @@ export const InspectorDrawer = memo(function InspectorDrawer({
                       type="text"
                       value={fileQuery}
                       onChange={(e) => setFileQuery(e.target.value)}
-                      placeholder="Lọc nhanh tệp..."
+                      placeholder={m.inspector.filterFilesPlaceholder}
                       className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-1.5 pl-8 pr-7 text-[16px] sm:text-[12px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
                     />
                     {fileQuery && (
                       <button
                         type="button"
-                        aria-label="Xóa lọc tệp"
+                        aria-label={m.inspector.clearFileFilter}
                         onClick={() => setFileQuery('')}
                         className="absolute right-2 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
                       >
@@ -257,8 +253,8 @@ export const InspectorDrawer = memo(function InspectorDrawer({
                             {onCommentFile && (
                               <button
                                 type="button"
-                                title="Góp ý / nhắc tệp này vào ô nhập liệu"
-                                aria-label={`Góp ý ${fc.fileName}`}
+                                title={m.inspector.commentFileTitle}
+                                aria-label={m.inspector.commentFileAria(fc.fileName)}
                                 onClick={() => onCommentFile(fc.filePath)}
                                 className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[var(--bg-elevated)]/95 text-[var(--ink-secondary)] shadow-xs hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
                               >
@@ -267,8 +263,8 @@ export const InspectorDrawer = memo(function InspectorDrawer({
                             )}
                             <button
                               type="button"
-                              title="Sao chép đường dẫn tệp"
-                              aria-label={`Sao chép ${fc.fileName}`}
+                              title={m.inspector.copyPathTitle}
+                              aria-label={m.inspector.copyPathAria(fc.fileName)}
                               onClick={() => {
                                 void copyTextUniversal(fc.filePath).then((ok) => {
                                   if (!ok) return;
@@ -303,7 +299,7 @@ export const InspectorDrawer = memo(function InspectorDrawer({
                                   className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
                                 >
                                   <MessageSquarePlus className="h-3 w-3" />
-                                  <span>Góp ý tệp này</span>
+                                  <span>{m.inspector.commentFileBtn}</span>
                                 </button>
                               </div>
                             )}
@@ -318,7 +314,10 @@ export const InspectorDrawer = memo(function InspectorDrawer({
                       onClick={() => setVisibleFilesLimit((n) => n + FILES_BATCH_STEP)}
                       className="gh-pressable mt-1.5 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 py-1.5 text-[11.5px] font-medium text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
                     >
-                      Hiển thị thêm {Math.min(FILES_BATCH_STEP, filteredChanges.length - visibleChanges.length)} / {filteredChanges.length - visibleChanges.length} tệp còn lại
+                      {m.inspector.showMoreFiles(
+                        Math.min(FILES_BATCH_STEP, filteredChanges.length - visibleChanges.length),
+                        filteredChanges.length - visibleChanges.length
+                      )}
                     </button>
                   )}
                 </div>
@@ -329,33 +328,37 @@ export const InspectorDrawer = memo(function InspectorDrawer({
           <div className="space-y-5">
             <dl className="space-y-2.5 text-[12px]">
               <div className="flex items-center justify-between gap-2">
-                <dt className="text-[var(--ink-muted)]">Nguồn</dt>
+                <dt className="text-[var(--ink-muted)]">{m.inspector.source}</dt>
                 <dd className="font-medium text-[var(--ink-primary)]">
-                  {originLabel(summary.origin)}
+                  {summary.origin === 'antigravity_app'
+                    ? m.inspector.originApp
+                    : summary.origin === 'antigravity_cli'
+                      ? m.inspector.originCli
+                      : m.inspector.originAcp}
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <dt className="text-[var(--ink-muted)]">Dự án</dt>
+                <dt className="text-[var(--ink-muted)]">{m.inspector.project}</dt>
                 <dd className="truncate font-medium text-[var(--ink-primary)]">
                   {summary.projectName}
                 </dd>
               </div>
               {summary.model && (
                 <div className="flex items-center justify-between gap-2">
-                  <dt className="text-[var(--ink-muted)]">Model</dt>
+                  <dt className="text-[var(--ink-muted)]">{m.inspector.model}</dt>
                   <dd className="truncate font-mono text-[11.5px] text-[var(--ink-primary)]">
                     {summary.model}
                   </dd>
                 </div>
               )}
               <div className="flex items-center justify-between gap-2">
-                <dt className="text-[var(--ink-muted)]">Tổng lượt</dt>
+                <dt className="text-[var(--ink-muted)]">{m.inspector.totalTurns}</dt>
                 <dd className="font-mono tabular-nums text-[var(--ink-primary)]">
                   {userTurns.length}
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <dt className="text-[var(--ink-muted)]">Mã phiên</dt>
+                <dt className="text-[var(--ink-muted)]">{m.inspector.sessionId}</dt>
                 <dd>
                   <button
                     type="button"
@@ -376,7 +379,7 @@ export const InspectorDrawer = memo(function InspectorDrawer({
             {summary.projectPath && (
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-[11px] font-medium text-[var(--ink-muted)]">
-                  <span>Thư mục làm việc</span>
+                  <span>{m.inspector.workspaceDir}</span>
                   <button
                     type="button"
                     onClick={copyWorkspace}
@@ -387,7 +390,7 @@ export const InspectorDrawer = memo(function InspectorDrawer({
                     ) : (
                       <Copy className="h-3 w-3" />
                     )}
-                    <span>{copiedWorkspace ? 'Đã chép' : 'Chép'}</span>
+                    <span>{copiedWorkspace ? m.common.copied : m.common.copy}</span>
                   </button>
                 </div>
                 <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono text-[11px] break-all text-[var(--ink-secondary)]">
@@ -399,7 +402,7 @@ export const InspectorDrawer = memo(function InspectorDrawer({
             {ctxPct !== null && (
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[11.5px]">
-                  <span className="text-[var(--ink-muted)]">Cửa sổ ngữ cảnh</span>
+                  <span className="text-[var(--ink-muted)]">{m.inspector.contextWindow}</span>
                   <span className="font-mono tabular-nums text-[var(--ink-primary)]">{ctxPct}%</span>
                 </div>
                 <div className="h-1.5 overflow-hidden rounded-full bg-[var(--bg-active)]">
@@ -413,7 +416,7 @@ export const InspectorDrawer = memo(function InspectorDrawer({
 
             <div className="space-y-2 border-t border-[var(--border-subtle)] pt-4">
               <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-                <span>Mục lục lượt hỏi</span>
+                <span>{m.inspector.promptsOutline}</span>
                 <span className="font-mono tabular-nums">
                   {turnQuery.trim() ? `${filteredUserTurns.length}/${userTurns.length}` : userTurns.length}
                 </span>
@@ -423,15 +426,16 @@ export const InspectorDrawer = memo(function InspectorDrawer({
                   <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--ink-muted)]" />
                   <input
                     type="text"
+                    data-prompt-filter
                     value={turnQuery}
                     onChange={(e) => setTurnQuery(e.target.value)}
-                    placeholder="Lọc lượt hỏi..."
+                    placeholder={m.inspector.filterPromptsPlaceholder}
                     className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-1.5 pl-8 pr-7 text-[16px] sm:text-[12px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
                   />
                   {turnQuery && (
                     <button
                       type="button"
-                      aria-label="Xóa lọc lượt hỏi"
+                      aria-label={m.inspector.clearPromptFilter}
                       onClick={() => setTurnQuery('')}
                       className="absolute right-2 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
                     >
@@ -441,10 +445,10 @@ export const InspectorDrawer = memo(function InspectorDrawer({
                 </div>
               )}
               {userTurns.length === 0 ? (
-                <p className="text-[12px] text-[var(--ink-muted)]">Chưa có tin nhắn nào.</p>
+                <p className="text-[12px] text-[var(--ink-muted)]">{m.inspector.noPromptsYet}</p>
               ) : filteredUserTurns.length === 0 ? (
                 <p className="py-3 text-center text-[12px] text-[var(--ink-muted)]">
-                  Không có lượt hỏi khớp &ldquo;{turnQuery}&rdquo;.
+                  {m.inspector.noPromptsMatch(turnQuery)}
                 </p>
               ) : (
                 <div className="space-y-0.5">

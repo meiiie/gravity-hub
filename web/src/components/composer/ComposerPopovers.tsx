@@ -22,6 +22,7 @@ import {
   type ModelMenuEntry,
 } from '../../domain/model-catalog';
 import { useDismissible } from '../../hooks/useDismissible';
+import { useI18n } from '../../i18n';
 import type {
   AvailableModelInfo,
   ConfigOption,
@@ -83,6 +84,7 @@ export function ModelAndEffortPopover({
   onSelectModelAndEffort?: (modelValue: string, effortValue?: string) => void;
   onOpenUsageInspector?: () => void;
 }) {
+  const { m } = useI18n();
   const [open, setOpen] = useState(false);
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const [submenuTopPx, setSubmenuTopPx] = useState<number>(0);
@@ -281,7 +283,7 @@ export function ModelAndEffortPopover({
           <div
             ref={panelRef}
             role="listbox"
-            aria-label="Model"
+            aria-label={m.composer.modelHeader}
             tabIndex={-1}
             onKeyDown={handleMenuKeyDown}
             className="gh-popover-up fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-50 max-h-[76dvh] overflow-y-auto rounded-2xl bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:bottom-full sm:left-0 sm:mb-2 sm:w-[304px] sm:max-h-none sm:overflow-visible sm:rounded-[12px] sm:p-1.5"
@@ -289,7 +291,7 @@ export function ModelAndEffortPopover({
             <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-[var(--border-strong)] sm:hidden" />
 
             <div className="px-2.5 pt-0.5 pb-1 text-[11px] font-medium text-[var(--ink-muted)]">
-              Model
+              {m.composer.modelHeader}
             </div>
 
             <div className="space-y-0">
@@ -384,7 +386,7 @@ export function ModelAndEffortPopover({
                             {entry.orchestratorVariants && (
                               <div>
                                 <div className="mb-1 text-[10.5px] font-medium text-[var(--ink-muted)]">
-                                  Backend model
+                                  {m.composer.backendModel}
                                 </div>
                                 <div className="grid grid-cols-3 gap-1">
                                   {entry.orchestratorVariants.map((v) => {
@@ -409,7 +411,7 @@ export function ModelAndEffortPopover({
                             )}
                             <div>
                               <div className="mb-1 text-[10.5px] font-medium text-[var(--ink-muted)]">
-                                Thinking effort
+                                {m.composer.thinkingEffort}
                               </div>
                               <div className="grid grid-cols-4 gap-1">
                                 {(entry.supportedEfforts
@@ -472,7 +474,7 @@ export function ModelAndEffortPopover({
                 }`}
               >
                 <Gauge className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
-                <span className="flex-1">View Usage</span>
+                <span className="flex-1">{m.composer.viewUsage}</span>
                 <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)] opacity-75" />
               </button>
 
@@ -518,7 +520,7 @@ export function ModelAndEffortPopover({
                 {hoveredEntry.orchestratorVariants && (
                   <div className="mb-1.5 border-b border-[var(--border-subtle)] pb-1.5">
                     <div className="flex items-center justify-between px-2 py-1 text-[11px] font-medium text-[var(--ink-muted)]">
-                      <span>Backend model</span>
+                      <span>{m.composer.backendModel}</span>
                     </div>
                     {hoveredEntry.orchestratorVariants.map((variant) => {
                       const activeVar = variant.value === modelOption.currentValue;
@@ -546,9 +548,9 @@ export function ModelAndEffortPopover({
                 )}
 
                 <div className="flex items-center justify-between px-2 py-1 text-[11px] font-medium text-[var(--ink-muted)]">
-                  <span>Thinking effort</span>
+                  <span>{m.composer.thinkingEffort}</span>
                   <span
-                    title="Higher thinking effort allocates more reasoning tokens before answering."
+                    title={m.composer.thinkingEffortTip}
                     className="inline-flex text-[var(--ink-muted)]/80"
                   >
                     <Info className="h-3 w-3" />
@@ -650,46 +652,40 @@ const DEFAULT_POOLS: UsagePoolSummary[] = [
   },
 ];
 
-function computeTelemetryRingPct(calls: number): number {
-  if (calls <= 0) return 100;
-  // Gentle logarithmic arc for local activity (never looks falsely depleted when cloud % is unavailable).
-  return Math.max(72, Math.round(100 - Math.min(26, Math.log10(calls + 1) * 7)));
-}
-
 function PoolLimitRow({
-  label,
+  cloudLabel,
+  localLabel,
   quotaPct,
   resetAt,
   calls,
   outputTokens,
-  windowShort,
 }: {
-  label: string;
+  cloudLabel: string;
+  localLabel: string;
   quotaPct?: number;
   resetAt?: string;
   calls: number;
   outputTokens: number;
-  windowShort: string;
 }) {
+  const { locale, m } = useI18n();
   const hasCloud = quotaPct != null;
-  const resetText = formatResetCountdown(resetAt);
+  const resetText = formatResetCountdown(resetAt, locale);
+  const label = hasCloud ? cloudLabel : localLabel;
   const subtext = hasCloud
     ? resetText
     : calls > 0
-      ? `${formatCompactTokens(outputTokens)} out (${windowShort})`
-      : null;
-  const rightText = hasCloud
-    ? `${quotaPct}% left`
-    : calls > 0
-      ? `${calls.toLocaleString()} calls`
-      : '0 calls';
-  const ringPct = hasCloud ? quotaPct : computeTelemetryRingPct(calls);
+      ? m.composer.generatedTokensShort(formatCompactTokens(outputTokens))
+      : m.composer.noCallsYet;
+  const rightText = hasCloud ? m.composer.pctLeft(quotaPct) : m.composer.callsCount(calls);
   const ringTitle = hasCloud
-    ? `${label}: ${quotaPct}% left${resetText ? ` (${resetText})` : ''}`
-    : `${label}: ${calls.toLocaleString()} local calls, ${formatCompactTokens(outputTokens)} output tokens`;
+    ? `${label}: ${m.composer.pctLeft(quotaPct)}${resetText ? ` (${resetText})` : ''}`
+    : m.composer.localActivityTooltip(label, calls, formatCompactTokens(outputTokens));
 
   return (
-    <div className="flex items-center justify-between gap-2.5 py-[2px]">
+    <div
+      title={!hasCloud ? ringTitle : undefined}
+      className="flex items-center justify-between gap-2.5 py-[2px]"
+    >
       <div className="min-w-0 leading-[1.28]">
         <div className="text-[12px] text-[var(--ink-secondary)]">{label}</div>
         {subtext && (
@@ -698,7 +694,7 @@ function PoolLimitRow({
       </div>
       <div className="flex shrink-0 items-center gap-2">
         <span className="text-[12px] tabular-nums text-[var(--ink-secondary)]">{rightText}</span>
-        <QuotaRing pct={ringPct} size={17} title={ringTitle} />
+        {hasCloud && <QuotaRing pct={quotaPct} size={17} title={ringTitle} />}
       </div>
     </div>
   );
@@ -717,13 +713,16 @@ function UsageCardBody({
   usageInfo?: ComposerUsageInfo;
   onOpenModelsUsage?: () => void;
 }) {
+  const { m } = useI18n();
   const tierName = usageData?.planName ?? usageInfo?.accountTierName ?? null;
   const pools = usageData?.pools && usageData.pools.length > 0 ? usageData.pools : DEFAULT_POOLS;
 
   return (
     <div className="space-y-2.5">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-medium text-[var(--ink-muted)]">Usage</span>
+        <span className="text-[11px] font-medium text-[var(--ink-muted)]">
+          {m.composer.usageHeader}
+        </span>
         {tierName && (
           <span className="truncate text-[10.5px] font-medium text-[var(--ink-muted)]">
             {tierName}
@@ -734,41 +733,49 @@ function UsageCardBody({
       {loading && !usageData ? (
         <div className="flex items-center gap-2 py-2 text-[11.5px] text-[var(--ink-muted)]">
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          <span>Đang đồng bộ mức dùng...</span>
+          <span>{m.composer.syncingUsage}</span>
         </div>
       ) : (
         <div className="space-y-2.5">
-          {pools.map((pool) => (
-            <div key={pool.poolId} data-usage-pool={pool.poolId} className="space-y-1">
-              <div className="text-[12.5px] font-semibold leading-tight text-[var(--ink-primary)]">
-                {pool.label}
+          {pools.map((pool) => {
+            const poolTitle =
+              pool.poolId === 'gemini'
+                ? m.settings.models.poolGemini
+                : pool.poolId === 'claude_gpt'
+                  ? m.settings.models.poolClaudeGpt
+                  : pool.label;
+            return (
+              <div key={pool.poolId} data-usage-pool={pool.poolId} className="space-y-1">
+                <div className="text-[12.5px] font-semibold leading-tight text-[var(--ink-primary)]">
+                  {poolTitle}
+                </div>
+                <div className="space-y-1">
+                  <PoolLimitRow
+                    cloudLabel={m.composer.weeklyLimit}
+                    localLabel={m.composer.past7d}
+                    quotaPct={pool.quotaPct7d}
+                    resetAt={pool.resetAt7d}
+                    calls={pool.calls7d}
+                    outputTokens={pool.outputTokens7d}
+                  />
+                  <PoolLimitRow
+                    cloudLabel={m.composer.fiveHourLimit}
+                    localLabel={m.composer.past5h}
+                    quotaPct={pool.quotaPct5h}
+                    resetAt={pool.resetAt5h}
+                    calls={pool.calls5h}
+                    outputTokens={pool.outputTokens5h}
+                  />
+                </div>
               </div>
-              <div className="space-y-1">
-                <PoolLimitRow
-                  label="Weekly limit"
-                  quotaPct={pool.quotaPct7d}
-                  resetAt={pool.resetAt7d}
-                  calls={pool.calls7d}
-                  outputTokens={pool.outputTokens7d}
-                  windowShort="7d"
-                />
-                <PoolLimitRow
-                  label="5h limit"
-                  quotaPct={pool.quotaPct5h}
-                  resetAt={pool.resetAt5h}
-                  calls={pool.calls5h}
-                  outputTokens={pool.outputTokens5h}
-                  windowShort="5h"
-                />
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
       {contextPct !== null && usageInfo?.contextUsed != null && usageInfo?.contextLimit && (
         <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-1.5 text-[11px] tabular-nums text-[var(--ink-muted)]">
-          <span>Context</span>
+          <span>{m.composer.contextLabel}</span>
           <span className="font-mono text-[var(--ink-secondary)]">
             {formatCompactTokens(usageInfo.contextUsed)} / {formatCompactTokens(usageInfo.contextLimit)} ({contextPct}%)
           </span>
@@ -777,7 +784,9 @@ function UsageCardBody({
 
       <div className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
         <span className="truncate text-[10.5px] text-[var(--ink-muted)]">
-          {usageData && !usageData.cloudQuotaAvailable ? 'Local 7d/5h · /usage' : 'Cloud quota'}
+          {usageData && !usageData.cloudQuotaAvailable
+            ? m.composer.localUsageSource
+            : m.composer.cloudQuotaSource}
         </span>
         {onOpenModelsUsage && (
           <button
@@ -785,7 +794,7 @@ function UsageCardBody({
             onClick={onOpenModelsUsage}
             className="gh-pressable-subtle inline-flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
           >
-            <span>Models &amp; Usage</span>
+            <span>{m.composer.openUsageDetails}</span>
             <ChevronRight className="h-3 w-3" />
           </button>
         )}
@@ -804,13 +813,18 @@ export function PermissionsPopover({
   defaultMode?: string;
   onSelect: (value: string) => void;
 }) {
+  const { m } = useI18n();
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismissible(open, close, wrapRef);
 
   const activeChoice = option.options.find((c) => c.value === option.currentValue);
-  const label = activeChoice?.name ?? option.currentValue;
+  const localizedActive =
+    option.currentValue in m.permissions
+      ? m.permissions[option.currentValue as keyof typeof m.permissions]
+      : null;
+  const label = localizedActive?.name ?? activeChoice?.name ?? option.currentValue;
 
   return (
     <div ref={wrapRef} className="relative">
@@ -842,12 +856,12 @@ export function PermissionsPopover({
           />
           <div
             role="listbox"
-            aria-label="Local Permissions"
+            aria-label={m.composer.permissionsHeader}
             className="gh-popover-up fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-50 max-h-[68dvh] overflow-y-auto rounded-2xl bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:bottom-full sm:right-0 sm:mb-2 sm:w-[312px] sm:rounded-[12px] sm:p-1.5"
           >
             <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-[var(--border-strong)] sm:hidden" />
             <div className="px-2.5 py-1.5 text-[11.5px] font-medium text-[var(--ink-muted)]">
-              Local Permissions
+              {m.composer.permissionsHeader}
             </div>
             <div className="space-y-0.5">
               {option.options.map((choice) => {
@@ -855,6 +869,12 @@ export function PermissionsPopover({
                 const isDefaultBadge = defaultMode
                   ? choice.value === defaultMode
                   : choice.value === 'turbo';
+                const loc =
+                  choice.value in m.permissions
+                    ? m.permissions[choice.value as keyof typeof m.permissions]
+                    : null;
+                const choiceName = loc?.name ?? choice.name;
+                const choiceDesc = loc?.desc ?? choice.description;
                 return (
                   <button
                     key={choice.value}
@@ -877,16 +897,16 @@ export function PermissionsPopover({
                     />
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--ink-primary)]">
-                        <span>{choice.name}</span>
+                        <span>{choiceName}</span>
                         {isDefaultBadge && (
                           <span className="rounded bg-[var(--bg-hover)] px-1.5 py-0.5 text-[10px] font-normal text-[var(--ink-muted)]">
-                            Default
+                            {m.common.defaultBadge}
                           </span>
                         )}
                       </span>
-                      {choice.description && (
+                      {choiceDesc && (
                         <span className="mt-0.5 block text-[11.5px] leading-snug text-[var(--ink-muted)]">
-                          {choice.description}
+                          {choiceDesc}
                         </span>
                       )}
                     </span>
@@ -905,6 +925,7 @@ export function PermissionsPopover({
 }
 
 export function ContextRing({ pct }: { pct: number }) {
+  const { m } = useI18n();
   const radius = 6.5;
   const circumference = 2 * Math.PI * radius;
   const clamped = Math.max(0, Math.min(100, pct));
@@ -918,7 +939,7 @@ export function ContextRing({ pct }: { pct: number }) {
 
   return (
     <div
-      title={`Ngữ cảnh đã dùng: ${clamped}%`}
+      title={m.composer.contextUsedTitle(clamped)}
       className="inline-flex items-center gap-1 rounded-lg px-1 py-1 text-[11px] font-mono tabular-nums text-[var(--ink-muted)]"
     >
       <svg width="15" height="15" viewBox="0 0 18 18" className="-rotate-90">

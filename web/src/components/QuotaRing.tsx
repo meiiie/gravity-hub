@@ -1,20 +1,27 @@
-export function formatResetCountdown(iso?: string): string | null {
+import type { Locale } from '../i18n/types';
+
+export function formatResetCountdown(iso?: string, locale: Locale = 'en'): string | null {
   if (!iso) return null;
   const targetMs = Date.parse(iso);
   if (!Number.isFinite(targetMs)) return null;
   const diffSec = Math.max(0, Math.floor((targetMs - Date.now()) / 1000));
-  if (diffSec <= 0) return 'Resets soon';
+  if (diffSec <= 0) return locale === 'vi' ? 'Sắp làm mới' : 'Resets soon';
   const days = Math.floor(diffSec / 86400);
   const hours = Math.floor((diffSec % 86400) / 3600);
   const mins = Math.max(1, Math.floor((diffSec % 3600) / 60));
+  if (locale === 'vi') {
+    if (days > 0) return `Làm mới sau ${days}ng ${hours}g`;
+    if (hours > 0) return `Làm mới sau ${hours}g ${mins}p`;
+    return `Làm mới sau ${mins}p`;
+  }
   if (days > 0) return `Resets in ${days}d ${hours}h`;
   if (hours > 0) return `Resets in ${hours}h ${mins}m`;
   return `Resets in ${mins}m`;
 }
 
 /**
- * Antigravity-exact circular emerald quota ring (`18px` default).
- * Displays exact cloud remaining percentage when available, or clean local activity state.
+ * Circular emerald quota ring (`18px` default).
+ * Only rendered when real percentage data is present — never fabricated from call counts.
  */
 export function QuotaRing({
   pct,

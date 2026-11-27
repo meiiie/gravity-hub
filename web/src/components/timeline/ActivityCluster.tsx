@@ -19,6 +19,7 @@ import {
   type SessionFileChange,
   type SubagentSegment,
 } from '../../domain/turn-grouping';
+import { useI18n } from '../../i18n';
 import { FileTypeBadge } from '../FileTypeBadge';
 import { MatrixSpinner } from '../StatusGlyph';
 import { UnifiedDiffView } from './DiffView';
@@ -111,6 +112,7 @@ export const TurnChangesCard = memo(function TurnChangesCard({
   totalRemoved: number;
   onReview: () => void;
 }) {
+  const { m } = useI18n();
   const [expanded, setExpanded] = useState(false);
   if (files.length === 0) return null;
 
@@ -123,7 +125,7 @@ export const TurnChangesCard = memo(function TurnChangesCard({
           className="inline-flex min-w-0 items-center gap-2 text-left text-[12.5px] transition hover:text-[var(--ink-primary)]"
         >
           <span className="font-medium text-[var(--ink-body)]">
-            {files.length} {files.length === 1 ? 'file' : 'files'} changed
+            {m.timeline.filesChanged(files.length)}
           </span>
           {(totalAdded > 0 || totalRemoved > 0) && (
             <span className="inline-flex items-center gap-1.5 font-mono text-[11.5px] tabular-nums">
@@ -144,7 +146,7 @@ export const TurnChangesCard = memo(function TurnChangesCard({
           className="gh-pressable inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-2.5 py-1 text-[12px] font-medium text-[var(--ink-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
         >
           <FileDiff className="h-3.5 w-3.5 text-[var(--ink-secondary)]" />
-          <span>Review</span>
+          <span>{m.timeline.reviewChanges}</span>
         </button>
       </div>
 
@@ -276,6 +278,7 @@ export const ActivityCluster = memo(function ActivityCluster({
   defaultOpen?: boolean;
   defaultThoughtsOpen?: boolean;
 }) {
+  const { locale, m } = useI18n();
   const [openSteps, setOpenSteps] = useState(defaultOpen);
   const [openChecklist, setOpenChecklist] = useState(false);
 
@@ -285,7 +288,7 @@ export const ActivityCluster = memo(function ActivityCluster({
 
   const totalPlan = cluster.planSteps.length;
   const donePlan = cluster.planSteps.filter((s) => s.status === 'done').length;
-  const dur = formatDuration(cluster.durationSec);
+  const dur = formatDuration(cluster.durationSec, locale);
   const hasDetails = cluster.steps.length > 0;
   const isSingleThoughtOnly = cluster.toolCount === 0 && cluster.thoughtCount === 1;
 
@@ -324,9 +327,7 @@ export const ActivityCluster = memo(function ActivityCluster({
             ) : (
               <Circle className="h-3 w-3 opacity-70" />
             )}
-            <span>
-              {donePlan}/{totalPlan} steps
-            </span>
+            <span>{m.timeline.stepsProgress(donePlan, totalPlan)}</span>
           </button>
         )}
       </div>
@@ -365,6 +366,7 @@ export const ActivityCluster = memo(function ActivityCluster({
 });
 
 export function SubagentInlineRow({ seg }: { seg: SubagentSegment }) {
+  const { m } = useI18n();
   const [open, setOpen] = useState(false);
   const isBrowser = seg.typeName.toLowerCase().includes('browser');
 
@@ -381,7 +383,7 @@ export function SubagentInlineRow({ seg }: { seg: SubagentSegment }) {
         ) : (
           <Cpu className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
         )}
-        <span className="truncate">Started {seg.role}</span>
+        <span className="truncate">{m.timeline.startedSubagent(seg.role)}</span>
         {seg.prompt && (
           <ChevronRight
             className={`h-3 w-3 shrink-0 text-[var(--ink-muted)] transition-transform duration-150 ${

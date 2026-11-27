@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle, Check, Copy, Globe, QrCode, Smartphone, Usb, Wifi, X } from 'lucide-react';
 import { api, type PairInfoResponse } from '../api';
 import { useDismissible } from '../hooks/useDismissible';
+import { useI18n } from '../i18n';
 import { copyTextUniversal } from '../lib/nativeBridge';
 import { IosInstallerPanel } from './IosInstallerPanel';
 import { QrCodeSvg } from './QrCodeSvg';
@@ -13,6 +14,7 @@ export function MobilePairModal({
   open: boolean;
   onClose: () => void;
 }) {
+  const { m } = useI18n();
   const [tab, setTab] = useState<'qr' | 'install'>('install');
   const [info, setInfo] = useState<PairInfoResponse | null>(null);
   const [originInput, setOriginInput] = useState(() => window.location.origin);
@@ -68,20 +70,20 @@ export function MobilePairModal({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Kết nối điện thoại"
+        aria-label={m.mobilePair.dialogAria}
         className="gh-modal-responsive-in relative z-10 w-full sm:max-w-[460px] max-h-[92dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-[var(--shadow-modal)] space-y-4"
       >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Smartphone className="h-4 w-4 text-[var(--ink-secondary)]" />
             <h2 className="text-[14.5px] font-semibold text-[var(--ink-primary)]">
-              Ứng dụng iOS &amp; Kết nối điện thoại
+              {m.mobilePair.title}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Đóng"
+            aria-label={m.common.close}
             className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
           >
             <X className="h-4 w-4" />
@@ -100,7 +102,7 @@ export function MobilePairModal({
             }`}
           >
             <Usb className="h-3.5 w-3.5" />
-            <span>Cài App iOS (USB)</span>
+            <span>{m.mobilePair.tabUsb}</span>
           </button>
           <button
             type="button"
@@ -113,7 +115,7 @@ export function MobilePairModal({
             }`}
           >
             <QrCode className="h-3.5 w-3.5" />
-            <span>Mã QR ghép nối</span>
+            <span>{m.mobilePair.tabQr}</span>
           </button>
         </div>
 
@@ -138,7 +140,7 @@ export function MobilePairModal({
                     }`}
                   >
                     <Globe className="h-3 w-3 text-[var(--status-success)]" />
-                    <span>HTTPS (4G/Wi-Fi)</span>
+                    <span>{m.mobilePair.httpsChip}</span>
                   </button>
                 )}
                 {info.lanOrigin && (
@@ -152,7 +154,7 @@ export function MobilePairModal({
                     }`}
                   >
                     <Wifi className="h-3 w-3" />
-                    <span>Wi-Fi nội bộ ({info.lanOrigin.replace(/^https?:\/\//, '')})</span>
+                    <span>{m.mobilePair.lanChip(info.lanOrigin.replace(/^https?:\/\//, ''))}</span>
                   </button>
                 )}
               </div>
@@ -171,12 +173,10 @@ export function MobilePairModal({
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--cta-fill)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--cta-ink)] transition hover:bg-[var(--cta-fill-hover)] disabled:opacity-40"
               >
                 {copiedUrl ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                <span>{copiedUrl ? 'Đã chép liên kết ghép nối' : 'Sao chép liên kết ghép nối'}</span>
+                <span>{copiedUrl ? m.common.copiedLink : m.mobilePair.copyPairLink}</span>
               </button>
               <p className="text-center text-[11px] leading-relaxed text-[var(--ink-muted)]">
-                {isHttpsOrigin
-                  ? 'Mở app GravityHub trên iPhone và quét mã QR này để kết nối tự động.'
-                  : 'Mở app GravityHub trên cùng mạng Wi-Fi, hoặc dán link HTTPS để điều khiển qua 4G/5G.'}
+                {isHttpsOrigin ? m.mobilePair.qrHintHttps : m.mobilePair.qrHintLan}
               </p>
             </div>
 
@@ -184,14 +184,18 @@ export function MobilePairModal({
               <div className="flex items-start gap-2 rounded-lg border border-[var(--status-approval)]/35 bg-[var(--status-approval-bg)] px-3 py-2 text-[11.5px] text-[var(--status-approval-ink)]">
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--status-approval)]" />
                 <span>
-                  Địa chỉ <code className="font-mono">127.0.0.1</code> chỉ mở được trên máy tính này. Hãy chọn Wi-Fi nội bộ hoặc dán link HTTPS từ <code className="font-mono">cloudflared</code>.
+                  {m.mobilePair.localhostWarnBefore}{' '}
+                  <code className="font-mono">127.0.0.1</code>{' '}
+                  {m.mobilePair.localhostWarnMid}{' '}
+                  <code className="font-mono">cloudflared</code>
+                  {m.mobilePair.localhostWarnAfter}
                 </span>
               </div>
             )}
 
             <div className="space-y-1.5">
               <label className="block text-[11.5px] font-medium text-[var(--ink-secondary)]">
-                Địa chỉ truy cập (dán link Cloudflare Tunnel / Tailscale để cập nhật QR)
+                {m.mobilePair.originLabel}
               </label>
               <input
                 type="url"
@@ -204,14 +208,14 @@ export function MobilePairModal({
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-[11.5px] text-[var(--ink-muted)]">
-                <span>Lệnh mở HTTPS từ xa qua 4G/5G</span>
+                <span>{m.mobilePair.tunnelLabel}</span>
                 <button
                   type="button"
                   onClick={() => copyText(tunnelCmd, setCopiedCmd)}
                   className="inline-flex items-center gap-1 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                 >
                   {copiedCmd ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                  <span>{copiedCmd ? 'Đã chép' : 'Chép lệnh'}</span>
+                  <span>{copiedCmd ? m.common.copied : m.mobilePair.copyCmd}</span>
                 </button>
               </div>
               <pre className="m-0 overflow-x-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-code-block)] px-3 py-2 font-mono text-[11.5px] text-[var(--ink-secondary)]">

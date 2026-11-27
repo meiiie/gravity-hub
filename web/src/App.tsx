@@ -23,6 +23,7 @@ import { useSessionCache } from './hooks/useSessionCache';
 import { useSidebarResize } from './hooks/useSidebarResize';
 import { useSmartAutoScroll, type ScrollSnapshot } from './hooks/useSmartAutoScroll';
 import { useTheme } from './hooks/useTheme';
+import { useI18n } from './i18n';
 import type {
   ApprovalRequest,
   ConfigOption,
@@ -60,21 +61,15 @@ const DEFAULT_SETTINGS: HubSettings = {
   defaultMode: 'turbo',
   theme: 'dark',
   fontScale: 'default',
+  locale: 'vi',
   enterToSend: true,
   autoExpandActive: true,
   showThoughtsByDefault: false,
   soundNotifications: false,
 };
 
-const BUILTIN_SLASH_COMMANDS: SlashCommandInfo[] = [
-  { name: 'plan', description: 'Lập kế hoạch từng bước trước khi thực thi' },
-  { name: 'goal', description: 'Chạy nhiệm vụ dài hạn liên tục cho tới khi hoàn thành' },
-  { name: 'compact', description: 'Tóm gọn ngữ cảnh hội thoại để giải phóng bộ nhớ' },
-  { name: 'grill-me', description: 'Phỏng vấn tương tác để chốt thiết kế và yêu cầu' },
-  { name: 'boost', description: 'Tư duy sâu nhiều góc nhìn và kiểm chứng chặt chẽ' },
-];
-
 export default function App() {
+  const { locale, setLocale, m } = useI18n();
   const { theme, setTheme, toggleTheme } = useTheme();
   const isDesktop = useIsDesktop();
   const { getCached, storeCached, prefetchSession } = useSessionCache();
@@ -353,9 +348,10 @@ export default function App() {
         setSettings(s);
         setDraftConfig((prev) => ({ ...prev, mode: s.defaultMode || 'turbo' }));
         if (s.theme === 'dark' || s.theme === 'light') setTheme(s.theme);
+        if (s.locale === 'vi' || s.locale === 'en') setLocale(s.locale);
       })
       .catch(() => undefined);
-  }, [authenticated, refreshProjects, refreshCustomizations, setTheme]);
+  }, [authenticated, refreshProjects, refreshCustomizations, setTheme, setLocale]);
 
   // If the daemon just started and is finishing its background ACP account catalog probe,
   // re-poll `/api/health` cleanly until live account models & tier are populated.
@@ -517,13 +513,13 @@ export default function App() {
           .catch(() => undefined);
       } catch (err) {
         if (!cached) {
-          showToast(err instanceof Error ? err.message : 'Không thể mở phiên');
+          showToast(err instanceof Error ? err.message : m.errors.cannotOpenSession);
         }
       } finally {
         setLoadingSession(false);
       }
     },
-    [showToast, resetStreamState, pushNav, getCached, storeCached, getScrollSnapshot, sendWs, setLastSeq]
+    [showToast, resetStreamState, pushNav, getCached, storeCached, getScrollSnapshot, sendWs, setLastSeq, m.errors.cannotOpenSession]
   );
 
   // Restore saved mid-history scroll offset OR snap to bottom + immediately sync progress bar
@@ -631,6 +627,13 @@ export default function App() {
   const liveToolsList = useMemo(() => Object.values(liveTools), [liveTools]);
 
   const mergedSlashCommands = useMemo<SlashCommandInfo[]>(() => {
+    const builtinSlash: SlashCommandInfo[] = [
+      { name: 'plan', description: m.slashBuiltins.plan },
+      { name: 'goal', description: m.slashBuiltins.goal },
+      { name: 'compact', description: m.slashBuiltins.compact },
+      { name: 'grill-me', description: m.slashBuiltins.grillMe },
+      { name: 'boost', description: m.slashBuiltins.boost },
+    ];
     const seen = new Set<string>();
     const merged: SlashCommandInfo[] = [];
     for (const cmd of detail?.slashCommands ?? []) {
@@ -639,7 +642,7 @@ export default function App() {
         merged.push(cmd);
       }
     }
-    for (const cmd of BUILTIN_SLASH_COMMANDS) {
+    for (const cmd of builtinSlash) {
       if (!seen.has(cmd.name)) {
         seen.add(cmd.name);
         merged.push(cmd);
@@ -652,7 +655,7 @@ export default function App() {
       }
     }
     return merged;
-  }, [detail?.slashCommands, customizations?.skills]);
+  }, [detail?.slashCommands, customizations?.skills, m.slashBuiltins]);
 
   const recordPromptHistory = (text: string) => {
     if (!text) return;
@@ -698,7 +701,7 @@ export default function App() {
       await openSession(session.id);
     } catch (err) {
       setSending(false);
-      showToast(err instanceof Error ? err.message : 'Không thể tạo phiên mới');
+      showToast(err instanceof Error ? err.message : m.errors.cannotCreateSession);
     }
   };
 
@@ -708,10 +711,10 @@ export default function App() {
         await api.pinProject(path);
         await refreshProjects();
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Đường dẫn không hợp lệ');
+        showToast(err instanceof Error ? err.message : m.errors.invalidPath);
       }
     },
-    [refreshProjects, showToast]
+    [refreshProjects, showToast, m.errors.invalidPath]
   );
 
   const handleUnpinProject = useCallback(
@@ -720,10 +723,10 @@ export default function App() {
         await api.unpinProject(key);
         await refreshProjects();
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Không thể bỏ ghim dự án');
+        showToast(err instanceof Error ? err.message : m.errors.cannotUnpin);
       }
     },
-    [refreshProjects, showToast]
+    [refreshProjects, showToast, m.errors.cannotUnpin]
   );
 
   const handleSync = useCallback(async () => {
@@ -734,11 +737,11 @@ export default function App() {
         .health()
         .then((h) => setHealth(h))
         .catch(() => undefined);
-      showToast('Đã đồng bộ toàn bộ phiên & catalog', 'info');
+      showToast(m.errors.syncedAll, 'info');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Đồng bộ thất bại');
+      showToast(err instanceof Error ? err.message : m.errors.syncFailed);
     }
-  }, [showToast]);
+  }, [showToast, m.errors.syncedAll, m.errors.syncFailed]);
 
   const handleSaveSettings = useCallback(
     async (next: HubSettings) => {
@@ -749,10 +752,10 @@ export default function App() {
         setSettings(saved);
         void refreshProjects();
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Lưu cài đặt thất bại');
+        showToast(err instanceof Error ? err.message : m.errors.saveSettingsFailed);
       }
     },
-    [refreshProjects, showToast]
+    [refreshProjects, showToast, m.errors.saveSettingsFailed]
   );
 
   const handleAddImages = useCallback((files: File[]) => {
@@ -789,7 +792,7 @@ export default function App() {
       await api.sendPrompt(activeSessionId, text, attached);
     } catch (err) {
       setSending(false);
-      showToast(err instanceof Error ? err.message : 'Gửi thất bại');
+      showToast(err instanceof Error ? err.message : m.errors.sendFailed);
     }
   };
 
@@ -798,7 +801,7 @@ export default function App() {
     try {
       await api.cancelTurn(activeSessionId);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Không thể dừng lượt chạy');
+      showToast(err instanceof Error ? err.message : m.errors.stopFailed);
     }
   };
 
@@ -823,7 +826,7 @@ export default function App() {
       if (prevOpts) {
         setDetail((cur) => (cur ? { ...cur, configOptions: prevOpts } : cur));
       }
-      showToast(err instanceof Error ? err.message : 'Không thể đổi cấu hình');
+      showToast(err instanceof Error ? err.message : m.errors.configFailed);
     }
   };
 
@@ -865,7 +868,7 @@ export default function App() {
       setDetail((cur) => (cur ? { ...cur, configOptions: latest } : cur));
     } catch (err) {
       setDetail((cur) => (cur ? { ...cur, configOptions: prevOpts } : cur));
-      showToast(err instanceof Error ? err.message : 'Không thể đổi model hoặc mức suy luận');
+      showToast(err instanceof Error ? err.message : m.errors.modelChangeFailed);
     }
   };
 
@@ -875,10 +878,10 @@ export default function App() {
         await api.respondApproval(requestId, optionId, cancelled);
         setApprovals((prev) => prev.filter((a) => a.requestId !== requestId));
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Phản hồi thất bại');
+        showToast(err instanceof Error ? err.message : m.errors.approvalFailed);
       }
     },
-    [showToast]
+    [showToast, m.errors.approvalFailed]
   );
 
   const handleOpenChangesDrawer = useCallback(() => {
@@ -915,8 +918,8 @@ export default function App() {
     a.download = `${detail.summary.title.replace(/[^a-zA-Z0-9_-]+/g, '-').slice(0, 48) || 'conversation'}.md`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('Đã xuất hội thoại ra tệp Markdown', 'info');
-  }, [detail, turns, showToast]);
+    showToast(m.errors.exportedMarkdown, 'info');
+  }, [detail, turns, showToast, m.errors.exportedMarkdown]);
 
   const handleJumpToTurn = useCallback((turnIndex: number) => {
     setRevealTurnIndex(turnIndex);
@@ -932,8 +935,8 @@ export default function App() {
   const handleOpenSettingsModels = useCallback(() => openSettings('models'), [openSettings]);
   const handleOpenPairModal = useCallback(() => setPairModalOpen(true), []);
   const handleCopyPathToast = useCallback(
-    () => showToast('Đã sao chép đường dẫn dự án', 'info'),
-    [showToast]
+    () => showToast(m.errors.copiedProjectPath, 'info'),
+    [showToast, m.errors.copiedProjectPath]
   );
   const handleSelectSessionCb = useCallback((id: string) => void openSession(id), [openSession]);
   const handleBackToMobileInbox = useCallback(() => setMobileShowContent(false), []);
@@ -956,6 +959,11 @@ export default function App() {
     setTheme(next);
     void handleSaveSettings({ ...settings, theme: next });
   }, [theme, setTheme, handleSaveSettings, settings]);
+  const handleToggleLocaleWithSave = useCallback(() => {
+    const next = locale === 'vi' ? 'en' : 'vi';
+    setLocale(next);
+    void handleSaveSettings({ ...settings, locale: next });
+  }, [locale, setLocale, handleSaveSettings, settings]);
   const handleSyncVoid = useCallback(() => void handleSync(), [handleSync]);
 
   const composerUsageInfo = useMemo(
@@ -1039,8 +1047,8 @@ export default function App() {
             <div
               role="separator"
               aria-orientation="vertical"
-              aria-label="Kéo để đổi chiều rộng thanh bên (nhấp đúp để đặt lại)"
-              title="Kéo để đổi chiều rộng • Nhấp đúp để đặt lại 260px"
+              aria-label={m.sidebar.resizeHandleLabel}
+              title={m.sidebar.resizeHandleTitle}
               onPointerDown={startSidebarResize}
               onDoubleClick={resetSidebarWidth}
               className={`absolute inset-y-0 right-0 z-20 w-[5px] cursor-col-resize transition-colors duration-150 ${
@@ -1126,7 +1134,7 @@ export default function App() {
               <div className="flex min-w-0 items-center gap-2">
                 <WifiOff className="h-3.5 w-3.5 shrink-0 text-[var(--status-approval)]" />
                 <span className="truncate font-medium">
-                  Mất kết nối thời gian thực với máy chủ. Đang tự động nối lại...
+                  {m.timeline.wsDisconnectedBanner}
                 </span>
               </div>
               <button
@@ -1134,7 +1142,7 @@ export default function App() {
                 onClick={reconnectNow}
                 className="gh-pressable shrink-0 rounded-md border border-[var(--status-approval)]/40 bg-[var(--bg-canvas)]/60 px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
               >
-                Thử lại
+                {m.common.retry}
               </button>
             </div>
           )}
@@ -1181,7 +1189,7 @@ export default function App() {
                 fallback={
                   <div className="flex h-full items-center justify-center text-[13px] text-[var(--ink-muted)]">
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Đang tải Customizations...
+                    {m.customizations.loading}
                   </div>
                 }
               >
@@ -1221,7 +1229,7 @@ export default function App() {
                 </div>
               </div>
             ) : (
-              <ErrorBoundary label="cuộc hội thoại" resetKey={activeSessionId}>
+              <ErrorBoundary label={m.errors.conversation} resetKey={activeSessionId}>
                 <TurnTimeline
                   sessionId={activeSessionId}
                   turns={turns}
@@ -1269,7 +1277,7 @@ export default function App() {
                   >
                     {hasUnseenUpdates && <span className="h-1.5 w-1.5 rounded-full bg-[#3b82f6]" />}
                     <ArrowDown className="h-3.5 w-3.5" />
-                    <span>{hasUnseenUpdates ? 'Cập nhật mới' : 'Mới nhất'}</span>
+                    <span>{hasUnseenUpdates ? m.timeline.newUpdatesPill : m.timeline.latestPill}</span>
                   </button>
                 ) : null
               }
@@ -1359,6 +1367,7 @@ export default function App() {
               });
             }}
             onToggleTheme={toggleTheme}
+            onToggleLocale={handleToggleLocaleWithSave}
             onOpenPairModal={() => setPairModalOpen(true)}
             onSync={() => void handleSync()}
           />

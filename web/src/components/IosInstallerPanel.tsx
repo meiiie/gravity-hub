@@ -18,6 +18,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { api, type IosInstallerStatusResponse } from '../api';
+import { useI18n } from '../i18n';
 import { QrCodeSvg } from './QrCodeSvg';
 
 const SAVED_EMAIL_KEY = 'gh_ios_apple_id_email';
@@ -36,6 +37,7 @@ export function IosInstallerPanel({
   pairUrl: string | null;
   onSwitchToQr: () => void;
 }) {
+  const { m } = useI18n();
   const [status, setStatus] = useState<IosInstallerStatusResponse | null>(null);
   const [selectedUdid, setSelectedUdid] = useState<string>('');
   const [appleId, setAppleId] = useState(() => {
@@ -91,7 +93,7 @@ export function IosInstallerPanel({
       await api.iosUploadIpa(file);
       await pollStatus();
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : 'Tải file .ipa lên thất bại.');
+      setLocalError(err instanceof Error ? err.message : m.iosInstaller.uploadError);
     } finally {
       setBusyAction(null);
     }
@@ -104,7 +106,7 @@ export function IosInstallerPanel({
       await api.iosFetchGithubIpa();
       await pollStatus();
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : 'Không tải được GravityHub.ipa từ GitHub.');
+      setLocalError(err instanceof Error ? err.message : m.iosInstaller.fetchGithubError);
     } finally {
       setBusyAction(null);
     }
@@ -119,7 +121,7 @@ export function IosInstallerPanel({
       setDevModeNotice(res.message);
       await pollStatus();
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : 'Không gửi được lệnh hiện Developer Mode.');
+      setLocalError(err instanceof Error ? err.message : m.iosInstaller.devModeError);
     } finally {
       setBusyAction(null);
     }
@@ -146,7 +148,7 @@ export function IosInstallerPanel({
       setPassword('');
       await pollStatus();
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : 'Không thể bắt đầu cài đặt.');
+      setLocalError(err instanceof Error ? err.message : m.iosInstaller.startError);
     } finally {
       setBusyAction(null);
     }
@@ -167,7 +169,7 @@ export function IosInstallerPanel({
       if (action === 'submit') setOtpCode('');
       await pollStatus();
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : 'Gửi mã xác thực thất bại.');
+      setLocalError(err instanceof Error ? err.message : m.iosInstaller.twoFactorError);
     } finally {
       setBusyAction(null);
     }
@@ -216,7 +218,7 @@ export function IosInstallerPanel({
               ) : (
                 <Loader2 className="h-4 w-4 animate-spin text-[var(--link)] shrink-0" />
               )}
-              <span>{job.message || 'Đang xử lý...'}</span>
+              <span>{job.message || m.iosInstaller.processing}</span>
             </div>
             {isJobRunning && (
               <span className="font-mono text-[11px] tabular-nums text-[var(--ink-muted)]">
@@ -287,7 +289,7 @@ export function IosInstallerPanel({
                   autoFocus
                   value={otpCode}
                   onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  placeholder="Nhập mã 6 số"
+                  placeholder={m.iosInstaller.otpPlaceholder}
                   className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-2 text-center font-mono text-[16px] tracking-[0.28em] text-[var(--ink-primary)] outline-none focus:border-[var(--border-focus)]"
                 />
                 <button
@@ -296,7 +298,7 @@ export function IosInstallerPanel({
                   onClick={() => void handleTwoFactor('submit')}
                   className="shrink-0 rounded-lg bg-[var(--cta-fill)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)] disabled:opacity-45"
                 >
-                  Xác nhận
+                  {m.common.confirm}
                 </button>
               </div>
               <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
@@ -305,14 +307,14 @@ export function IosInstallerPanel({
                   onClick={() => void handleTwoFactor('resend')}
                   className="rounded-md px-2 py-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
                 >
-                  Gửi lại mã
+                  {m.iosInstaller.resendCode}
                 </button>
                 <button
                   type="button"
                   onClick={() => void handleTwoFactor('send_devices')}
                   className="rounded-md px-2 py-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
                 >
-                  Gửi tới thiết bị tin cậy
+                  {m.iosInstaller.sendTrustedDevices}
                 </button>
                 {job.twoFactor?.numbers.map((n) => (
                   <button
@@ -329,7 +331,7 @@ export function IosInstallerPanel({
                   onClick={() => void handleTwoFactor('abort')}
                   className="ml-auto rounded-md px-2 py-1 text-[var(--status-error)] hover:bg-[var(--status-error-bg)]"
                 >
-                  Hủy
+                  {m.common.cancel}
                 </button>
               </div>
             </div>
@@ -346,30 +348,21 @@ export function IosInstallerPanel({
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-[12px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
-                <span>Thử lại</span>
+                <span>{m.common.retry}</span>
               </button>
             </div>
           )}
 
           {job.phase === 'done' && (
             <div className="space-y-3">
-              <div className="text-[12px] text-[var(--ink-secondary)]">
-                GravityHub {job.installedVersion ? `v${job.installedVersion}` : ''} đã có mặt trên{' '}
-                <strong className="text-[var(--ink-primary)]">{job.deviceName || 'iPhone'}</strong>.
+              <div className="text-[12px] font-medium text-[var(--ink-primary)]">
+                {m.iosInstaller.doneTitle(job.installedVersion ?? null, job.deviceName || 'iPhone')}
               </div>
 
               <ol className="m-0 list-decimal pl-4 space-y-1 text-[11.5px] leading-relaxed text-[var(--ink-secondary)]">
-                <li>
-                  Trên iPhone: <strong className="text-[var(--ink-primary)]">Cài đặt → Cài đặt chung → Quản lý VPN &amp; Thiết bị</strong> → chọn Apple ID → bấm <strong className="text-[var(--ink-primary)]">Tin cậy</strong>.
-                </li>
-                {job.devmodeNeedsManualToggle && (
-                  <li>
-                    Gạt bật <strong className="text-[var(--ink-primary)]">Cài đặt → Quyền riêng tư &amp; Bảo mật → Chế độ nhà phát triển</strong> (mục này đã được mở sẵn cho bạn).
-                  </li>
-                )}
-                <li>
-                  Mở app <strong className="text-[var(--ink-primary)]">GravityHub</strong> trên iPhone và quét mã QR ngay bên dưới:
-                </li>
+                <li>{m.iosInstaller.doneStepTrust}</li>
+                {job.devmodeNeedsManualToggle && <li>{m.iosInstaller.doneStepDevMode}</li>}
+                <li>{m.iosInstaller.doneStepScan}</li>
               </ol>
 
               {pairUrl && (
@@ -377,17 +370,17 @@ export function IosInstallerPanel({
                   <QrCodeSvg value={pairUrl} className="h-24 w-24 shrink-0 rounded-lg bg-white p-1.5" />
                   <div className="min-w-0 flex-1 space-y-1.5">
                     <div className="text-[12px] font-medium text-[var(--ink-primary)]">
-                      Quét QR kết nối ngay
+                      {m.iosInstaller.scanQrNow}
                     </div>
                     <p className="text-[11px] leading-relaxed text-[var(--ink-muted)]">
-                      Dùng nút <strong>Quét mã QR</strong> ngay trong app GravityHub vừa cài trên iPhone.
+                      {m.iosInstaller.scanQrDesc}
                     </p>
                     <button
                       type="button"
                       onClick={onSwitchToQr}
                       className="text-[11.5px] font-medium text-[var(--link)] hover:underline"
                     >
-                      Phóng to mã QR / đổi mạng →
+                      {m.iosInstaller.enlargeQr}
                     </button>
                   </div>
                 </div>
@@ -399,7 +392,7 @@ export function IosInstallerPanel({
                   onClick={() => void handleReset()}
                   className="rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-[11.5px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]"
                 >
-                  Cài lại / Thiết bị khác
+                  {m.iosInstaller.installAnother}
                 </button>
               </div>
             </div>
@@ -407,23 +400,23 @@ export function IosInstallerPanel({
         </div>
       )}
 
-      {/* Step 1: Poki-style USB Device Readiness Card */}
+      {/* Step 1: USB Device Readiness Card */}
       <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-[12.5px] font-medium text-[var(--ink-primary)]">
             <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--bg-hover)] font-mono text-[11px] text-[var(--ink-secondary)]">
               1
             </span>
-            <span>Cắm iPhone / iPad qua USB</span>
+            <span>{m.iosInstaller.step1Title}</span>
           </div>
           <button
             type="button"
             onClick={() => void pollStatus()}
-            title="Quét lại thiết bị USB"
+            title={m.iosInstaller.rescanTitle}
             className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
           >
             <RefreshCw className="h-3 w-3" />
-            <span>Quét lại</span>
+            <span>{m.iosInstaller.rescan}</span>
           </button>
         </div>
 
@@ -459,7 +452,9 @@ export function IosInstallerPanel({
                     <div className="font-mono text-[10.5px] text-[var(--ink-muted)]">
                       {chosenDevice.iosVersion ? `iOS ${chosenDevice.iosVersion} · ` : ''}
                       {chosenDevice.connectionType.toUpperCase()}
-                      {chosenDevice.installedVersion ? ` · Đã cài v${chosenDevice.installedVersion}` : ''}
+                      {chosenDevice.installedVersion
+                        ? ` · ${m.iosInstaller.installedVersion(chosenDevice.installedVersion)}`
+                        : ''}
                     </div>
                   </div>
                 </div>
@@ -474,7 +469,7 @@ export function IosInstallerPanel({
                       : 'bg-[var(--status-approval-bg)] text-[var(--status-approval-ink)]'
                   }`}
                 >
-                  {chosenDevice.paired ? 'Đã tin cậy' : 'Chưa tin cậy'}
+                  {chosenDevice.paired ? m.iosInstaller.trusted : m.iosInstaller.untrusted}
                 </span>
                 {chosenDevice.developerMode !== null && (
                   <span
@@ -484,7 +479,7 @@ export function IosInstallerPanel({
                         : 'bg-[var(--status-approval-bg)] text-[var(--status-approval-ink)]'
                     }`}
                   >
-                    Developer Mode: {chosenDevice.developerMode ? 'Bật' : 'Tắt'}
+                    {m.iosInstaller.devModeLabel(chosenDevice.developerMode)}
                   </span>
                 )}
                 {chosenDevice.paired && chosenDevice.developerMode === false && (
@@ -499,7 +494,7 @@ export function IosInstallerPanel({
                     ) : (
                       <Wrench className="h-3 w-3" />
                     )}
-                    <span>Hiện nút bật trên iPhone</span>
+                    <span>{m.iosInstaller.revealDevMode}</span>
                   </button>
                 )}
               </div>
@@ -507,7 +502,7 @@ export function IosInstallerPanel({
 
             {!chosenDevice.paired && (
               <p className="text-[11px] text-[var(--status-approval-ink)]">
-                Hãy mở khóa iPhone và bấm <strong>Tin cậy máy tính này</strong> trước khi cài.
+                {m.iosInstaller.trustHint}
               </p>
             )}
             {devModeNotice && (
@@ -518,16 +513,14 @@ export function IosInstallerPanel({
           </div>
         ) : status && !status.usbmuxdAvailable ? (
           <div className="space-y-2 rounded-lg border border-[var(--status-approval)]/35 bg-[var(--status-approval-bg)] p-3 text-[11.5px] text-[var(--status-approval-ink)]">
-            <div className="font-medium">Cần driver Apple Devices để Windows nhận cáp iPhone</div>
-            <p className="m-0 opacity-90">
-              Cài ứng dụng <strong>Apple Devices</strong> từ Microsoft Store (hoặc iTunes), mở lên 1 lần rồi cắm cáp lại.
-            </p>
+            <div className="font-medium">{m.iosInstaller.needDriverTitle}</div>
+            <p className="m-0 opacity-90">{m.iosInstaller.needDriverDesc}</p>
             <div className="flex flex-wrap gap-2 pt-0.5">
               <a
                 href="ms-windows-store://pdp/?productid=9NP83LWLPZ9K"
                 className="inline-flex items-center gap-1 rounded-lg bg-[var(--cta-fill)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--cta-ink)]"
               >
-                <span>Mở Microsoft Store</span>
+                <span>{m.iosInstaller.openMsStore}</span>
                 <ExternalLink className="h-3 w-3" />
               </a>
               <a
@@ -536,14 +529,14 @@ export function IosInstallerPanel({
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-strong)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--ink-primary)]"
               >
-                <span>Tải iTunes</span>
+                <span>{m.iosInstaller.downloadItunes}</span>
               </a>
             </div>
           </div>
         ) : (
           <div className="flex items-center gap-2.5 rounded-lg border border-dashed border-[var(--border-strong)] px-3 py-2.5 text-[12px] text-[var(--ink-muted)]">
             <Usb className="h-4 w-4 shrink-0 opacity-70" />
-            <span>Đang chờ cắm cáp USB iPhone/iPad... (tự động nhận ngay khi cắm và mở khóa)</span>
+            <span>{m.iosInstaller.waitingUsb}</span>
           </div>
         )}
       </div>
@@ -555,7 +548,7 @@ export function IosInstallerPanel({
             <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--bg-hover)] font-mono text-[11px] text-[var(--ink-secondary)]">
               2
             </span>
-            <span className="truncate">Gói GravityHub.ipa</span>
+            <span className="truncate">{m.iosInstaller.step2Title}</span>
           </div>
           <input
             ref={fileInputRef}
@@ -576,7 +569,7 @@ export function IosInstallerPanel({
               className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-45"
             >
               <Upload className="h-3 w-3 shrink-0" />
-              <span>{ipa ? 'Đổi file' : 'Chọn .ipa'}</span>
+              <span>{ipa ? m.iosInstaller.changeFile : m.iosInstaller.chooseIpa}</span>
             </button>
             <button
               type="button"
@@ -589,7 +582,7 @@ export function IosInstallerPanel({
               ) : (
                 <Download className="h-3 w-3 shrink-0" />
               )}
-              <span>Tải mới nhất</span>
+              <span>{m.iosInstaller.fetchLatest}</span>
             </button>
           </div>
         </div>
@@ -606,7 +599,7 @@ export function IosInstallerPanel({
           </div>
         ) : (
           <p className="text-[11.5px] leading-relaxed text-[var(--ink-muted)]">
-            Bấm <strong className="text-[var(--ink-secondary)]">Tải mới nhất</strong> để tự lấy bản build từ GitHub Actions hoặc chọn file <code className="font-mono">.ipa</code> trên máy.
+            {m.iosInstaller.noIpaHint}
           </p>
         )}
       </div>
@@ -620,7 +613,7 @@ export function IosInstallerPanel({
           <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--bg-hover)] font-mono text-[11px] text-[var(--ink-secondary)]">
             3
           </span>
-          <span>Đăng nhập Apple ID để ký &amp; cài lên máy</span>
+          <span>{m.iosInstaller.step3Title}</span>
         </div>
 
         <input
@@ -629,7 +622,7 @@ export function IosInstallerPanel({
           value={appleId}
           onChange={(e) => setAppleId(e.target.value)}
           disabled={isJobRunning}
-          placeholder="Email Apple ID (ví dụ: ban@icloud.com)"
+          placeholder={m.iosInstaller.appleIdPlaceholder}
           className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-2 text-[16px] sm:text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)] disabled:opacity-50"
         />
 
@@ -640,14 +633,14 @@ export function IosInstallerPanel({
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             disabled={isJobRunning}
-            placeholder="Mật khẩu Apple ID"
+            placeholder={m.iosInstaller.passwordPlaceholder}
             className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-2 pr-9 text-[16px] sm:text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)] disabled:opacity-50"
           />
           <button
             type="button"
             tabIndex={-1}
             onClick={() => setShowPassword((v) => !v)}
-            aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+            aria-label={showPassword ? m.iosInstaller.hidePassword : m.iosInstaller.showPassword}
             className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
           >
             {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
@@ -656,9 +649,7 @@ export function IosInstallerPanel({
 
         <div className="flex items-start gap-1.5 text-[11px] leading-snug text-[var(--ink-muted)]">
           <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--status-success)]" />
-          <span>
-            Gửi thẳng tới Apple để ký ứng dụng lên thiết bị của bạn; mật khẩu không bao giờ lưu trên đĩa.
-          </span>
+          <span>{m.iosInstaller.securityNote}</span>
         </div>
 
         {localError && <p className="text-[11.5px] text-[var(--status-error)]">{localError}</p>}
@@ -671,14 +662,10 @@ export function IosInstallerPanel({
           {busyAction === 'start' || isJobRunning ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
-              <span>Đang cài đặt...</span>
+              <span>{m.iosInstaller.installing}</span>
             </>
           ) : (
-            <span>
-              {isUpdatingExisting
-                ? 'Cập nhật / Gia hạn GravityHub trên iPhone'
-                : 'Cài GravityHub lên iPhone'}
-            </span>
+            <span>{isUpdatingExisting ? m.iosInstaller.updateBtn : m.iosInstaller.installBtn}</span>
           )}
         </button>
       </form>

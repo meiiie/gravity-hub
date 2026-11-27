@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { ChevronRight, Copy, Folder, MoreVertical, Plus, Terminal, Trash2 } from 'lucide-react';
 import { formatRelativeTime } from '../../domain/turn-grouping';
+import { useI18n } from '../../i18n';
 import { copyTextUniversal } from '../../lib/nativeBridge';
 import type { ProjectGroup } from '../../types';
 import { StatusGlyph } from '../StatusGlyph';
@@ -40,6 +41,7 @@ export const ProjectGroupRow = memo(function ProjectGroupRow({
   onCancelPrefetch: () => void;
   onPrefetchImmediate?: (sessionId: string) => void;
 }) {
+  const { locale, m } = useI18n();
   return (
     <div className="space-y-0.5">
       <div
@@ -80,7 +82,7 @@ export const ProjectGroupRow = memo(function ProjectGroupRow({
             <button
               type="button"
               onClick={(e) => onToggleMenu(e.currentTarget)}
-              aria-label={`Tùy chọn ${group.name}`}
+              aria-label={m.sidebar.projectOptions(group.name)}
               aria-expanded={menuOpen}
               className="gh-pressable inline-flex h-[22px] w-[22px] items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
             >
@@ -89,8 +91,8 @@ export const ProjectGroupRow = memo(function ProjectGroupRow({
             <button
               type="button"
               onClick={() => onOpenNewConversation(group.key)}
-              title={`Tạo phiên mới trong ${group.name}`}
-              aria-label={`Tạo phiên mới trong ${group.name}`}
+              title={m.sidebar.newInProject(group.name)}
+              aria-label={m.sidebar.newInProject(group.name)}
               className="gh-pressable inline-flex h-[22px] w-[22px] items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -117,7 +119,7 @@ export const ProjectGroupRow = memo(function ProjectGroupRow({
               className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-hover)]"
             >
               <Plus className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
-              <span>New Conversation</span>
+              <span>{m.sidebar.newConversation}</span>
             </button>
             <button
               type="button"
@@ -131,7 +133,7 @@ export const ProjectGroupRow = memo(function ProjectGroupRow({
               className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
             >
               <Copy className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
-              <span>Copy folder path</span>
+              <span>{m.sidebar.copyFolderPath}</span>
             </button>
             {group.sessions.length === 0 && (
               <button
@@ -144,7 +146,7 @@ export const ProjectGroupRow = memo(function ProjectGroupRow({
                 className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--status-error)] transition-colors hover:bg-[var(--status-error-bg)]"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                <span>Bỏ ghim dự án</span>
+                <span>{m.sidebar.unpinProject}</span>
               </button>
             )}
           </div>
@@ -167,7 +169,7 @@ export const ProjectGroupRow = memo(function ProjectGroupRow({
                 onClick={() => onOpenNewConversation(group.key)}
                 className="gh-pressable-subtle w-full rounded-[8px] pl-[27px] pr-2.5 py-1.5 text-left text-[12.5px] text-[var(--ink-muted)]/75 hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--ink-secondary)]"
               >
-                No conversations yet
+                {m.sidebar.noConversationsYet}
               </button>
             ) : (
               group.sessions.map((s) => {
@@ -202,14 +204,14 @@ export const ProjectGroupRow = memo(function ProjectGroupRow({
                       <StatusGlyph status={s.status} />
                     ) : s.hasBackgroundTasks ? (
                       <span
-                        title="Tác vụ nền đang chạy"
+                        title={m.sidebar.backgroundTaskRunning}
                         className="inline-flex shrink-0 items-center text-[var(--ink-muted)]"
                       >
                         <Terminal className="h-3 w-3" />
                       </span>
                     ) : (
                       <span className="shrink-0 text-[12px] tabular-nums text-[var(--ink-muted)] transition-colors duration-150 group-hover/session:text-[var(--ink-secondary)]">
-                        {formatRelativeTime(s.updatedAt)}
+                        {formatRelativeTime(s.updatedAt, locale)}
                       </span>
                     )}
                   </button>

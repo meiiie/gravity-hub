@@ -251,6 +251,7 @@ export interface HubSettings {
   defaultThoughtLevel?: string;
   theme: 'dark' | 'light';
   fontScale: 'compact' | 'default' | 'comfortable';
+  locale?: 'vi' | 'en';
   enterToSend: boolean;
   autoExpandActive: boolean;
   showThoughtsByDefault: boolean;

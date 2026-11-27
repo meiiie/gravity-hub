@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Sparkles } from 'lucide-react';
 import { formatDuration, type ActivityThoughtStep } from '../../domain/turn-grouping';
+import { useI18n } from '../../i18n';
 import { MarkdownView } from '../MarkdownView';
 
 /**
@@ -45,6 +46,7 @@ export const ThoughtProseBody = memo(function ThoughtProseBody({
 }: {
   text: string;
 }) {
+  const { m } = useI18n();
   const isVeryLong = text.length > 3600;
   const [showFull, setShowFull] = useState(false);
 
@@ -61,7 +63,7 @@ export const ThoughtProseBody = memo(function ThoughtProseBody({
           onClick={() => setShowFull((v) => !v)}
           className="mt-1.5 inline-flex items-center text-[11.5px] font-medium text-[var(--link)] hover:underline"
         >
-          {showFull ? 'Thu gọn' : 'Xem tiếp'}
+          {showFull ? m.timeline.showLess : m.timeline.showMore}
         </button>
       )}
     </div>
@@ -80,8 +82,9 @@ export const ThoughtStepRow = memo(function ThoughtStepRow({
   step: ActivityThoughtStep;
   defaultOpen?: boolean;
 }) {
+  const { locale } = useI18n();
   const [open, setOpen] = useState(defaultOpen);
-  const dur = formatDuration(step.durationSec);
+  const dur = formatDuration(step.durationSec, locale);
 
   return (
     <div className="min-w-0 first:mt-0 mt-0.5" data-thought-step={step.thoughtIndex}>
@@ -128,6 +131,7 @@ export const LiveStreamingThought = memo(function LiveStreamingThought({
 }: {
   text: string;
 }) {
+  const { m } = useI18n();
   const [collapsed, setCollapsed] = useState(false);
   const bodyRef = useRef<HTMLDivElement | null>(null);
 
@@ -146,7 +150,7 @@ export const LiveStreamingThought = memo(function LiveStreamingThought({
         aria-expanded={!collapsed}
         className="inline-flex items-center gap-1.5 rounded-md px-1.5 -ml-1.5 py-0.5 text-left text-[12.5px] font-medium transition hover:bg-[var(--bg-hover)]"
       >
-        <span className="gh-shine">Thinking...</span>
+        <span className="gh-shine">{m.timeline.thinkingLive}</span>
         {collapsed ? (
           <ChevronRight className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
         ) : (

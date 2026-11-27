@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { useI18n } from '../../i18n';
 
 export function ImageLightbox({
   images,
@@ -12,6 +13,7 @@ export function ImageLightbox({
   onChangeIndex: (next: number) => void;
   onClose: () => void;
 }) {
+  const { m } = useI18n();
   const [zoomed, setZoomed] = useState(false);
   const swipeStartXRef = useRef<number | null>(null);
   const src = images[index];
@@ -63,7 +65,7 @@ export function ImageLightbox({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            aria-label={zoomed ? 'Thu nhỏ ảnh' : 'Phóng to ảnh'}
+            aria-label={zoomed ? m.lightbox.zoomOut : m.lightbox.zoomIn}
             onClick={() => setZoomed((z) => !z)}
             className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
           >
@@ -72,14 +74,14 @@ export function ImageLightbox({
           <a
             href={src}
             download
-            aria-label="Tải ảnh"
+            aria-label={m.lightbox.download}
             className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
           >
             <Download className="h-4 w-4" />
           </a>
           <button
             type="button"
-            aria-label="Đóng ảnh"
+            aria-label={m.lightbox.close}
             onClick={onClose}
             className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
           >
@@ -92,7 +94,7 @@ export function ImageLightbox({
         <>
           <button
             type="button"
-            aria-label="Ảnh trước"
+            aria-label={m.lightbox.prev}
             onClick={(e) => {
               e.stopPropagation();
               onChangeIndex((index - 1 + images.length) % images.length);
@@ -103,7 +105,7 @@ export function ImageLightbox({
           </button>
           <button
             type="button"
-            aria-label="Ảnh tiếp theo"
+            aria-label={m.lightbox.next}
             onClick={(e) => {
               e.stopPropagation();
               onChangeIndex((index + 1) % images.length);
@@ -121,7 +123,7 @@ export function ImageLightbox({
       >
         <img
           src={src}
-          alt={`Ảnh phóng to ${index + 1}`}
+          alt={m.lightbox.alt(index + 1)}
           onClick={() => setZoomed((z) => !z)}
           className={`gh-popover-in rounded-xl border border-white/15 object-contain shadow-2xl transition-transform duration-200 ${
             zoomed

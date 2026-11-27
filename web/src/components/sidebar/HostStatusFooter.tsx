@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { ChevronDown, QrCode, RefreshCw, Settings } from 'lucide-react';
 import { useDismissible } from '../../hooks/useDismissible';
+import { useI18n } from '../../i18n';
 import { isNativeIosApp, openNativeHostSwitcher } from '../../lib/nativeBridge';
 import type { HubHealthResponse } from '../../types';
 
@@ -23,6 +24,7 @@ export function HostStatusFooter({
   onOpenPairModal: () => void;
   onSync: () => void;
 }) {
+  const { m } = useI18n();
   const [hostMenuOpen, setHostMenuOpen] = useState(false);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const closeHostMenu = useCallback(() => setHostMenuOpen(false), []);
@@ -35,11 +37,12 @@ export function HostStatusFooter({
       <button
         type="button"
         onClick={onOpenSettings}
-        aria-label="Settings"
+        aria-label={m.sidebar.settings}
+        data-open-settings
         className="gh-pressable-subtle flex h-[34px] w-full items-center gap-2.5 rounded-[8px] px-2.5 text-[13px] text-[var(--ink-secondary)] hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--ink-primary)]"
       >
         <Settings strokeWidth={1.75} className="h-[15px] w-[15px] shrink-0 text-[var(--ink-muted)]" />
-        <span>Settings</span>
+        <span>{m.sidebar.settings}</span>
       </button>
 
       <div ref={hostRef} className="relative">
@@ -75,24 +78,24 @@ export function HostStatusFooter({
             <div className="flex items-center justify-between gap-2">
               <span className="truncate font-medium text-[var(--ink-primary)]">{hostLabel}</span>
               <span
-                className={`shrink-0 font-mono text-[10.5px] ${
+                className={`shrink-0 text-[10.5px] font-medium ${
                   wsConnected ? 'text-[var(--status-online-dot)]' : 'text-[var(--status-error)]'
                 }`}
               >
-                {wsConnected ? 'Online' : 'Reconnecting'}
+                {wsConnected ? m.common.online : m.common.reconnecting}
               </span>
             </div>
             <div className="space-y-1 text-[11.5px] text-[var(--ink-muted)] tabular-nums">
               <div className="flex justify-between">
-                <span>Engine</span>
+                <span>{m.sidebar.hostEngine}</span>
                 <span className="font-mono text-[var(--ink-secondary)]">
                   agy {health?.agyVersion ?? '—'}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span>Phiên quản lý</span>
+                <span>{m.sidebar.hostSessions}</span>
                 <span className="font-mono text-[var(--ink-secondary)]">
-                  {totalSessions} ({activeSessions} chạy)
+                  {totalSessions} ({m.sidebar.hostRunningShort(activeSessions)})
                 </span>
               </div>
             </div>
@@ -108,7 +111,7 @@ export function HostStatusFooter({
                 className="gh-pressable flex items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 py-1.5 text-[11.5px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
               >
                 <QrCode className="h-3.5 w-3.5" />
-                <span>{isNativeIosApp() ? 'Đổi máy chủ' : 'Cài iOS / QR'}</span>
+                <span>{isNativeIosApp() ? m.sidebar.switchHost : m.sidebar.iosAndQr}</span>
               </button>
               <button
                 type="button"
@@ -119,7 +122,7 @@ export function HostStatusFooter({
                 className="gh-pressable flex items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-hover)]/60 py-1.5 text-[11.5px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
-                <span>Đồng bộ</span>
+                <span>{m.common.sync}</span>
               </button>
             </div>
           </div>

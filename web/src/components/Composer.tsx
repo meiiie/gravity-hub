@@ -2,6 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Mic, MicOff, Plus, Square, X } from 'lucide-react';
 import { api } from '../api';
 import { useVoiceDictation } from '../hooks/useVoiceDictation';
+import { useI18n } from '../i18n';
 import type {
   AvailableModelInfo,
   ConfigOption,
@@ -81,6 +82,7 @@ export const Composer = memo(function Composer({
   onSelectModelAndEffort?: (modelValue: string, effortValue?: string) => void;
   onOpenUsageInspector?: () => void;
 }) {
+  const { m } = useI18n();
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [slashIdx, setSlashIdx] = useState(0);
@@ -204,11 +206,11 @@ export const Composer = memo(function Composer({
       {activeMention && activeCwd && !mentionDismissed && (
         <div
           role="listbox"
-          aria-label="Workspace files"
+          aria-label={m.composer.mentionHeader}
           className="gh-popover-in absolute inset-x-0 bottom-full mb-2 z-30 rounded-xl bg-[var(--bg-elevated)] p-1.5 shadow-[var(--shadow-popover)]"
         >
           <div className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-            Mention file
+            {m.composer.mentionHeader}
           </div>
           {mentionFiles.length > 0 ? (
             mentionFiles.map((file, idx) => (
@@ -234,9 +236,7 @@ export const Composer = memo(function Composer({
             ))
           ) : (
             <div className="px-2.5 py-2 text-[12px] text-[var(--ink-muted)]">
-              {mentionLoading
-                ? 'Đang tìm tệp trong dự án...'
-                : `Không có tệp khớp "@${activeMention.query}" trong thư mục hiện tại`}
+              {mentionLoading ? m.composer.mentionLoading : m.composer.mentionEmpty(activeMention.query)}
             </div>
           )}
         </div>
@@ -245,11 +245,11 @@ export const Composer = memo(function Composer({
       {matchingSlash.length > 0 && !(activeMention && activeCwd && !mentionDismissed) && (
         <div
           role="listbox"
-          aria-label="Slash commands"
+          aria-label={m.composer.commandsHeader}
           className="gh-popover-in absolute inset-x-0 bottom-full mb-2 z-30 rounded-xl bg-[var(--bg-elevated)] p-1.5 shadow-[var(--shadow-popover)]"
         >
           <div className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-            Commands & Skills
+            {m.composer.commandsHeader}
           </div>
           {matchingSlash.map((cmd, idx) => (
             <button
@@ -304,7 +304,7 @@ export const Composer = memo(function Composer({
       >
         {dragging && (
           <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-2xl bg-[var(--bg-elevated)]/90 text-[12.5px] font-medium text-[var(--ink-primary)] backdrop-blur-xs">
-            Thả ảnh vào đây để đính kèm
+            {m.composer.dropImagesHint}
           </div>
         )}
 
@@ -323,7 +323,7 @@ export const Composer = memo(function Composer({
                 <span className="max-w-28 truncate">{img.name}</span>
                 <button
                   type="button"
-                  aria-label="Xóa ảnh"
+                  aria-label={m.composer.removeImage}
                   onClick={() => onRemoveImage(i)}
                   className="text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
                 >
@@ -435,7 +435,7 @@ export const Composer = memo(function Composer({
             }
           }}
           rows={1}
-          placeholder="Ask anything, @ to mention, / for actions"
+          placeholder={m.composer.placeholder}
           className="block min-h-[40px] w-full resize-none bg-transparent px-3.5 pt-2.5 pb-1 text-[16px] sm:text-[13.5px] leading-[1.48] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none"
         />
 
@@ -456,8 +456,8 @@ export const Composer = memo(function Composer({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              title="Đính kèm ảnh (hoặc kéo thả / dán Ctrl+V)"
-              aria-label="Đính kèm ảnh"
+              title={m.composer.attachImageTitle}
+              aria-label={m.composer.attachImage}
               className="inline-flex h-8 w-8 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-lg text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
             >
               <Plus className="h-4 w-4" />
@@ -478,7 +478,7 @@ export const Composer = memo(function Composer({
               />
             ) : (
               <span className="inline-flex min-h-[28px] items-center rounded-full px-2.5 text-[12px] text-[var(--ink-muted)] animate-pulse">
-                Đang tải model...
+                {m.composer.loadingModels}
               </span>
             )}
           </div>
@@ -498,8 +498,8 @@ export const Composer = memo(function Composer({
               <button
                 type="button"
                 onClick={toggleVoice}
-                title={listening ? 'Dừng ghi âm' : 'Nhập bằng giọng nói'}
-                aria-label="Nhập bằng giọng nói"
+                title={listening ? m.composer.stopVoice : m.composer.startVoice}
+                aria-label={m.composer.startVoice}
                 className={`inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full transition ${
                   listening
                     ? 'bg-[var(--status-error-bg)] text-[var(--status-error)] animate-pulse'
@@ -514,8 +514,8 @@ export const Composer = memo(function Composer({
               <button
                 type="button"
                 onClick={onCancel}
-                title="Dừng lượt hiện tại"
-                aria-label="Dừng lượt hiện tại"
+                title={m.composer.stopTurn}
+                aria-label={m.composer.stopTurn}
                 className="gh-pressable inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full bg-[#dc2626] text-white hover:bg-[#ef4444]"
               >
                 <Square className="h-2.5 w-2.5 fill-current" />
@@ -523,7 +523,7 @@ export const Composer = memo(function Composer({
             ) : canSend ? (
               <button
                 type="submit"
-                aria-label="Gửi tin nhắn"
+                aria-label={m.composer.sendMessage}
                 className="gh-pressable inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full bg-[#3b82f6] text-white hover:bg-[#60a5fa]"
               >
                 <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.2} />
@@ -532,7 +532,7 @@ export const Composer = memo(function Composer({
               <button
                 type="submit"
                 disabled
-                aria-label="Gửi tin nhắn"
+                aria-label={m.composer.sendMessage}
                 className="inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full bg-[var(--bg-composer-idle-btn)] text-[var(--ink-muted)]"
               >
                 <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.1} />

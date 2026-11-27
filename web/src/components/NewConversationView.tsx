@@ -3,6 +3,7 @@ import { Check, ChevronDown, Folder, GitBranch, Laptop, Monitor } from 'lucide-r
 import { api } from '../api';
 import { FALLBACK_MODE_OPTION } from '../domain/model-catalog';
 import { useDismissible } from '../hooks/useDismissible';
+import { useI18n } from '../i18n';
 import type {
   ConfigOption,
   HubHealthResponse,
@@ -56,6 +57,7 @@ export function NewConversationView({
   onSubmitNew: () => void;
   onOpenUsage?: () => void;
 }) {
+  const { m } = useI18n();
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [hostMenuOpen, setHostMenuOpen] = useState(false);
   const [gitInfo, setGitInfo] = useState<WorkspaceGitInfo | null>(null);
@@ -130,7 +132,7 @@ export function NewConversationView({
     return result;
   }, [health?.defaultConfigOptions, draftConfig]);
 
-  const greetingName = health?.userDisplayName || 'there';
+  const greetingName = health?.userDisplayName || m.newConv.defaultName;
 
   const composerUsageInfo = useMemo(
     () => ({
@@ -172,24 +174,24 @@ export function NewConversationView({
           <BrandMark size={52} subtle />
         </div>
         <h1 className="text-balance text-[23px] sm:text-[28px] font-medium tracking-[-0.028em] leading-[1.22] text-[var(--ink-primary)]">
-          Hey {greetingName}, what should we build today?
+          {m.newConv.greeting(greetingName)}
         </h1>
       </div>
 
-      {/* Official Antigravity Bottom-Balanced Double-Deck Composer Tray (#0d0d11 outer -> #15151a inner) */}
+      {/* Double-Deck Composer Tray */}
       <div className="w-full max-w-[720px] rounded-[16px] border border-[var(--border-subtle)] bg-[var(--bg-composer-tray)] p-1.5 shadow-[var(--composer-halo)]">
-        {/* Top Metadata Strip: This Computer · Project · Local Checkout */}
+        {/* Top Metadata Strip */}
         <div className="flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-2 pt-0.5 pb-1.5 text-[11.5px] sm:text-[12px] text-[var(--ink-secondary)]">
           <div ref={hostMenuRef} className="relative shrink-0">
             <button
               type="button"
               onClick={() => setHostMenuOpen((v) => !v)}
               aria-expanded={hostMenuOpen}
-              title={health?.hostname || 'This Computer'}
+              title={health?.hostname || m.newConv.thisComputer}
               className="gh-pressable-subtle inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
             >
               <Monitor className="h-3.5 w-3.5 opacity-75" />
-              <span className="hidden sm:inline">This Computer</span>
+              <span className="hidden sm:inline">{m.newConv.thisComputer}</span>
               <ChevronDown
                 className={`h-3 w-3 opacity-55 transition-transform duration-150 ${
                   hostMenuOpen ? 'rotate-180' : ''
@@ -205,11 +207,11 @@ export function NewConversationView({
                   </span>
                   <span className="inline-flex items-center gap-1 text-[11px] text-[var(--status-online-dot)]">
                     <span className="h-1.5 w-1.5 rounded-full bg-[var(--status-online-dot)]" />
-                    Local
+                    {m.common.local}
                   </span>
                 </div>
                 <div className="flex justify-between text-[11px] text-[var(--ink-muted)]">
-                  <span>Engine</span>
+                  <span>{m.sidebar.hostEngine}</span>
                   <span className="font-mono text-[var(--ink-secondary)]">
                     agy {health?.agyVersion ?? '—'}
                   </span>
@@ -240,11 +242,11 @@ export function NewConversationView({
             {projectMenuOpen && (
               <div
                 role="listbox"
-                aria-label="Select project"
+                aria-label={m.newConv.selectProject}
                 className="gh-popover-up absolute left-0 bottom-full mb-1.5 z-40 max-h-64 w-64 overflow-y-auto rounded-xl bg-[var(--bg-elevated)] p-1.5 shadow-[var(--shadow-popover)]"
               >
                 <div className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-                  Projects
+                  {m.sidebar.projects}
                 </div>
                 {selectableProjects.map((proj) => {
                   const active = proj.key === selectedProject?.key;
@@ -276,7 +278,7 @@ export function NewConversationView({
 
           {/* Live Git Checkout Indicator */}
           <span
-            title={selectedProject?.path ?? 'Local workspace'}
+            title={selectedProject?.path ?? m.newConv.localWorkspace}
             className="inline-flex min-w-0 items-center gap-1.5 rounded-lg px-1.5 sm:px-2 py-1 text-[var(--ink-muted)]"
           >
             {gitInfo?.isGit ? (
@@ -284,7 +286,9 @@ export function NewConversationView({
             ) : (
               <Laptop className="h-3.5 w-3.5 shrink-0 opacity-75" />
             )}
-            <span className="truncate">{gitInfo?.checkoutLabel || 'Local Checkout'}</span>
+            <span className="truncate">
+              {gitInfo?.isGit ? gitInfo.checkoutLabel : m.newConv.localCheckout}
+            </span>
           </span>
         </div>
 

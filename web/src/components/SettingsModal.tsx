@@ -7,6 +7,8 @@ import {
   Eye,
   FileCheck2,
   Gauge,
+  Globe,
+  Info,
   Keyboard,
   Loader2,
   Lock,
@@ -21,8 +23,10 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../api';
+import { formatUptime } from '../domain/time';
 import { useDismissible } from '../hooks/useDismissible';
 import type { ThemeMode } from '../hooks/useTheme';
+import { type Locale, useI18n } from '../i18n';
 import { copyTextUniversal } from '../lib/nativeBridge';
 import type { HubHealthResponse, HubSettings, UsageSummaryResponse } from '../types';
 import { QrCodeSvg } from './QrCodeSvg';
@@ -30,16 +34,6 @@ import { formatResetCountdown, QuotaRing } from './QuotaRing';
 
 let cachedSettingsUsage: { at: number; data: UsageSummaryResponse } | null = null;
 const SETTINGS_USAGE_TTL_MS = 15_000;
-
-function formatUptime(secs?: number): string {
-  if (!secs || secs < 0) return '—';
-  const h = Math.floor(secs / 3600);
-  const m = Math.floor((secs % 3600) / 60);
-  const s = secs % 60;
-  if (h > 0) return `${h}g ${m}p`;
-  if (m > 0) return `${m}p ${s}s`;
-  return `${s}s`;
-}
 
 export type SettingsSection =
   | 'general'
@@ -86,29 +80,14 @@ function ToggleSwitch({
   );
 }
 
-const PERMISSION_MODES: { value: string; name: string; desc: string }[] = [
-  { value: 'request-review', name: 'Request Review', desc: 'Every command requires approval.' },
-  { value: 'default', name: 'Default', desc: 'Ask before edits and sensitive operations.' },
-  { value: 'accept-edits', name: 'Accept edits', desc: 'Approve workspace file edits without asking.' },
-  { value: 'auto', name: 'Auto', desc: 'Automatically decide if commands run.' },
-  { value: 'plan', name: 'Plan', desc: 'Plan carefully before executing a task.' },
-  { value: 'turbo', name: 'Turbo', desc: 'Run all commands without restrictions.' },
-];
-
-const SHORTCUTS: { keys: string[]; desc: string }[] = [
-  { keys: ['Ctrl', 'K'], desc: 'Mở bảng tìm nhanh phiên và thao tác' },
-  { keys: ['/'], desc: 'Đưa con trỏ thẳng vào ô nhập tin nhắn' },
-  { keys: ['Ctrl', 'N'], desc: 'Mở màn hình New Conversation' },
-  { keys: ['Ctrl', 'B'], desc: 'Ẩn / hiện thanh dự án bên trái' },
-  { keys: ['Ctrl', '.'], desc: 'Mở / đóng bảng Chi tiết & Thay đổi' },
-  { keys: ['Ctrl', ','], desc: 'Mở cửa sổ Cài đặt (Settings)' },
-  { keys: ['Alt', '← / →'], desc: 'Quay lại / đi tiếp lịch sử phiên' },
-  { keys: ['Alt', '↑ / ↓'], desc: 'Nhảy nhanh giữa các lượt hỏi trong phiên' },
-  { keys: ['↑ / ↓'], desc: 'Gọi lại tin nhắn đã gửi (khi ô trống)' },
-  { keys: ['Enter', 'Shift+Enter'], desc: 'Gửi tin nhắn / Xuống dòng' },
-  { keys: ['@', '/'], desc: 'Gắn tệp trong dự án / Gọi lệnh slash & skill' },
-  { keys: ['Esc'], desc: 'Đóng hộp thoại, lightbox hoặc menu đang mở' },
-];
+const PERMISSION_ORDER = [
+  'request-review',
+  'default',
+  'accept-edits',
+  'auto',
+  'plan',
+  'turbo',
+] as const;
 
 function PermissionModeIcon({ value }: { value: string }) {
   const cls = 'h-4 w-4 shrink-0 text-[var(--ink-secondary)]';
@@ -145,6 +124,7 @@ export function SettingsModal({
   onOpenPairModal?: () => void;
   onSync?: () => void;
 }) {
+  const { locale, setLocale, m } = useI18n();
   const [section, setSection] = useState<SettingsSection>(initialSection);
   const [draft, setDraft] = useState<HubSettings>(settings);
   const [savedPulse, setSavedPulse] = useState(false);
@@ -243,17 +223,39 @@ export function SettingsModal({
     savedTimerRef.current = window.setTimeout(() => setSavedPulse(false), 1400);
   };
 
+  const switchLocale = (nextLocale: Locale) => {
+    setLocale(nextLocale);
+    commit({ locale: nextLocale });
+  };
+
   const navItems: { id: SettingsSection; label: string; icon: React.ReactNode }[] = [
-    { id: 'general', label: 'General', icon: <Sliders className="h-3.5 w-3.5" /> },
-    { id: 'models', label: 'Models & Usage', icon: <Cpu className="h-3.5 w-3.5" /> },
-    { id: 'appearance', label: 'Appearance', icon: <Palette className="h-3.5 w-3.5" /> },
-    { id: 'permissions', label: 'Permissions', icon: <Shield className="h-3.5 w-3.5" /> },
-    { id: 'remote', label: 'Remote Control', icon: <Smartphone className="h-3.5 w-3.5" /> },
-    { id: 'shortcuts', label: 'Shortcuts', icon: <Keyboard className="h-3.5 w-3.5" /> },
-    { id: 'performance', label: 'Performance', icon: <Gauge className="h-3.5 w-3.5" /> },
+    { id: 'general', label: m.settings.tabs.general, icon: <Sliders className="h-3.5 w-3.5" /> },
+    { id: 'models', label: m.settings.tabs.models, icon: <Cpu className="h-3.5 w-3.5" /> },
+    { id: 'appearance', label: m.settings.tabs.appearance, icon: <Palette className="h-3.5 w-3.5" /> },
+    { id: 'permissions', label: m.settings.tabs.permissions, icon: <Shield className="h-3.5 w-3.5" /> },
+    { id: 'remote', label: m.settings.tabs.remote, icon: <Smartphone className="h-3.5 w-3.5" /> },
+    { id: 'shortcuts', label: m.settings.tabs.shortcuts, icon: <Keyboard className="h-3.5 w-3.5" /> },
+    { id: 'performance', label: m.settings.tabs.performance, icon: <Gauge className="h-3.5 w-3.5" /> },
+  ];
+
+  const shortcutsList: { keys: string[]; desc: string }[] = [
+    { keys: ['Ctrl', 'K'], desc: m.settings.shortcuts.cmdPalette },
+    { keys: ['/'], desc: m.settings.shortcuts.focusComposer },
+    { keys: ['Ctrl', 'N'], desc: m.settings.shortcuts.newConv },
+    { keys: ['Ctrl', 'B'], desc: m.settings.shortcuts.toggleSidebar },
+    { keys: ['Ctrl', '.'], desc: m.settings.shortcuts.toggleInspector },
+    { keys: ['Ctrl', ','], desc: m.settings.shortcuts.openSettings },
+    { keys: ['Alt', '← / →'], desc: m.settings.shortcuts.navHistory },
+    { keys: ['Alt', '↑ / ↓'], desc: m.settings.shortcuts.jumpTurns },
+    { keys: ['↑ / ↓'], desc: m.settings.shortcuts.promptHistory },
+    { keys: ['Enter', 'Shift+Enter'], desc: m.settings.shortcuts.sendOrNewline },
+    { keys: ['@', '/'], desc: m.settings.shortcuts.mentionOrSlash },
+    { keys: ['Esc'], desc: m.settings.shortcuts.closeOverlay },
   ];
 
   const tunnelCmd = `cloudflared tunnel --url ${window.location.origin}`;
+  const liveModels = health?.defaultConfigOptions?.find((o) => o.id === 'model')?.options ?? [];
+  const liveModelCount = liveModels.length;
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[var(--bg-backdrop)] p-0 sm:p-5 backdrop-blur-xs">
@@ -261,16 +263,17 @@ export function SettingsModal({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Settings"
+        aria-label={m.settings.title}
+        data-settings-dialog
         className="gh-modal-responsive-in relative z-10 flex h-[88dvh] sm:h-[min(600px,86dvh)] w-full max-w-[780px] flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl bg-[var(--bg-elevated)] shadow-[var(--shadow-modal)] sm:flex-row"
       >
-        {/* Left Navigation (Official Antigravity Settings sidebar) */}
-        <div className="relative shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] sm:w-[204px] sm:border-b-0 sm:border-r">
+        {/* Left Navigation */}
+        <div className="relative shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] sm:w-[208px] sm:border-b-0 sm:border-r">
           <div className="mx-auto mt-2 mb-0.5 h-1 w-9 rounded-full bg-[var(--border-strong)] sm:hidden" />
           <nav
             ref={navRef}
             role="tablist"
-            aria-label="Mục cài đặt"
+            aria-label={m.settings.navAria}
             onKeyDown={(e) => {
               const curIdx = navItems.findIndex((n) => n.id === section);
               if (curIdx < 0) return;
@@ -296,7 +299,7 @@ export function SettingsModal({
             className="flex flex-row gap-1 overflow-x-auto p-2 pr-8 sm:flex-col sm:p-3"
           >
             <div className="hidden px-2.5 pb-2 pt-1 text-[12px] font-semibold text-[var(--ink-muted)] sm:block">
-              Settings
+              {m.settings.title}
             </div>
             {navItems.map((item) => {
               const active = section === item.id;
@@ -337,27 +340,63 @@ export function SettingsModal({
               {savedPulse && (
                 <span className="gh-popover-in inline-flex items-center gap-1 rounded-full bg-[var(--diff-add-bg)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--status-success)]">
                   <Check className="h-3 w-3" />
-                  Đã lưu
+                  {m.common.saved}
                 </span>
               )}
             </div>
             <button
               type="button"
               onClick={onClose}
-              aria-label="Đóng cài đặt"
+              aria-label={m.settings.closeAria}
               className="gh-pressable inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-lg text-[var(--ink-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
+          <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
             {section === 'general' && (
               <div className="space-y-4">
+                {/* Language Switcher + Identity */}
                 <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-4 space-y-3.5">
-                  <div className="space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--ink-primary)]">
+                      <Globe className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
+                      <span>{m.settings.general.languageLabel}</span>
+                    </span>
+                    <div
+                      role="group"
+                      aria-label={m.settings.general.languageLabel}
+                      data-locale-switcher
+                      className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-composer)] p-0.5 text-[11.5px]"
+                    >
+                      {(
+                        [
+                          ['vi', m.settings.general.languageVi],
+                          ['en', m.settings.general.languageEn],
+                        ] as const
+                      ).map(([code, label]) => (
+                        <button
+                          key={code}
+                          type="button"
+                          data-locale-option={code}
+                          aria-pressed={locale === code}
+                          onClick={() => switchLocale(code)}
+                          className={`rounded-md px-2.5 py-1 font-medium transition ${
+                            locale === code
+                              ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                              : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1 border-t border-[var(--border-subtle)] pt-3">
                     <label className="block text-[12px] font-medium text-[var(--ink-primary)]">
-                      Tên chào ở màn hình chính
+                      {m.settings.general.greetingName}
                     </label>
                     <input
                       type="text"
@@ -365,9 +404,7 @@ export function SettingsModal({
                       onChange={(e) => setDraft({ ...draft, greetingName: e.target.value })}
                       onBlur={() => commit({ greetingName: draft.greetingName?.trim() || undefined })}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.currentTarget.blur();
-                        }
+                        if (e.key === 'Enter') e.currentTarget.blur();
                       }}
                       placeholder={health?.userDisplayName || 'Hùng'}
                       className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-composer)] px-3 py-1.5 text-[16px] sm:text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
@@ -376,7 +413,7 @@ export function SettingsModal({
 
                   <div className="space-y-1">
                     <label className="block text-[12px] font-medium text-[var(--ink-primary)]">
-                      Tên thiết bị máy chủ
+                      {m.settings.general.deviceAlias}
                     </label>
                     <input
                       type="text"
@@ -384,76 +421,75 @@ export function SettingsModal({
                       onChange={(e) => setDraft({ ...draft, deviceAlias: e.target.value })}
                       onBlur={() => commit({ deviceAlias: draft.deviceAlias?.trim() || undefined })}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.currentTarget.blur();
-                        }
+                        if (e.key === 'Enter') e.currentTarget.blur();
                       }}
-                      placeholder={health?.hostname || 'desktop-pllo4hg'}
+                      placeholder={health?.hostname || 'desktop-host'}
                       className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-composer)] px-3 py-1.5 font-mono text-[16px] sm:text-[12px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
                     />
                   </div>
                 </div>
 
+                {/* Behavior toggles */}
                 <div className="divide-y divide-[var(--border-subtle)] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-4">
-                  <div className="flex items-center justify-between gap-4 py-3.5">
+                  <div className="flex items-center justify-between gap-4 py-3">
                     <div>
                       <div className="text-[12.5px] font-medium text-[var(--ink-primary)]">
-                        Enter để gửi tin nhắn
+                        {m.settings.general.enterToSend}
                       </div>
                       <div className="text-[11.5px] text-[var(--ink-muted)]">
-                        Tắt nếu muốn dùng Ctrl+Enter để gửi và Enter để xuống dòng.
+                        {m.settings.general.enterToSendDesc}
                       </div>
                     </div>
                     <ToggleSwitch
-                      label="Enter để gửi"
+                      label={m.settings.general.enterToSend}
                       checked={draft.enterToSend}
                       onChange={(v) => commit({ enterToSend: v })}
                     />
                   </div>
 
-                  <div className="flex items-center justify-between gap-4 py-3.5">
+                  <div className="flex items-center justify-between gap-4 py-3">
                     <div>
                       <div className="text-[12.5px] font-medium text-[var(--ink-primary)]">
-                        Tự mở cụm thao tác đang chạy
+                        {m.settings.general.autoExpand}
                       </div>
                       <div className="text-[11.5px] text-[var(--ink-muted)]">
-                        Mở sẵn danh sách file Edited / Analyzed khi agent đang thực thi.
+                        {m.settings.general.autoExpandDesc}
                       </div>
                     </div>
                     <ToggleSwitch
-                      label="Tự mở cụm thao tác"
+                      label={m.settings.general.autoExpand}
                       checked={draft.autoExpandActive}
                       onChange={(v) => commit({ autoExpandActive: v })}
                     />
                   </div>
 
-                  <div className="flex items-center justify-between gap-4 py-3.5">
+                  <div className="flex items-center justify-between gap-4 py-3">
                     <div>
                       <div className="text-[12.5px] font-medium text-[var(--ink-primary)]">
-                        Mở sẵn Thought process
+                        {m.settings.general.showThoughts}
                       </div>
                       <div className="text-[11.5px] text-[var(--ink-muted)]">
-                        Tự bung chuỗi suy luận trong các bước đã hoàn thành.
+                        {m.settings.general.showThoughtsDesc}
                       </div>
                     </div>
                     <ToggleSwitch
-                      label="Mở sẵn Thought process"
+                      label={m.settings.general.showThoughts}
                       checked={draft.showThoughtsByDefault}
                       onChange={(v) => commit({ showThoughtsByDefault: v })}
                     />
                   </div>
 
-                  <div className="flex items-center justify-between gap-4 py-3.5">
+                  <div className="flex items-center justify-between gap-4 py-3">
                     <div>
                       <div className="text-[12.5px] font-medium text-[var(--ink-primary)]">
-                        Âm báo khi agent hoàn thành
+                        {m.settings.general.soundNotify}
                       </div>
                       <div className="text-[11.5px] text-[var(--ink-muted)]">
-                        Phát một tiếng chuông nhẹ khi lượt chạy kết thúc hoặc cần duyệt lệnh.
+                        {m.settings.general.soundNotifyDesc}
                       </div>
                     </div>
                     <ToggleSwitch
-                      label="Âm báo hoàn thành"
+                      label={m.settings.general.soundNotify}
                       checked={draft.soundNotifications}
                       onChange={(v) => commit({ soundNotifications: v })}
                     />
@@ -472,46 +508,51 @@ export function SettingsModal({
                 totalIn + totalCached > 0
                   ? Math.round((totalCached / (totalIn + totalCached)) * 100)
                   : 0;
-              const rows = (usage?.models ?? []).filter((m) =>
-                is5h ? m.calls5h > 0 || m.cachedQuotaPct != null : m.calls7d > 0 || m.cachedQuotaPct != null
+              const rows = (usage?.models ?? []).filter((mod) =>
+                is5h ? mod.calls5h > 0 || mod.cachedQuotaPct != null : mod.calls7d > 0 || mod.cachedQuotaPct != null
               );
               const maxOut = Math.max(
                 1,
-                ...rows.map((m) => (is5h ? m.outputTokens5h : m.outputTokens7d))
+                ...rows.map((mod) => (is5h ? mod.outputTokens5h : mod.outputTokens7d))
               );
-              const tierLabel = usage?.planName ?? health?.accountTier?.name ?? 'Antigravity Account';
+              const tierLabel = usage?.planName ?? health?.accountTier?.name ?? 'Antigravity';
               const tierCode = usage?.planTier ?? health?.accountTier?.id;
-              const liveModels =
-                health?.defaultConfigOptions?.find((o) => o.id === 'model')?.options ?? [];
-              const liveModelCount = liveModels.length;
+              const variantCount = health?.availableModels?.length ?? liveModelCount;
+              const sumPoolCalls7d = Math.max(
+                1,
+                (usage?.pools ?? []).reduce((acc, p) => acc + p.calls7d, 0)
+              );
+              const sumPoolCalls5h = Math.max(
+                1,
+                (usage?.pools ?? []).reduce((acc, p) => acc + p.calls5h, 0)
+              );
 
               return (
                 <div className="space-y-4" data-models-usage-panel>
-                  {/* Subscription Plan + Live Account Catalog Header */}
+                  {/* Subscription Plan Header (clean, zero raw SKU clutter) */}
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-4">
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
                         <Sparkles className="h-4 w-4 text-[var(--status-success)]" />
-                        <span className="text-[14px] font-semibold text-[var(--ink-primary)]">
+                        <span
+                          title={tierCode ?? undefined}
+                          className="text-[14px] font-semibold text-[var(--ink-primary)]"
+                        >
                           {tierLabel}
                         </span>
-                        {tierCode && (
-                          <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-hover)] px-2 py-0.5 font-mono text-[10.5px] text-[var(--ink-muted)]">
-                            {tierCode}
-                          </span>
-                        )}
                       </div>
                       <div className="text-[12px] text-[var(--ink-muted)] tabular-nums">
                         {liveModelCount > 0 && (
                           <>
-                            <span className="font-mono font-medium text-[var(--ink-primary)]">
-                              {liveModelCount}
-                            </span>{' '}
-                            models ({health?.availableModels?.length ?? liveModelCount} variants)
+                            <span
+                              title={m.settings.models.variantsHint(variantCount)}
+                              className="font-medium text-[var(--ink-secondary)]"
+                            >
+                              {m.settings.models.modelsAvailable(liveModelCount)}
+                            </span>
                             {' · '}
                           </>
                         )}
-                        Engine{' '}
                         <span className="font-mono text-[var(--ink-secondary)]">
                           agy {health?.agyVersion ?? '—'}
                         </span>
@@ -529,7 +570,7 @@ export function SettingsModal({
                               : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                           }`}
                         >
-                          5h Rolling
+                          {m.settings.models.window5h}
                         </button>
                         <button
                           type="button"
@@ -540,15 +581,15 @@ export function SettingsModal({
                               : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                           }`}
                         >
-                          Weekly (7d)
+                          {m.settings.models.window7d}
                         </button>
                       </div>
 
                       <button
                         type="button"
                         onClick={() => fetchUsage(true)}
-                        title="Làm mới số liệu"
-                        aria-label="Làm mới số liệu usage"
+                        title={m.settings.models.refreshTitle}
+                        aria-label={m.settings.models.refreshAria}
                         className="gh-pressable inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-composer)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
                       >
                         <RefreshCw className={`h-3.5 w-3.5 ${usageLoading ? 'animate-spin' : ''}`} />
@@ -556,7 +597,7 @@ export function SettingsModal({
                     </div>
                   </div>
 
-                  {/* Antigravity Two-Pool Quota Overview (`Gemini Models` & `Claude and GPT models`) */}
+                  {/* Two-Pool Overview (Honest: real QuotaRing ONLY when cloud % exists; proportional bar when local-only) */}
                   {usageLoading && !usage ? (
                     <>
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -588,65 +629,112 @@ export function SettingsModal({
                       {usage?.pools && usage.pools.length > 0 && (
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                           {usage.pools.map((pool) => {
-                            const pct7d =
-                              pool.quotaPct7d ??
-                              (pool.calls7d === 0
-                                ? 100
-                                : Math.max(72, Math.round(100 - Math.min(26, Math.log10(pool.calls7d + 1) * 7))));
-                            const pct5h =
-                              pool.quotaPct5h ??
-                              (pool.calls5h === 0
-                                ? 100
-                                : Math.max(72, Math.round(100 - Math.min(26, Math.log10(pool.calls5h + 1) * 7))));
-                            const reset7d = formatResetCountdown(pool.resetAt7d);
-                            const reset5h = formatResetCountdown(pool.resetAt5h);
+                            const poolTitle =
+                              pool.poolId === 'gemini'
+                                ? m.settings.models.poolGemini
+                                : pool.poolId === 'claude_gpt'
+                                  ? m.settings.models.poolClaudeGpt
+                                  : pool.label;
+                            const reset7d = formatResetCountdown(pool.resetAt7d, locale);
+                            const reset5h = formatResetCountdown(pool.resetAt5h, locale);
+                            const share7d =
+                              pool.calls7d > 0
+                                ? Math.max(4, Math.round((pool.calls7d / sumPoolCalls7d) * 100))
+                                : 0;
+                            const share5h =
+                              pool.calls5h > 0
+                                ? Math.max(4, Math.round((pool.calls5h / sumPoolCalls5h) * 100))
+                                : 0;
+
                             return (
                               <div
                                 key={pool.poolId}
                                 className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3.5 space-y-2.5"
                               >
                                 <div className="text-[13px] font-semibold text-[var(--ink-primary)]">
-                                  {pool.label}
+                                  {poolTitle}
                                 </div>
 
-                                <div className="flex items-center justify-between gap-2 text-[12px]">
-                                  <div>
-                                    <div className="text-[var(--ink-secondary)]">Weekly limit</div>
-                                    <div className="text-[11px] text-[var(--ink-muted)] tabular-nums">
-                                      {reset7d ??
-                                        (pool.calls7d > 0
-                                          ? `${formatTokensCompact(pool.outputTokens7d)} out`
-                                          : 'Không có lượt gọi')}
+                                <div className="space-y-1.5 text-[12px]">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div>
+                                      <div className="text-[var(--ink-secondary)]">
+                                        {pool.quotaPct7d != null
+                                          ? m.composer.weeklyLimit
+                                          : m.composer.past7d}
+                                      </div>
+                                      <div className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+                                        {reset7d ??
+                                          (pool.calls7d > 0
+                                            ? m.composer.generatedTokensShort(
+                                                formatTokensCompact(pool.outputTokens7d)
+                                              )
+                                            : m.composer.noCallsYet)}
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                      <span className="font-mono text-[11.5px] tabular-nums text-[var(--ink-primary)]">
+                                        {pool.quotaPct7d != null
+                                          ? m.composer.pctLeft(pool.quotaPct7d)
+                                          : m.composer.callsCount(pool.calls7d)}
+                                      </span>
+                                      {pool.quotaPct7d != null && (
+                                        <QuotaRing pct={pool.quotaPct7d} size={20} />
+                                      )}
                                     </div>
                                   </div>
-                                  <div className="flex items-center gap-2">
-                                    <span className="font-mono text-[11.5px] tabular-nums text-[var(--ink-primary)]">
-                                      {pool.quotaPct7d != null
-                                        ? `${pool.quotaPct7d}% left`
-                                        : `${pool.calls7d.toLocaleString()} calls`}
-                                    </span>
-                                    <QuotaRing pct={pct7d} size={20} />
-                                  </div>
+                                  {pool.quotaPct7d == null && (
+                                    <div
+                                      data-local-activity-bar
+                                      className="h-1 w-full overflow-hidden rounded-full bg-[var(--bg-active)]"
+                                    >
+                                      <div
+                                        style={{ width: `${share7d}%` }}
+                                        className="h-full rounded-full bg-[var(--status-success)]/75 transition-all duration-300"
+                                      />
+                                    </div>
+                                  )}
                                 </div>
 
-                                <div className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)]/70 pt-2 text-[12px]">
-                                  <div>
-                                    <div className="text-[var(--ink-secondary)]">5h limit</div>
-                                    <div className="text-[11px] text-[var(--ink-muted)] tabular-nums">
-                                      {reset5h ??
-                                        (pool.calls5h > 0
-                                          ? `${formatTokensCompact(pool.outputTokens5h)} out`
-                                          : 'Không có lượt gọi')}
+                                <div className="space-y-1.5 border-t border-[var(--border-subtle)]/70 pt-2 text-[12px]">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div>
+                                      <div className="text-[var(--ink-secondary)]">
+                                        {pool.quotaPct5h != null
+                                          ? m.composer.fiveHourLimit
+                                          : m.composer.past5h}
+                                      </div>
+                                      <div className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+                                        {reset5h ??
+                                          (pool.calls5h > 0
+                                            ? m.composer.generatedTokensShort(
+                                                formatTokensCompact(pool.outputTokens5h)
+                                              )
+                                            : m.composer.noCallsYet)}
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                      <span className="font-mono text-[11.5px] tabular-nums text-[var(--ink-primary)]">
+                                        {pool.quotaPct5h != null
+                                          ? m.composer.pctLeft(pool.quotaPct5h)
+                                          : m.composer.callsCount(pool.calls5h)}
+                                      </span>
+                                      {pool.quotaPct5h != null && (
+                                        <QuotaRing pct={pool.quotaPct5h} size={20} />
+                                      )}
                                     </div>
                                   </div>
-                                  <div className="flex items-center gap-2">
-                                    <span className="font-mono text-[11.5px] tabular-nums text-[var(--ink-primary)]">
-                                      {pool.quotaPct5h != null
-                                        ? `${pool.quotaPct5h}% left`
-                                        : `${pool.calls5h.toLocaleString()} calls`}
-                                    </span>
-                                    <QuotaRing pct={pct5h} size={20} />
-                                  </div>
+                                  {pool.quotaPct5h == null && (
+                                    <div
+                                      data-local-activity-bar
+                                      className="h-1 w-full overflow-hidden rounded-full bg-[var(--bg-active)]"
+                                    >
+                                      <div
+                                        style={{ width: `${share5h}%` }}
+                                        className="h-full rounded-full bg-[var(--status-success)]/75 transition-all duration-300"
+                                      />
+                                    </div>
+                                  )}
                                 </div>
                               </div>
                             );
@@ -654,29 +742,41 @@ export function SettingsModal({
                         </div>
                       )}
 
-                      {/* 4 KPI Summary Cards */}
+                      {/* 4 Clear KPI Tiles */}
                       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                         <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3">
-                          <div className="text-[11px] text-[var(--ink-muted)]">Model Calls</div>
+                          <div className="text-[11px] text-[var(--ink-muted)]">
+                            {m.settings.models.callsMetric}
+                          </div>
                           <div className="mt-1 font-mono text-[15px] font-semibold tabular-nums text-[var(--ink-primary)]">
-                            {totalCalls.toLocaleString()}
+                            {totalCalls.toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-US')}
                           </div>
                         </div>
                         <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3">
-                          <div className="text-[11px] text-[var(--ink-muted)]">Output Tokens</div>
+                          <div className="text-[11px] text-[var(--ink-muted)]">
+                            {m.settings.models.generatedMetric}
+                          </div>
                           <div className="mt-1 font-mono text-[15px] font-semibold tabular-nums text-[var(--ink-primary)]">
                             {formatTokensCompact(totalOut)}
                           </div>
                         </div>
                         <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3">
-                          <div className="text-[11px] text-[var(--ink-muted)]">Input Tokens</div>
+                          <div className="text-[11px] text-[var(--ink-muted)]">
+                            {m.settings.models.inputMetric}
+                          </div>
                           <div className="mt-1 font-mono text-[15px] font-semibold tabular-nums text-[var(--ink-primary)]">
                             {formatTokensCompact(totalIn)}
                           </div>
                         </div>
-                        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3">
-                          <div className="text-[11px] text-[var(--ink-muted)]">Cache Hit Rate</div>
-                          <div className="mt-1 font-mono text-[15px] font-semibold tabular-nums text-[var(--status-online-dot)]">
+                        <div
+                          title={m.settings.models.cacheReuseTip}
+                          className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3"
+                        >
+                          <div className="flex items-center gap-1 text-[11px] text-[var(--ink-muted)]">
+                            <span>{m.settings.models.cacheReuseMetric}</span>
+                            <Info className="h-3 w-3 opacity-65" />
+                          </div>
+                          <div className="mt-1 font-mono text-[15px] font-semibold tabular-nums text-[var(--status-success)]">
                             {cacheHitPct}%
                           </div>
                         </div>
@@ -684,11 +784,13 @@ export function SettingsModal({
                     </>
                   )}
 
-                  {/* Per-Model Dynamic Breakdown */}
+                  {/* Per-Model Breakdown (clean primary numbers, details on hover) */}
                   <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-4 space-y-3">
                     <div className="flex items-center justify-between">
                       <div className="text-[12.5px] font-semibold text-[var(--ink-primary)]">
-                        Mức dùng theo từng Model ({is5h ? 'Cửa sổ 5 giờ' : '7 ngày qua'})
+                        {m.settings.models.usageByModel(
+                          is5h ? m.settings.models.window5h : m.settings.models.window7d
+                        )}
                       </div>
                       {usageLoading && (
                         <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--ink-muted)]" />
@@ -705,29 +807,39 @@ export function SettingsModal({
                         ))}
                       </div>
                     ) : rows.length === 0 ? (
-                      <div className="py-4 text-center text-[12px] text-[var(--ink-muted)]">
-                        Chưa ghi nhận lượt gọi model nào trong {is5h ? '5 giờ' : '7 ngày'} gần nhất.
-                      </div>
+                      <p className="text-[12px] text-[var(--ink-muted)]">
+                        {m.settings.models.noActivityInWindow}
+                      </p>
                     ) : (
                       <div className="space-y-3">
-                        {rows.map((m) => {
-                          const calls = is5h ? m.calls5h : m.calls7d;
-                          const inTok = is5h ? m.inputTokens5h : m.inputTokens7d;
-                          const cacheTok = is5h ? m.cachedTokens5h : m.cachedTokens7d;
-                          const outTok = is5h ? m.outputTokens5h : m.outputTokens7d;
+                        {rows.map((mod) => {
+                          const calls = is5h ? mod.calls5h : mod.calls7d;
+                          const inTok = is5h ? mod.inputTokens5h : mod.inputTokens7d;
+                          const cacheTok = is5h ? mod.cachedTokens5h : mod.cachedTokens7d;
+                          const outTok = is5h ? mod.outputTokens5h : mod.outputTokens7d;
                           const barPct =
-                            m.cachedQuotaPct != null
-                              ? m.cachedQuotaPct
+                            mod.cachedQuotaPct != null
+                              ? mod.cachedQuotaPct
                               : Math.max(6, Math.round((outTok / maxOut) * 100));
                           return (
-                            <div key={m.modelKey} className="space-y-1.5">
+                            <div
+                              key={mod.modelKey}
+                              title={m.settings.models.modelHoverDetail(
+                                formatTokensCompact(inTok),
+                                formatTokensCompact(cacheTok)
+                              )}
+                              className="space-y-1.5"
+                            >
                               <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
                                 <span className="font-medium text-[var(--ink-primary)]">
-                                  {m.displayName}
+                                  {mod.displayName}
                                 </span>
                                 <span className="font-mono text-[11px] tabular-nums text-[var(--ink-secondary)]">
-                                  {calls.toLocaleString()} calls · out {formatTokensCompact(outTok)} · in {formatTokensCompact(inTok)} · cache {formatTokensCompact(cacheTok)}
-                                  {m.cachedQuotaPct != null ? ` · quota ${m.cachedQuotaPct}%` : ''}
+                                  {m.composer.callsCount(calls)} ·{' '}
+                                  {m.settings.models.generatedShort(formatTokensCompact(outTok))}
+                                  {mod.cachedQuotaPct != null
+                                    ? ` · ${m.settings.models.quotaPctShort(mod.cachedQuotaPct)}`
+                                    : ''}
                                 </span>
                               </div>
                               <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-active)]">
@@ -743,34 +855,49 @@ export function SettingsModal({
                     )}
                   </div>
 
-                  {/* Live Dynamic Account Model Catalog Chips */}
+                  {/* Available Models Chips */}
                   {liveModels.length > 0 && (
                     <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3.5 space-y-2">
                       <div className="flex items-center justify-between text-[12px]">
                         <span className="font-semibold text-[var(--ink-primary)]">
-                          Catalog động của tài khoản hiện tại
+                          {m.settings.models.availableModelsTitle}
                         </span>
                         <span className="font-mono text-[11px] tabular-nums text-[var(--ink-muted)]">
-                          {liveModels.length} models · {health?.availableModels?.length ?? liveModels.length} variants
+                          {m.settings.models.modelsAvailable(liveModels.length)}
                         </span>
                       </div>
                       <div className="flex flex-wrap gap-1.5">
-                        {liveModels.map((m) => (
+                        {liveModels.map((mod) => (
                           <span
-                            key={m.value}
-                            title={m.value}
+                            key={mod.value}
+                            title={mod.value}
                             className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-code-block)] px-2 py-0.5 text-[11px] text-[var(--ink-secondary)]"
                           >
-                            {m.name}
+                            {mod.name}
                           </span>
                         ))}
                       </div>
                     </div>
                   )}
 
-                  <p className="text-[11.5px] leading-relaxed text-[var(--ink-muted)]">
-                    Gói tài khoản (<strong className="font-medium text-[var(--ink-secondary)]">{tierLabel}</strong>) và danh sách model được đồng bộ động trực tiếp từ tài khoản <code className="font-mono text-[var(--ink-code-inline)]">agy</code> đang đăng nhập. Thống kê theo nhóm <strong className="font-medium text-[var(--ink-secondary)]">Gemini Models</strong> và <strong className="font-medium text-[var(--ink-secondary)]">Claude and GPT models</strong> được tính từ nhật ký thực tế 5 giờ và 7 ngày trên máy bạn; tỷ lệ <code className="font-mono text-[var(--ink-code-inline)]">% left</code> cloud của Google hiện chỉ hiển thị trong Desktop app hoặc lệnh <code className="font-mono text-[var(--ink-code-inline)]">/usage</code> của CLI.
-                  </p>
+                  {/* Minimal single-line source note (Say Less, Do More) */}
+                  <div className="flex items-center gap-1.5 text-[11.5px] text-[var(--ink-muted)]">
+                    <span
+                      title={
+                        usage?.cloudQuotaAvailable
+                          ? undefined
+                          : m.settings.models.sourceFooterLocalTip
+                      }
+                      className="inline-flex items-center gap-1.5"
+                    >
+                      <Info className="h-3.5 w-3.5 shrink-0 opacity-70" />
+                      <span>
+                        {usage?.cloudQuotaAvailable
+                          ? m.settings.models.sourceFooterCloud
+                          : m.settings.models.sourceFooterLocal}
+                      </span>
+                    </span>
+                  </div>
                 </div>
               );
             })()}
@@ -779,19 +906,19 @@ export function SettingsModal({
               <div className="space-y-4">
                 <div className="space-y-2">
                   <div className="text-[12px] font-medium text-[var(--ink-secondary)]">
-                    Chủ đề giao diện
+                    {m.settings.appearance.themeLabel}
                   </div>
                   <div className="grid grid-cols-2 gap-3">
-                    {(['dark', 'light'] as const).map((m) => {
-                      const active = theme === m;
-                      const isDarkCard = m === 'dark';
+                    {(['dark', 'light'] as const).map((mode) => {
+                      const active = theme === mode;
+                      const isDarkCard = mode === 'dark';
                       return (
                         <button
-                          key={m}
+                          key={mode}
                           type="button"
                           onClick={() => {
-                            onChangeTheme(m);
-                            commit({ theme: m });
+                            onChangeTheme(mode);
+                            commit({ theme: mode });
                           }}
                           className={`gh-pressable-subtle rounded-xl border p-3 text-left transition ${
                             active
@@ -799,7 +926,6 @@ export function SettingsModal({
                               : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 hover:border-[var(--border-strong)]'
                           }`}
                         >
-                          {/* Miniature GravityHub window preview */}
                           <div
                             className={`mb-2.5 flex h-14 overflow-hidden rounded-lg border p-1 gap-1 ${
                               isDarkCard
@@ -834,12 +960,16 @@ export function SettingsModal({
                           </div>
                           <div className="flex items-center justify-between">
                             <div className="text-[13px] font-semibold text-[var(--ink-primary)]">
-                              {isDarkCard ? 'Obsidian Dark' : 'Paper Light'}
+                              {isDarkCard
+                                ? m.settings.appearance.darkName
+                                : m.settings.appearance.lightName}
                             </div>
                             {active && <Check className="h-3.5 w-3.5 text-[#3b82f6]" />}
                           </div>
                           <div className="text-[11.5px] text-[var(--ink-muted)]">
-                            {isDarkCard ? 'Nền tối #070708 chuẩn Antigravity' : 'Nền sáng rõ nét đọc ban ngày'}
+                            {isDarkCard
+                              ? m.settings.appearance.darkDesc
+                              : m.settings.appearance.lightDesc}
                           </div>
                         </button>
                       );
@@ -849,19 +979,20 @@ export function SettingsModal({
 
                 <div className="space-y-2">
                   <div className="text-[12px] font-medium text-[var(--ink-secondary)]">
-                    Cỡ chữ & mật độ hiển thị
+                    {m.settings.appearance.fontScaleLabel}
                   </div>
                   <div className="grid grid-cols-3 gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-1.5">
                     {(
                       [
-                        ['compact', 'Gọn', 'text-[11.5px]'],
-                        ['default', 'Mặc định', 'text-[13px]'],
-                        ['comfortable', 'Thoải mái', 'text-[14.5px]'],
+                        ['compact', m.settings.appearance.scaleCompact, 'text-[11.5px]'],
+                        ['default', m.settings.appearance.scaleDefault, 'text-[13px]'],
+                        ['comfortable', m.settings.appearance.scaleComfortable, 'text-[14.5px]'],
                       ] as const
                     ).map(([sc, label, sampleCls]) => (
                       <button
                         key={sc}
                         type="button"
+                        data-font-scale-btn={sc}
                         onClick={() => commit({ fontScale: sc })}
                         className={`gh-pressable-subtle flex flex-col items-center gap-0.5 rounded-lg py-2 font-medium transition ${
                           draft.fontScale === sc
@@ -875,26 +1006,26 @@ export function SettingsModal({
                     ))}
                   </div>
 
-                  {/* Live typography rhythm preview using real --prose-size / --code-size tokens */}
+                  {/* Live typography rhythm preview */}
                   <div
                     data-appearance-preview
                     className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 space-y-1.5"
                   >
                     <div className="text-[10.5px] font-medium uppercase tracking-wider text-[var(--ink-muted)]">
-                      Xem trước nhịp đọc
+                      {m.settings.appearance.previewTitle}
                     </div>
                     <p
                       className="m-0 text-[var(--ink-body)]"
                       style={{ fontSize: 'var(--prose-size)', lineHeight: 'var(--prose-leading)' }}
                     >
-                      Đã tối ưu xong cache nén sẵn trong{' '}
+                      {m.settings.appearance.previewBeforeCode}{' '}
                       <code
                         className="rounded bg-[var(--bg-inline-code)] px-1 py-0.5 font-mono text-[var(--ink-code-inline)]"
                         style={{ fontSize: 'var(--code-size)' }}
                       >
                         handlers.rs
                       </code>{' '}
-                      và giữ nguyên nhịp chữ tiếng Việt có dấu rõ nét.
+                      {m.settings.appearance.previewAfterCode}
                     </p>
                   </div>
                 </div>
@@ -903,17 +1034,16 @@ export function SettingsModal({
 
             {section === 'permissions' && (
               <div className="space-y-2.5">
-                <p className="text-[12px] text-[var(--ink-muted)]">
-                  Chế độ Local Permissions mặc định áp dụng khi tạo phiên mới từ GravityHub.
-                </p>
+                <p className="text-[12px] text-[var(--ink-muted)]">{m.settings.permissions.intro}</p>
                 <div className="space-y-1.5">
-                  {PERMISSION_MODES.map((pm) => {
-                    const selected = draft.defaultMode === pm.value;
+                  {PERMISSION_ORDER.map((val) => {
+                    const pm = m.permissions[val];
+                    const selected = draft.defaultMode === val;
                     return (
                       <button
-                        key={pm.value}
+                        key={val}
                         type="button"
-                        onClick={() => commit({ defaultMode: pm.value })}
+                        onClick={() => commit({ defaultMode: val })}
                         className={`gh-pressable-subtle flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition ${
                           selected
                             ? 'border-[#3b82f6] bg-[var(--bg-active)]'
@@ -922,7 +1052,7 @@ export function SettingsModal({
                       >
                         <div className="flex items-start gap-2.5">
                           <span className="mt-0.5">
-                            <PermissionModeIcon value={pm.value} />
+                            <PermissionModeIcon value={val} />
                           </span>
                           <div>
                             <div className="text-[12.5px] font-semibold text-[var(--ink-primary)]">
@@ -945,10 +1075,10 @@ export function SettingsModal({
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3.5">
                     <div className="min-w-0">
                       <div className="text-[13px] font-semibold text-[var(--ink-primary)]">
-                        Ứng dụng GravityHub cho iOS
+                        {m.settings.remote.iosCardTitle}
                       </div>
                       <div className="text-[11.5px] text-[var(--ink-muted)]">
-                        Cắm cáp USB, đăng nhập Apple ID và cài trực tiếp bản app native lên iPhone.
+                        {m.settings.remote.iosCardDesc}
                       </div>
                     </div>
                     <button
@@ -960,7 +1090,7 @@ export function SettingsModal({
                       className="gh-pressable inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[var(--cta-fill)] px-3 py-1.5 text-[12px] font-medium text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)]"
                     >
                       <Usb className="h-3.5 w-3.5" />
-                      <span>Mở bộ cài iOS</span>
+                      <span>{m.settings.remote.openIosInstaller}</span>
                     </button>
                   </div>
                 )}
@@ -969,10 +1099,10 @@ export function SettingsModal({
                   <div className="flex-1 space-y-2.5">
                     <div>
                       <div className="text-[13px] font-semibold text-[var(--ink-primary)]">
-                        Remote Control (Phone / LAN / Tunnel)
+                        {m.settings.remote.qrCardTitle}
                       </div>
                       <div className="text-[11.5px] text-[var(--ink-muted)]">
-                        Quét mã QR bằng điện thoại để ghép nối tự động qua cookie HttpOnly.
+                        {m.settings.remote.qrCardDesc}
                       </div>
                     </div>
 
@@ -988,7 +1118,7 @@ export function SettingsModal({
                                 : 'border-[var(--border-subtle)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                             }`}
                           >
-                            HTTPS Tunnel
+                            {m.settings.remote.httpsTunnel}
                           </button>
                         )}
                         {lanOrigin && (
@@ -1001,7 +1131,7 @@ export function SettingsModal({
                                 : 'border-[var(--border-subtle)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                             }`}
                           >
-                            LAN Wi-Fi
+                            {m.settings.remote.lanWifi}
                           </button>
                         )}
                       </div>
@@ -1009,7 +1139,7 @@ export function SettingsModal({
 
                     <div className="space-y-1">
                       <label className="block text-[11px] font-medium text-[var(--ink-muted)]">
-                        Địa chỉ truy cập (tự nhận HTTPS Tunnel / LAN hoặc dán link thủ công)
+                        {m.settings.remote.accessUrlLabel}
                       </label>
                       <input
                         type="url"
@@ -1033,7 +1163,9 @@ export function SettingsModal({
                       className="gh-pressable inline-flex items-center gap-1.5 rounded-lg bg-[var(--cta-fill)] px-3 py-1.5 text-[12px] font-medium text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)] disabled:opacity-40"
                     >
                       {copiedLink ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                      <span>{copiedLink ? 'Đã chép liên kết ghép nối' : 'Copy pair link'}</span>
+                      <span>
+                        {copiedLink ? m.common.copiedLink : m.settings.remote.copyPairLink}
+                      </span>
                     </button>
                   </div>
 
@@ -1042,7 +1174,7 @@ export function SettingsModal({
                       <QrCodeSvg value={pairUrl} />
                     ) : (
                       <div className="flex h-[140px] w-[140px] items-center justify-center text-[11px] text-neutral-500">
-                        Đang tạo QR...
+                        {m.settings.remote.generatingQr}
                       </div>
                     )}
                   </div>
@@ -1050,7 +1182,7 @@ export function SettingsModal({
 
                 <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-code-block)] p-3.5 space-y-1.5">
                   <div className="flex items-center justify-between text-[11.5px] text-[var(--ink-muted)]">
-                    <span>Mở đường hầm HTTPS nhanh ra điện thoại 4G/5G</span>
+                    <span>{m.settings.remote.tunnelCmdLabel}</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -1062,8 +1194,12 @@ export function SettingsModal({
                       }}
                       className="inline-flex items-center gap-1 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                     >
-                      {copiedCmd ? <Check className="h-3 w-3 text-[var(--status-success)]" /> : <Copy className="h-3 w-3" />}
-                      <span>{copiedCmd ? 'Đã chép' : 'Chép lệnh'}</span>
+                      {copiedCmd ? (
+                        <Check className="h-3 w-3 text-[var(--status-success)]" />
+                      ) : (
+                        <Copy className="h-3 w-3" />
+                      )}
+                      <span>{copiedCmd ? m.common.copied : m.settings.remote.copyCmd}</span>
                     </button>
                   </div>
                   <pre className="m-0 overflow-x-auto font-mono text-[11.5px] text-[var(--ink-code-inline)]">
@@ -1075,7 +1211,7 @@ export function SettingsModal({
 
             {section === 'shortcuts' && (
               <div className="divide-y divide-[var(--border-subtle)] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-4">
-                {SHORTCUTS.map((sc) => (
+                {shortcutsList.map((sc) => (
                   <div key={sc.desc} className="flex items-center justify-between gap-4 py-2.5">
                     <span className="text-[12.5px] text-[var(--ink-body)]">{sc.desc}</span>
                     <span className="inline-flex shrink-0 items-center gap-1">
@@ -1097,44 +1233,61 @@ export function SettingsModal({
               <div className="space-y-4">
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                   <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3">
-                    <div className="text-[11px] text-[var(--ink-muted)]">WebSocket</div>
-                    <div className="mt-1 flex items-center gap-1.5 font-mono text-[13px] font-semibold text-[var(--ink-primary)]">
+                    <div className="text-[11px] text-[var(--ink-muted)]">
+                      {m.settings.performance.realtime}
+                    </div>
+                    <div className="mt-1 flex items-center gap-1.5 text-[13px] font-semibold text-[var(--ink-primary)]">
                       <span
                         className={`h-2 w-2 rounded-full ${
                           wsConnected ? 'bg-[var(--status-success)]' : 'bg-[var(--status-error)]'
                         }`}
                       />
-                      <span>{wsConnected ? 'Live' : 'Reconnecting'}</span>
+                      <span>{wsConnected ? m.common.online : m.common.reconnecting}</span>
                     </div>
                   </div>
                   <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3">
-                    <div className="text-[11px] text-[var(--ink-muted)]">Uptime máy chủ</div>
+                    <div className="text-[11px] text-[var(--ink-muted)]">
+                      {m.settings.performance.uptime}
+                    </div>
                     <div className="mt-1 font-mono text-[13px] font-semibold tabular-nums text-[var(--ink-primary)]">
-                      {formatUptime(health?.uptimeSecs)}
+                      {formatUptime(health?.uptimeSecs, locale)}
                     </div>
                   </div>
                   <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3">
-                    <div className="text-[11px] text-[var(--ink-muted)]">Phiên quản lý</div>
-                    <div className="mt-1 font-mono text-[13px] font-semibold tabular-nums text-[var(--ink-primary)]">
-                      {health ? `${health.activeSessions} chạy / ${health.totalSessions}` : '—'}
+                    <div className="text-[11px] text-[var(--ink-muted)]">
+                      {m.settings.performance.conversations}
+                    </div>
+                    <div className="mt-1 flex items-baseline gap-1.5 font-mono text-[13px] font-semibold tabular-nums text-[var(--ink-primary)]">
+                      <span>{health ? health.totalSessions : '—'}</span>
+                      {health && (
+                        <span className="font-sans text-[11px] font-normal text-[var(--ink-muted)]">
+                          ({m.settings.performance.runningCount(health.activeSessions)})
+                        </span>
+                      )}
                     </div>
                   </div>
                   <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3">
-                    <div className="text-[11px] text-[var(--ink-muted)]">Engine</div>
+                    <div className="text-[11px] text-[var(--ink-muted)]">
+                      {m.settings.performance.storageEngine}
+                    </div>
                     <div className="mt-1 font-mono text-[13px] font-semibold text-[var(--ink-primary)]">
-                      Rust + SQLite WAL
+                      SQLite WAL
                     </div>
                   </div>
                   <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3">
-                    <div className="text-[11px] text-[var(--ink-muted)]">Antigravity ACP</div>
+                    <div className="text-[11px] text-[var(--ink-muted)]">
+                      {m.settings.performance.agentEngine}
+                    </div>
                     <div className="mt-1 font-mono text-[13px] font-semibold text-[var(--ink-primary)]">
                       agy {health?.agyVersion ?? '—'}
                     </div>
                   </div>
                   <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3">
-                    <div className="text-[11px] text-[var(--ink-muted)]">Catalog động</div>
-                    <div className="mt-1 font-mono text-[13px] font-semibold tabular-nums text-[var(--ink-primary)]">
-                      {health?.availableModels?.length ?? 0} variants
+                    <div className="text-[11px] text-[var(--ink-muted)]">
+                      {m.settings.performance.modelsCatalog}
+                    </div>
+                    <div className="mt-1 text-[13px] font-semibold tabular-nums text-[var(--ink-primary)]">
+                      {m.settings.performance.modelsCount(liveModelCount)}
                     </div>
                   </div>
                 </div>
@@ -1143,10 +1296,10 @@ export function SettingsModal({
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-4 py-3">
                     <div>
                       <div className="text-[12.5px] font-medium text-[var(--ink-primary)]">
-                        Làm mới toàn bộ trạng thái cục bộ
+                        {m.settings.performance.refreshLocalTitle}
                       </div>
                       <div className="text-[11.5px] text-[var(--ink-muted)]">
-                        Đồng bộ lại danh sách phiên SQLite, ACP session/list và catalog model.
+                        {m.settings.performance.refreshLocalDesc}
                       </div>
                     </div>
                     <button
@@ -1155,22 +1308,10 @@ export function SettingsModal({
                       className="gh-pressable inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-composer)] px-3 py-1.5 text-[12px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
                     >
                       <RefreshCw className="h-3.5 w-3.5" />
-                      <span>Đồng bộ ngay</span>
+                      <span>{m.common.syncNow}</span>
                     </button>
                   </div>
                 )}
-
-                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-4 space-y-2 text-[12px] text-[var(--ink-secondary)]">
-                  <div className="font-semibold text-[var(--ink-primary)]">
-                    Cơ chế tối ưu đang hoạt động
-                  </div>
-                  <ul className="list-disc pl-4 space-y-1">
-                    <li>Zero-copy <code className="font-mono">Bytes::from_static</code> + compile-time SHA-256 <code className="font-mono">ETag / 304</code> cho toàn bộ asset tĩnh</li>
-                    <li>SIMD <code className="font-mono">memchr</code> + cắt gọn diff theo ngữ cảnh 3 dòng cho phiên lớn 5.000+ bước</li>
-                    <li>SQLite WAL + <code className="font-mono">mmap_size=256MB</code> + EventBus <code className="font-mono">Arc&lt;str&gt;</code> fan-out</li>
-                    <li>Tách chunk <code className="font-mono">React.lazy</code>, bộ font <code className="font-mono">.woff2</code> tối giản và gom đo cuộn trong một khung rAF</li>
-                  </ul>
-                </div>
               </div>
             )}
           </div>

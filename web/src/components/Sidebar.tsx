@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FolderPlus, ListFilter, Plus, Search } from 'lucide-react';
 import { useDismissible } from '../hooks/useDismissible';
+import { useI18n } from '../i18n';
 import type { HubHealthResponse, ProjectGroup } from '../types';
 import { HostStatusFooter } from './sidebar/HostStatusFooter';
 import { ProjectGroupRow } from './sidebar/ProjectGroupRow';
@@ -58,6 +59,7 @@ export const Sidebar = memo(function Sidebar({
   onOpenSettings: () => void;
   onOpenPairModal: () => void;
 }) {
+  const { m } = useI18n();
   const [filterMode, setFilterMode] = useState<'app' | 'all' | 'active' | 'cli'>('app');
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(readStoredCollapsed);
@@ -308,7 +310,7 @@ export const Sidebar = memo(function Sidebar({
         <button
           type="button"
           onClick={() => onOpenNewConversation()}
-          title="GravityHub Home"
+          title={m.sidebar.homeTitle}
           className="gh-pressable-subtle mr-2 text-[15.5px] font-semibold tracking-[-0.025em] text-[var(--ink-primary)] hover:opacity-90"
         >
           GravityHub
@@ -317,8 +319,8 @@ export const Sidebar = memo(function Sidebar({
         <button
           type="button"
           onClick={onToggleDesktopSidebar}
-          title="Ẩn thanh bên (Ctrl+B)"
-          aria-label="Ẩn thanh bên"
+          title={m.sidebar.hideSidebarTitle}
+          aria-label={m.sidebar.hideSidebar}
           className="gh-pressable hidden md:inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-secondary)] hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--ink-primary)]"
         >
           <SidebarToggleIcon open className="h-[15px] w-[15px]" />
@@ -327,8 +329,8 @@ export const Sidebar = memo(function Sidebar({
         <button
           type="button"
           onClick={onOpenCommandPalette}
-          title="Tìm nhanh (Ctrl+K)"
-          aria-label="Tìm nhanh"
+          title={m.sidebar.quickSearchTitle}
+          aria-label={m.sidebar.quickSearch}
           className="gh-pressable inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-secondary)] hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--ink-primary)]"
         >
           <Search strokeWidth={1.85} className="h-[15px] w-[15px]" />
@@ -347,7 +349,7 @@ export const Sidebar = memo(function Sidebar({
           }`}
         >
           <Plus strokeWidth={1.85} className="h-[15px] w-[15px] text-[var(--ink-secondary)]" />
-          <span>New Conversation</span>
+          <span>{m.sidebar.newConversation}</span>
         </button>
 
         <button
@@ -360,20 +362,20 @@ export const Sidebar = memo(function Sidebar({
           }`}
         >
           <CustomizationsIcon className="h-[15px] w-[15px] text-[var(--ink-muted)]" />
-          <span>Customizations</span>
+          <span>{m.sidebar.customizations}</span>
         </button>
       </div>
 
       {/* Projects Section Header */}
       <div className="mt-6 flex items-center justify-between px-3 pb-1.5 text-[12px] font-semibold tracking-[-0.005em] text-[var(--ink-muted)]">
-        <span>Projects</span>
+        <span>{m.sidebar.projects}</span>
         <div className="flex items-center gap-1">
           <div ref={filterRef} className="relative">
             <button
               type="button"
               onClick={() => setFilterMenuOpen((v) => !v)}
-              title="Lọc nguồn phiên (Antigravity / Tất cả / Đang chạy / CLI)"
-              aria-label="Lọc nguồn phiên"
+              title={m.sidebar.filterSourcesTitle}
+              aria-label={m.sidebar.filterSources}
               aria-expanded={filterMenuOpen}
               className={`gh-pressable inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] font-medium tabular-nums ${
                 filterMode !== 'app' || filterMenuOpen
@@ -382,7 +384,7 @@ export const Sidebar = memo(function Sidebar({
               }`}
             >
               <ListFilter className="h-3.5 w-3.5" />
-              {filterMode === 'all' && <span>All</span>}
+              {filterMode === 'all' && <span>{m.sidebar.filterAllBadge}</span>}
               {filterMode === 'cli' && <span>CLI</span>}
               {filterMode === 'active' && <span>{counts.active}</span>}
             </button>
@@ -394,10 +396,10 @@ export const Sidebar = memo(function Sidebar({
               >
                 {(
                   [
-                    ['app', 'Antigravity', counts.app],
-                    ['all', 'Tất cả (App + CLI)', counts.total],
-                    ['active', 'Đang chạy', counts.active],
-                    ['cli', 'CLI History', counts.cli],
+                    ['app', m.sidebar.filterApp, counts.app],
+                    ['all', m.sidebar.filterAll, counts.total],
+                    ['active', m.sidebar.filterActive, counts.active],
+                    ['cli', m.sidebar.filterCli, counts.cli],
                   ] as const
                 ).map(([id, label, count]) => (
                   <button
@@ -431,8 +433,8 @@ export const Sidebar = memo(function Sidebar({
           <button
             type="button"
             onClick={() => setShowPinForm((v) => !v)}
-            title="Ghim thư mục dự án"
-            aria-label="Ghim thư mục dự án"
+            title={m.sidebar.pinFolder}
+            aria-label={m.sidebar.pinFolder}
             aria-expanded={showPinForm}
             className={`gh-pressable inline-flex h-6 w-6 items-center justify-center rounded-md ${
               showPinForm
@@ -460,8 +462,8 @@ export const Sidebar = memo(function Sidebar({
             type="text"
             value={pinPath}
             onChange={(e) => setPinPath(e.target.value)}
-            placeholder="E:\Sach\Test\conmeo"
-            className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono text-[12px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none transition-colors focus:border-[var(--border-focus)]"
+            placeholder={m.sidebar.pinPlaceholder}
+            className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono text-[16px] sm:text-[12px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none transition-colors focus:border-[var(--border-focus)]"
           />
           <div className="flex justify-end gap-1.5">
             <button
@@ -469,13 +471,13 @@ export const Sidebar = memo(function Sidebar({
               onClick={() => setShowPinForm(false)}
               className="rounded-md px-2 py-1 text-[11.5px] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)]"
             >
-              Hủy
+              {m.common.cancel}
             </button>
             <button
               type="submit"
               className="gh-pressable rounded-md bg-[var(--cta-fill)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)]"
             >
-              Thêm
+              {m.common.add}
             </button>
           </div>
         </form>
@@ -493,16 +495,14 @@ export const Sidebar = memo(function Sidebar({
         <div
           ref={scrollRef}
           role="tree"
-          aria-label="Danh sách dự án và cuộc hội thoại"
+          aria-label={m.sidebar.treeAriaLabel}
           onScroll={updateScrollFades}
           onKeyDown={handleTreeKeyDown}
           className="gh-sidebar-scroll h-full overflow-y-auto px-2 pt-0.5 pb-3 space-y-[10px]"
         >
           {visibleProjects.length === 0 ? (
             <div className="px-3 py-8 text-center text-[12px] text-[var(--ink-muted)]">
-              {filterMode === 'active'
-                ? 'Hiện không có phiên nào đang chạy.'
-                : 'Chưa có phiên nào.'}
+              {filterMode === 'active' ? m.sidebar.emptyActive : m.sidebar.emptyAll}
             </div>
           ) : (
             visibleProjects.map((group) => (

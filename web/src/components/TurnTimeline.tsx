@@ -5,6 +5,7 @@ import {
   formatRelativeTime,
   type ConversationTurn,
 } from '../domain/turn-grouping';
+import { useI18n } from '../i18n';
 import type { ApprovalRequest, ToolCallInfo } from '../types';
 import { copyTextUniversal } from '../lib/nativeBridge';
 import { FileTypeBadge } from './FileTypeBadge';
@@ -21,7 +22,14 @@ import { UserMessageBubble } from './timeline/UserMessageBubble';
 const INITIAL_VISIBLE_TURNS = 8;
 const LOAD_MORE_BATCH = 2;
 
+function formatCompactCount(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${Math.round(n / 1_000)}k`;
+  return String(n);
+}
+
 const TurnFooter = memo(function TurnFooter({ turn }: { turn: ConversationTurn }) {
+  const { locale, m } = useI18n();
   const [copied, setCopied] = useState(false);
   const [rating, setRating] = useState<'up' | 'down' | null>(null);
   const [showMeta, setShowMeta] = useState(false);
@@ -37,7 +45,7 @@ const TurnFooter = memo(function TurnFooter({ turn }: { turn: ConversationTurn }
 
   if (!combinedText) return null;
 
-  const rel = formatRelativeTime(turn.lastTimestamp);
+  const rel = formatRelativeTime(turn.lastTimestamp, locale);
 
   return (
     <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11.5px] text-[var(--ink-muted)]">
@@ -50,14 +58,15 @@ const TurnFooter = memo(function TurnFooter({ turn }: { turn: ConversationTurn }
             window.setTimeout(() => setCopied(false), 1500);
           });
         }}
-        title="Sao chép phản hồi"
-        aria-label="Sao chép phản hồi"
+        data-turn-copy-btn
+        title={m.timeline.copyReply}
+        aria-label={m.timeline.copyReply}
         className="inline-flex items-center gap-1 rounded-md p-1 transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
       >
         {copied ? (
           <>
             <Check className="h-3.5 w-3.5 text-[var(--status-success)]" />
-            <span className="text-[11px] text-[var(--status-success)]">Đã chép</span>
+            <span className="text-[11px] text-[var(--status-success)]">{m.common.copied}</span>
           </>
         ) : (
           <Copy className="h-3.5 w-3.5" />
@@ -67,8 +76,8 @@ const TurnFooter = memo(function TurnFooter({ turn }: { turn: ConversationTurn }
       <button
         type="button"
         onClick={() => setRating((r) => (r === 'up' ? null : 'up'))}
-        title="Hữu ích"
-        aria-label="Đánh giá hữu ích"
+        title={m.timeline.helpful}
+        aria-label={m.timeline.helpful}
         aria-pressed={rating === 'up'}
         className={`inline-flex items-center rounded-md p-1 transition ${
           rating === 'up'
@@ -82,8 +91,8 @@ const TurnFooter = memo(function TurnFooter({ turn }: { turn: ConversationTurn }
       <button
         type="button"
         onClick={() => setRating((r) => (r === 'down' ? null : 'down'))}
-        title="Chưa tốt"
-        aria-label="Đánh giá chưa tốt"
+        title={m.timeline.notHelpful}
+        aria-label={m.timeline.notHelpful}
         aria-pressed={rating === 'down'}
         className={`inline-flex items-center rounded-md p-1 transition ${
           rating === 'down'
@@ -105,10 +114,13 @@ const TurnFooter = memo(function TurnFooter({ turn }: { turn: ConversationTurn }
           {showMeta
             ? `${turn.model ?? ''}${
                 turn.usage
-                  ? ` · ${turn.usage.inputTokens.toLocaleString()} in · ${turn.usage.outputTokens.toLocaleString()} out`
+                  ? `${turn.model ? ' · ' : ''}${m.timeline.tokenBreakdown(
+                      formatCompactCount(turn.usage.inputTokens),
+                      formatCompactCount(turn.usage.outputTokens)
+                    )}`
                   : ''
               }`
-            : turn.model ?? 'tokens'}
+            : turn.model ?? m.timeline.tokensLabel}
         </button>
       )}
     </div>
@@ -122,13 +134,14 @@ export function LiveApprovalCard({
   approval: ApprovalRequest;
   onRespond: (requestId: string, optionId: string | null, cancelled: boolean) => void;
 }) {
+  const { m } = useI18n();
   return (
     <div className="rounded-xl border border-[var(--status-approval)]/40 bg-[var(--status-approval-bg)] p-4">
       <div className="flex items-start gap-3">
         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--status-approval)]" />
         <div className="min-w-0 flex-1 space-y-2.5">
           <div className="text-[13px] font-semibold text-[var(--status-approval-ink)]">
-            {approval.isQuestion ? 'Agent đang hỏi ý kiến' : 'Yêu cầu cấp quyền'}: {approval.title}
+            {approval.isQuestion ? m.timeline.agentQuestion : m.timeline.approvalRequired}: {approval.title}
           </div>
           {approval.command && (
             <pre className="m-0 overflow-x-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-code-block)] px-3 py-2 font-mono text-[12px] text-[var(--ink-primary)]">
@@ -152,7 +165,7 @@ export function LiveApprovalCard({
               onClick={() => onRespond(approval.requestId, null, true)}
               className="rounded-lg border border-[var(--border-strong)] bg-transparent px-3 py-1.5 text-[12.5px] font-medium text-[var(--ink-primary)] transition hover:bg-[var(--bg-hover)]"
             >
-              Từ chối
+              {m.timeline.decline}
             </button>
           </div>
         </div>
@@ -178,6 +191,7 @@ const TurnSection = memo(function TurnSection({
   showThoughtsByDefault: boolean;
   onOpenChanges: () => void;
 }) {
+  const { m } = useI18n();
   const isTurnRunning = isLastTurn && isRunning;
   const showInlineLiveChecklist = isTurnRunning && turn.latestPlanSteps.length > 0;
 
@@ -238,7 +252,7 @@ const TurnSection = memo(function TurnSection({
       )}
 
       {isLastTurn && !isTurnRunning && hasBackgroundTasks && (
-        <div className="pt-0.5 text-[12px] text-[var(--ink-muted)]">1 task running</div>
+        <div className="pt-0.5 text-[12px] text-[var(--ink-muted)]">{m.timeline.taskRunning}</div>
       )}
 
       {!isTurnRunning && <TurnFooter turn={turn} />}
@@ -360,6 +374,7 @@ export const TurnTimeline = memo(function TurnTimeline({
   onRespondApproval: (requestId: string, optionId: string | null, cancelled: boolean) => void;
   onOpenChanges: () => void;
 }) {
+  const { m } = useI18n();
   const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_TURNS);
   const topSentinelRef = useRef<HTMLDivElement | null>(null);
   const prependScrollHeightRef = useRef<number | null>(null);
@@ -452,7 +467,9 @@ export const TurnTimeline = memo(function TurnTimeline({
   const lastTurn = turns[turns.length - 1];
   const lastSeg = lastTurn?.segments[lastTurn.segments.length - 1];
   const trailingClusterShowsFocus = lastSeg?.kind === 'activity' && Boolean(lastSeg.focusTitle);
-  const liveStatusLabel = trailingClusterShowsFocus ? 'Working' : lastTurn?.latestFocus || 'Working';
+  const liveStatusLabel = trailingClusterShowsFocus
+    ? m.timeline.workingLive
+    : lastTurn?.latestFocus || m.timeline.workingLive;
 
   return (
     <div
@@ -468,7 +485,7 @@ export const TurnTimeline = memo(function TurnTimeline({
           >
             <History className="h-3.5 w-3.5 opacity-75" />
             <span>
-              Hiển thị thêm {Math.min(hiddenCount, LOAD_MORE_BATCH)} / {hiddenCount} lượt trước đó
+              {m.timeline.loadOlderTurns(Math.min(hiddenCount, LOAD_MORE_BATCH), hiddenCount)}
             </span>
           </button>
         </div>

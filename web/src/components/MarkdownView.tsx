@@ -2,6 +2,7 @@ import { memo, useCallback, useMemo } from 'react';
 import { Marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { healPartialMarkdown, splitStreamingBlocks } from '../domain/markdown-stream';
+import { getMessages, resolveInitialLocale, type Locale, useI18n } from '../i18n';
 import { copyTextUniversal } from '../lib/nativeBridge';
 import hljs from 'highlight.js/lib/core';
 import bash from 'highlight.js/lib/languages/bash';
@@ -56,6 +57,8 @@ function escapeHtml(text: string): string {
     .replace(/>/g, '&gt;');
 }
 
+let activeRenderLocale: Locale = 'vi';
+
 const renderer = {
   code({ text, lang }: { text: string; lang?: string }) {
     const rawLang = (lang || '').trim().toLowerCase();
@@ -70,7 +73,8 @@ const renderer = {
     } catch {
       highlighted = escapeHtml(text);
     }
-    return `<div class="gh-code-wrap"><div class="gh-code-header"><span class="font-mono">${safeLang}</span><div class="gh-code-actions"><button type="button" class="gh-code-btn" data-wrap-code="1" title="Bật/tắt xuống dòng">Wrap</button><button type="button" class="gh-code-copy gh-code-btn" data-copy-code="1">Sao chép</button></div></div><pre><code class="hljs">${highlighted}</code></pre></div>`;
+    const labels = getMessages(activeRenderLocale).timeline;
+    return `<div class="gh-code-wrap"><div class="gh-code-header"><span class="font-mono">${safeLang}</span><div class="gh-code-actions"><button type="button" class="gh-code-btn" data-wrap-code="1" title="${labels.codeWrapTitle}">${labels.codeWrap}</button><button type="button" class="gh-code-copy gh-code-btn" data-copy-code="1">${labels.codeCopy}</button></div></div><pre><code class="hljs">${highlighted}</code></pre></div>`;
   },
   codespan({ text }: { text: string }) {
     const escaped = escapeHtml(text);
@@ -106,15 +110,17 @@ markedInstance.use({ renderer: renderer as never });
 const MAX_MD_CACHE = 512;
 const markdownHtmlCache = new Map<string, string>();
 
-function renderSanitizedMarkdown(input: string, cacheable: boolean): string {
+function renderSanitizedMarkdown(input: string, cacheable: boolean, locale: Locale): string {
+  const cacheKey = `${locale}\0${input}`;
   if (cacheable) {
-    const hit = markdownHtmlCache.get(input);
+    const hit = markdownHtmlCache.get(cacheKey);
     if (hit !== undefined) {
-      markdownHtmlCache.delete(input);
-      markdownHtmlCache.set(input, hit);
+      markdownHtmlCache.delete(cacheKey);
+      markdownHtmlCache.set(cacheKey, hit);
       return hit;
     }
   }
+  activeRenderLocale = locale;
   const rendered = markedInstance.parse(input) as string;
   const clean = DOMPurify.sanitize(rendered, {
     ADD_ATTR: ['target', 'rel', 'data-copy-code', 'data-wrap-code', 'class', 'title'],
@@ -124,7 +130,7 @@ function renderSanitizedMarkdown(input: string, cacheable: boolean): string {
       const oldest = markdownHtmlCache.keys().next().value;
       if (oldest !== undefined) markdownHtmlCache.delete(oldest);
     }
-    markdownHtmlCache.set(input, clean);
+    markdownHtmlCache.set(cacheKey, clean);
   }
   return clean;
 }
@@ -134,7 +140,8 @@ function renderSanitizedMarkdown(input: string, cacheable: boolean): string {
  * scroll and instant session switches hit `markdownHtmlCache` in ~0.01 ms with zero jank.
  */
 export function prewarmMarkdownBlocks(texts: string[]): () => void {
-  const queue = texts.filter((t) => t && !markdownHtmlCache.has(t));
+  const locale = resolveInitialLocale();
+  const queue = texts.filter((t) => t && !markdownHtmlCache.has(`${locale}\0${t}`));
   if (queue.length === 0) return () => undefined;
 
   let cancelled = false;
@@ -157,7 +164,7 @@ export function prewarmMarkdownBlocks(texts: string[]): () => void {
     const start = performance.now();
     while (idx < queue.length) {
       if (deadline ? deadline.timeRemaining() < 6 : performance.now() - start > 8) break;
-      renderSanitizedMarkdown(queue[idx], true);
+      renderSanitizedMarkdown(queue[idx], true, locale);
       idx += 1;
     }
     if (!cancelled && idx < queue.length) {
@@ -182,45 +189,49 @@ export const MarkdownView = memo(function MarkdownView({
   text: string;
   isStreaming?: boolean;
 }) {
+  const { locale, m } = useI18n();
   const html = useMemo(() => {
     if (!isStreaming) {
-      return renderSanitizedMarkdown(text, true);
+      return renderSanitizedMarkdown(text, true, locale);
     }
     const { completed, active } = splitStreamingBlocks(text);
-    const parts = completed.map((blk) => renderSanitizedMarkdown(blk, true));
+    const parts = completed.map((blk) => renderSanitizedMarkdown(blk, true, locale));
     if (active) {
-      parts.push(renderSanitizedMarkdown(healPartialMarkdown(active), false));
+      parts.push(renderSanitizedMarkdown(healPartialMarkdown(active), false, locale));
     }
     return parts.join('');
-  }, [text, isStreaming]);
+  }, [text, isStreaming, locale]);
 
-  const handleClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
-    const target = e.target as HTMLElement | null;
-    const wrapBtn = target?.closest('button[data-wrap-code]') as HTMLButtonElement | null;
-    if (wrapBtn) {
-      const wrap = wrapBtn.closest('.gh-code-wrap');
-      if (wrap) {
-        const nextWrapped = wrap.classList.toggle('gh-code-wrapped');
-        wrapBtn.setAttribute('data-active', nextWrapped ? '1' : '0');
+  const handleClick = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      const target = e.target as HTMLElement | null;
+      const wrapBtn = target?.closest('button[data-wrap-code]') as HTMLButtonElement | null;
+      if (wrapBtn) {
+        const wrap = wrapBtn.closest('.gh-code-wrap');
+        if (wrap) {
+          const nextWrapped = wrap.classList.toggle('gh-code-wrapped');
+          wrapBtn.setAttribute('data-active', nextWrapped ? '1' : '0');
+        }
+        return;
       }
-      return;
-    }
-    const btn = target?.closest('button[data-copy-code]') as HTMLButtonElement | null;
-    if (!btn) return;
-    const wrap = btn.closest('.gh-code-wrap');
-    const code = wrap?.querySelector('pre code')?.textContent ?? '';
-    if (!code) return;
-    void copyTextUniversal(code).then((ok) => {
-      if (!ok) return;
-      const prev = btn.textContent;
-      btn.textContent = '✓ Đã chép';
-      btn.classList.add('gh-code-copied');
-      window.setTimeout(() => {
-        btn.textContent = prev || 'Sao chép';
-        btn.classList.remove('gh-code-copied');
-      }, 1500);
-    });
-  }, []);
+      const btn = target?.closest('button[data-copy-code]') as HTMLButtonElement | null;
+      if (!btn) return;
+      const wrap = btn.closest('.gh-code-wrap');
+      const code = wrap?.querySelector('pre code')?.textContent ?? '';
+      if (!code) return;
+      void copyTextUniversal(code).then((ok) => {
+        if (!ok) return;
+        const prev = btn.textContent;
+        btn.textContent = `✓ ${m.timeline.codeCopied}`;
+        btn.classList.add('gh-code-copied');
+        window.setTimeout(() => {
+          btn.textContent = prev || m.timeline.codeCopy;
+          btn.classList.remove('gh-code-copied');
+        }, 1500);
+      });
+    },
+    [m.timeline.codeCopied, m.timeline.codeCopy]
+  );
 
   return (
     <div

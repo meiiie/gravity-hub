@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { api } from '../api';
+import { useI18n } from '../i18n';
 import { BrandMark } from './BrandMark';
 
 function extractPairingToken(raw: string): string {
@@ -10,15 +11,17 @@ function extractPairingToken(raw: string): string {
 }
 
 export function ConnectingScreen() {
+  const { m } = useI18n();
   return (
     <div className="flex h-dvh items-center justify-center bg-[var(--bg-canvas)] text-[13px] text-[var(--ink-muted)]">
       <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-      Đang kết nối GravityHub...
+      {m.pairing.connecting}
     </div>
   );
 }
 
 export function PairingGate({ onAuthenticated }: { onAuthenticated: () => void }) {
+  const { locale, setLocale, m } = useI18n();
   const [tokenInput, setTokenInput] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -34,14 +37,36 @@ export function PairingGate({ onAuthenticated }: { onAuthenticated: () => void }
       setTokenInput('');
       onAuthenticated();
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Mã ghép nối không hợp lệ');
+      setAuthError(err instanceof Error ? err.message : m.pairing.invalidToken);
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-[var(--bg-canvas)] p-4">
+    <div className="relative flex min-h-dvh items-center justify-center bg-[var(--bg-canvas)] p-4">
+      <div
+        role="group"
+        aria-label={m.settings.general.languageLabel}
+        className="absolute right-4 top-[max(1rem,env(safe-area-inset-top))] inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[11px]"
+      >
+        {(['vi', 'en'] as const).map((code) => (
+          <button
+            key={code}
+            type="button"
+            aria-pressed={locale === code}
+            onClick={() => setLocale(code)}
+            className={`rounded-md px-2 py-1 font-medium uppercase transition ${
+              locale === code
+                ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+            }`}
+          >
+            {code}
+          </button>
+        ))}
+      </div>
+
       <form
         onSubmit={handleSubmit}
         className="w-full max-w-sm rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-6 shadow-[var(--shadow-modal)] space-y-4"
@@ -55,7 +80,7 @@ export function PairingGate({ onAuthenticated }: { onAuthenticated: () => void }
               GravityHub
             </h1>
             <p className="text-[12px] leading-snug text-[var(--ink-muted)]">
-              Dán liên kết ghép nối hoặc mã token từ máy tính
+              {m.pairing.subtitle}
             </p>
           </div>
         </div>
@@ -63,7 +88,7 @@ export function PairingGate({ onAuthenticated }: { onAuthenticated: () => void }
           type="password"
           value={tokenInput}
           onChange={(e) => setTokenInput(e.target.value)}
-          placeholder="Dán link hoặc mã token..."
+          placeholder={m.pairing.placeholder}
           autoFocus
           autoComplete="off"
           className={`w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-[16px] sm:text-[13px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)] ${
@@ -76,7 +101,7 @@ export function PairingGate({ onAuthenticated }: { onAuthenticated: () => void }
           disabled={submitting || !tokenInput.trim()}
           className="w-full rounded-xl bg-[var(--cta-fill)] py-2.5 text-[13px] font-semibold text-[var(--cta-ink)] transition hover:bg-[var(--cta-fill-hover)] disabled:opacity-50"
         >
-          {submitting ? 'Đang xác thực...' : 'Kết nối'}
+          {submitting ? m.pairing.verifying : m.pairing.connect}
         </button>
       </form>
     </div>

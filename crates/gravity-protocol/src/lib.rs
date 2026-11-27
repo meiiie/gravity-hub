@@ -515,6 +515,10 @@ pub struct UsageSummaryResponse {
     pub computed_at: String,
 }
 
+fn default_locale() -> String {
+    "vi".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HubSettings {
@@ -525,6 +529,8 @@ pub struct HubSettings {
     pub default_thought_level: Option<String>,
     pub theme: String,
     pub font_scale: String,
+    #[serde(default = "default_locale")]
+    pub locale: String,
     pub enter_to_send: bool,
     pub auto_expand_active: bool,
     pub show_thoughts_by_default: bool,
@@ -543,6 +549,7 @@ impl Default for HubSettings {
             default_thought_level: None,
             theme: "dark".to_string(),
             font_scale: "default".to_string(),
+            locale: default_locale(),
             enter_to_send: true,
             auto_expand_active: true,
             show_thoughts_by_default: false,
@@ -550,5 +557,17 @@ impl Default for HubSettings {
             device_alias: None,
             greeting_name: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod settings_tests {
+    use super::HubSettings;
+
+    #[test]
+    fn legacy_settings_without_locale_defaults_to_vietnamese() {
+        let legacy = r#"{"defaultMode":"turbo","theme":"dark","fontScale":"default","enterToSend":true,"autoExpandActive":true,"showThoughtsByDefault":false,"soundNotifications":false}"#;
+        let parsed: HubSettings = serde_json::from_str(legacy).expect("valid legacy JSON");
+        assert_eq!(parsed.locale, "vi");
     }
 }

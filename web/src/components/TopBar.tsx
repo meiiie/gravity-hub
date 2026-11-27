@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useDismissible } from '../hooks/useDismissible';
 import type { ThemeMode } from '../hooks/useTheme';
+import { useI18n } from '../i18n';
 import { copyTextUniversal } from '../lib/nativeBridge';
 import type { SessionSummary } from '../types';
 import type { MainViewKind } from './Sidebar';
@@ -72,6 +73,7 @@ export const TopBar = memo(function TopBar({
   onOpenSettings: () => void;
   onOpenAccountUsage?: () => void;
 }) {
+  const { m } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
   const [copiedPath, setCopiedPath] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -102,19 +104,19 @@ export const TopBar = memo(function TopBar({
       <button
         type="button"
         onClick={onBackToMobileInbox}
-        aria-label="Quay lại danh sách dự án"
+        aria-label={m.topBar.backToProjects}
         className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] md:hidden"
       >
         <ChevronLeft className="h-5 w-5" />
       </button>
 
-      {/* Desktop sidebar toggle when collapsed + Antigravity Back/Forward history controls */}
+      {/* Desktop sidebar toggle when collapsed + Back/Forward history controls */}
       {!sidebarVisible && (
         <button
           type="button"
           onClick={onToggleDesktopSidebar}
-          title="Hiện thanh bên (Ctrl+B)"
-          aria-label="Hiện thanh bên"
+          title={m.sidebar.showSidebarTitle}
+          aria-label={m.sidebar.showSidebar}
           className="gh-pressable hidden md:inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
         >
           <SidebarToggleIcon open={false} className="h-[15px] w-[15px]" />
@@ -127,8 +129,8 @@ export const TopBar = memo(function TopBar({
             type="button"
             disabled={!canGoBack}
             onClick={() => onNavigateHistory(-1)}
-            title="Quay lại phiên trước (Alt+←)"
-            aria-label="Quay lại"
+            title={m.topBar.backTitle}
+            aria-label={m.topBar.back}
             className="gh-pressable inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-25 disabled:hover:bg-transparent"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
@@ -137,8 +139,8 @@ export const TopBar = memo(function TopBar({
             type="button"
             disabled={!canGoForward}
             onClick={() => onNavigateHistory(1)}
-            title="Đi tiếp phiên sau (Alt+→)"
-            aria-label="Đi tiếp"
+            title={m.topBar.forwardTitle}
+            aria-label={m.topBar.forward}
             className="gh-pressable inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-25 disabled:hover:bg-transparent"
           >
             <ArrowRight className="h-3.5 w-3.5" />
@@ -161,24 +163,24 @@ export const TopBar = memo(function TopBar({
           </>
         ) : activeView === 'customizations' ? (
           <span className="text-[13.5px] font-semibold tracking-tight text-[var(--ink-primary)]">
-            Customizations
+            {m.sidebar.customizations}
           </span>
         ) : (
           <span className="text-[13px] font-medium text-[var(--ink-muted)] md:hidden">
-            New Conversation
+            {m.sidebar.newConversation}
           </span>
         )}
       </div>
 
-      {/* Right Action Row (matches Official Antigravity Remote Control header) */}
+      {/* Right Action Row */}
       <div className="flex shrink-0 items-center gap-1">
         {activeView === 'session' && summary && (
           <>
             <button
               type="button"
               onClick={onOpenChangesPanel}
-              title="Xem thay đổi tệp trong phiên"
-              aria-label="Xem thay đổi tệp trong phiên"
+              title={m.topBar.changedFiles(changedFilesCount)}
+              aria-label={m.topBar.changedFiles(changedFilesCount)}
               className={`inline-flex h-8 sm:h-7 items-center gap-1 rounded-md px-2 text-[11.5px] font-mono tabular-nums transition ${
                 inspectorOpen && inspectorTab === 'changes'
                   ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
@@ -192,8 +194,9 @@ export const TopBar = memo(function TopBar({
             <button
               type="button"
               onClick={onToggleInspector}
-              title={inspectorOpen ? 'Đóng bảng chi tiết' : 'Mở bảng chi tiết phiên (Ctrl+.)'}
-              aria-label="Bật tắt bảng chi tiết phiên"
+              data-toggle-inspector
+              title={inspectorOpen ? m.topBar.closeInspector : m.topBar.openInspector}
+              aria-label={m.topBar.toggleInspectorAria}
               className={`inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-md transition ${
                 inspectorOpen && inspectorTab === 'info'
                   ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
@@ -208,8 +211,8 @@ export const TopBar = memo(function TopBar({
         <button
           type="button"
           onClick={onToggleTheme}
-          title={theme === 'dark' ? 'Giao diện sáng (Paper)' : 'Giao diện tối (Obsidian)'}
-          aria-label="Đổi giao diện sáng tối"
+          title={theme === 'dark' ? m.topBar.switchToLight : m.topBar.switchToDark}
+          aria-label={m.topBar.toggleThemeAria}
           className="hidden sm:inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
         >
           {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
@@ -220,7 +223,7 @@ export const TopBar = memo(function TopBar({
           <button
             type="button"
             onClick={() => setMenuOpen((v) => !v)}
-            aria-label="Tùy chọn phiên"
+            aria-label={m.topBar.sessionOptions}
             className="inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-md text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
           >
             <MoreVertical className="h-4 w-4" />
@@ -241,7 +244,7 @@ export const TopBar = memo(function TopBar({
                 ) : (
                   <Moon className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
                 )}
-                <span>{theme === 'dark' ? 'Giao diện sáng' : 'Giao diện tối'}</span>
+                <span>{theme === 'dark' ? m.topBar.lightThemeShort : m.topBar.darkThemeShort}</span>
               </button>
               {summary?.projectPath && (
                 <button
@@ -257,7 +260,7 @@ export const TopBar = memo(function TopBar({
                   ) : (
                     <Copy className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
                   )}
-                  <span>Copy workspace path</span>
+                  <span>{m.topBar.copyWorkspacePath}</span>
                 </button>
               )}
 
@@ -271,7 +274,7 @@ export const TopBar = memo(function TopBar({
                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
                 >
                   <Download className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
-                  <span>Export Markdown (.md)</span>
+                  <span>{m.topBar.exportMarkdown}</span>
                 </button>
               )}
 
@@ -284,7 +287,7 @@ export const TopBar = memo(function TopBar({
                 className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
               >
                 <RefreshCw className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
-                <span>Sync Antigravity now</span>
+                <span>{m.common.syncNow}</span>
               </button>
 
               <div className="my-1 border-t border-[var(--border-subtle)]" />
@@ -298,7 +301,7 @@ export const TopBar = memo(function TopBar({
                 className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
               >
                 <QrCode className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
-                <span>Cài iOS / QR</span>
+                <span>{m.sidebar.iosAndQr}</span>
               </button>
 
               <button
@@ -310,18 +313,18 @@ export const TopBar = memo(function TopBar({
                 className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
               >
                 <Settings className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
-                <span>Settings</span>
+                <span>{m.sidebar.settings}</span>
               </button>
             </div>
           )}
         </div>
 
-        {/* Antigravity-style ringed account avatar pill (opens Models & Usage) */}
+        {/* Account avatar pill (opens Models & Usage) */}
         <button
           type="button"
           onClick={() => (onOpenAccountUsage ? onOpenAccountUsage() : onOpenSettings())}
-          title={userDisplayName ? `${userDisplayName} · Models & Usage` : 'Models & Usage'}
-          aria-label="Tài khoản và Models & Usage"
+          title={m.topBar.accountUsageTitle(userDisplayName)}
+          aria-label={m.topBar.accountUsageAria}
           className="gh-pressable ml-1 inline-flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-full bg-gradient-to-b from-[#2b3446] to-[#1a1f2b] text-[11px] font-semibold text-[#e6edf9] ring-[1.5px] ring-[#4b83f7]/70 hover:ring-[#6ea0ff]"
         >
           {avatarInitial}
