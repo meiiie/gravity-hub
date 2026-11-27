@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Loader2, Lock } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { api } from '../api';
+import { BrandMark } from './BrandMark';
 
 function extractPairingToken(raw: string): string {
   const trimmed = raw.trim();
@@ -46,12 +47,14 @@ export function PairingGate({ onAuthenticated }: { onAuthenticated: () => void }
         className="w-full max-w-sm rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-6 shadow-[var(--shadow-modal)] space-y-4"
       >
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--cta-fill)] text-[var(--cta-ink)]">
-            <Lock className="h-4 w-4" />
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
+            <BrandMark size={24} subtle />
           </div>
-          <div>
-            <h1 className="text-[15px] font-semibold text-[var(--ink-primary)]">GravityHub</h1>
-            <p className="text-[12px] text-[var(--ink-muted)]">
+          <div className="min-w-0">
+            <h1 className="text-[15.5px] font-semibold tracking-tight text-[var(--ink-primary)]">
+              GravityHub
+            </h1>
+            <p className="text-[12px] leading-snug text-[var(--ink-muted)]">
               Dán liên kết ghép nối hoặc mã token từ máy tính
             </p>
           </div>
@@ -60,10 +63,12 @@ export function PairingGate({ onAuthenticated }: { onAuthenticated: () => void }
           type="password"
           value={tokenInput}
           onChange={(e) => setTokenInput(e.target.value)}
-          placeholder="Dán link ghép nối hoặc token..."
+          placeholder="Dán link hoặc mã token..."
           autoFocus
           autoComplete="off"
-          className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 py-2.5 font-mono text-[16px] sm:text-[13px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+          className={`w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-[16px] sm:text-[13px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)] ${
+            tokenInput ? 'font-mono' : ''
+          }`}
         />
         {authError && <p className="text-[12px] text-[var(--status-error)]">{authError}</p>}
         <button

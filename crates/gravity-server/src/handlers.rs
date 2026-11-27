@@ -1,9 +1,11 @@
+use std::io::Write as _;
 use std::sync::Arc;
 
 use axum::extract::{Extension, Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
+use flate2::{Compression, write::GzEncoder};
 use gravity_core::{CoreError, SessionDetailFetch};
 use gravity_protocol::{CreateSessionRequest, HubSettings, PromptImageAttachment};
 use serde::Deserialize;
@@ -12,43 +14,62 @@ use tokio::sync::RwLock;
 
 use crate::{AppState, SESSION_COOKIE_NAME};
 
-const MAX_SERIALIZED_CACHE_ENTRIES: usize = 4;
+const MAX_SERIALIZED_CACHE_ENTRIES: usize = 6;
+const GZIP_CACHE_MIN_BYTES: usize = 1024;
 
-struct CachedJsonBytes {
+#[derive(Clone)]
+struct CachedJsonEntry {
     session_id: String,
     etag: String,
-    body: axum::body::Bytes,
+    raw: axum::body::Bytes,
+    gzip: Option<axum::body::Bytes>,
 }
 
-/// Bounded 4-slot HTTP transport cache storing pre-serialized JSON `Bytes` keyed by
-/// `(session_id, etag)` so F5 reloads and multi-device opens skip `Vec<TimelineItem>` cloning
-/// and `serde_json::to_vec` completely.
+/// Bounded 6-slot HTTP transport cache storing pre-serialized AND pre-compressed gzip JSON
+/// `Bytes` keyed by `(session_id, etag)` so reloads and multi-device opens skip both
+/// `serde_json::to_vec` AND per-request gzip re-compression completely.
 #[derive(Clone, Default)]
 pub(crate) struct SessionJsonCache {
-    entries: Arc<RwLock<Vec<CachedJsonBytes>>>,
+    entries: Arc<RwLock<Vec<CachedJsonEntry>>>,
 }
 
 impl SessionJsonCache {
-    async fn get(&self, session_id: &str, etag: &str) -> Option<axum::body::Bytes> {
+    async fn get(&self, session_id: &str, etag: &str) -> Option<CachedJsonEntry> {
         let guard = self.entries.read().await;
         guard
             .iter()
             .find(|e| e.session_id == session_id && e.etag == etag)
-            .map(|e| e.body.clone())
+            .cloned()
     }
 
-    async fn insert(&self, session_id: String, etag: String, body: axum::body::Bytes) {
+    async fn insert(&self, entry: CachedJsonEntry) {
         let mut guard = self.entries.write().await;
-        guard.retain(|e| e.session_id != session_id);
+        guard.retain(|e| e.session_id != entry.session_id);
         if guard.len() >= MAX_SERIALIZED_CACHE_ENTRIES {
             guard.remove(0);
         }
-        guard.push(CachedJsonBytes {
-            session_id,
-            etag,
-            body,
-        });
+        guard.push(entry);
     }
+}
+
+fn accepts_gzip(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::ACCEPT_ENCODING)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|enc| {
+            enc.split(',')
+                .any(|part| part.trim().to_ascii_lowercase().starts_with("gzip"))
+        })
+}
+
+fn compress_gzip_fast(raw: &[u8]) -> Option<axum::body::Bytes> {
+    if raw.len() < GZIP_CACHE_MIN_BYTES {
+        return None;
+    }
+    let mut encoder = GzEncoder::new(Vec::with_capacity(raw.len() / 4), Compression::fast());
+    encoder.write_all(raw).ok()?;
+    let gz = encoder.finish().ok()?;
+    (gz.len() < raw.len()).then(|| axum::body::Bytes::from(gz))
 }
 
 #[derive(Debug, Deserialize)]
@@ -291,8 +312,9 @@ pub(crate) async fn api_get_session(
         )
             .into_response();
     }
-    if let Some(cached_body) = json_cache.get(&id, &live_etag).await {
-        return cached_json_response(cached_body, &live_etag);
+    let wants_gzip = accepts_gzip(&headers);
+    if let Some(cached) = json_cache.get(&id, &live_etag).await {
+        return cached_json_response(&cached, wants_gzip);
     }
 
     match state
@@ -312,15 +334,35 @@ pub(crate) async fn api_get_session(
             let Ok(vec_bytes) = serde_json::to_vec(&*detail) else {
                 return StatusCode::INTERNAL_SERVER_ERROR.into_response();
             };
-            let body = axum::body::Bytes::from(vec_bytes);
-            json_cache.insert(id, etag.clone(), body.clone()).await;
-            cached_json_response(body, &etag)
+            let raw = axum::body::Bytes::from(vec_bytes);
+            let gzip = if raw.len() >= 64 * 1024 {
+                let raw_clone = raw.clone();
+                tokio::task::spawn_blocking(move || compress_gzip_fast(&raw_clone))
+                    .await
+                    .ok()
+                    .flatten()
+            } else {
+                compress_gzip_fast(&raw)
+            };
+            let entry = CachedJsonEntry {
+                session_id: id,
+                etag,
+                raw,
+                gzip,
+            };
+            let resp = cached_json_response(&entry, wants_gzip);
+            json_cache.insert(entry).await;
+            resp
         }
         Err(err) => map_core_error(&err),
     }
 }
 
-fn cached_json_response(body: axum::body::Bytes, etag: &str) -> Response {
+fn cached_json_response(entry: &CachedJsonEntry, wants_gzip: bool) -> Response {
+    let (body, is_gzip) = match (wants_gzip, &entry.gzip) {
+        (true, Some(gz)) => (gz.clone(), true),
+        _ => (entry.raw.clone(), false),
+    };
     let mut resp = (
         StatusCode::OK,
         [
@@ -332,11 +374,16 @@ fn cached_json_response(body: axum::body::Bytes, etag: &str) -> Response {
                 header::CACHE_CONTROL,
                 HeaderValue::from_static("private, no-cache"),
             ),
+            (header::VARY, HeaderValue::from_static("accept-encoding")),
         ],
         body,
     )
         .into_response();
-    if let Ok(val) = HeaderValue::from_str(etag) {
+    if is_gzip {
+        resp.headers_mut()
+            .insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+    }
+    if let Ok(val) = HeaderValue::from_str(&entry.etag) {
         resp.headers_mut().insert(header::ETAG, val);
     }
     resp
@@ -454,5 +501,33 @@ fn sniff_image_mime(filename: &str, bytes: &[u8]) -> &'static str {
         Some(e) if e.eq_ignore_ascii_case("webp") => "image/webp",
         Some(e) if e.eq_ignore_ascii_case("gif") => "image/gif",
         _ => "application/octet-stream",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flate2::read::GzDecoder;
+    use std::io::Read as _;
+
+    #[test]
+    fn detects_gzip_in_accept_encoding_header() {
+        let mut h = HeaderMap::new();
+        assert!(!accepts_gzip(&h));
+        h.insert(header::ACCEPT_ENCODING, HeaderValue::from_static("br, gzip, deflate"));
+        assert!(accepts_gzip(&h));
+        h.insert(header::ACCEPT_ENCODING, HeaderValue::from_static("identity"));
+        assert!(!accepts_gzip(&h));
+    }
+
+    #[test]
+    fn precompresses_large_json_payloads_losslessly() {
+        let payload = "{\"items\":[".to_string() + &"{\"text\":\"hello world\"},".repeat(120) + "]}";
+        let gz = compress_gzip_fast(payload.as_bytes()).expect("expected gzip output");
+        assert!(gz.len() < payload.len());
+        let mut dec = GzDecoder::new(&gz[..]);
+        let mut restored = String::new();
+        dec.read_to_string(&mut restored).unwrap();
+        assert_eq!(restored, payload);
     }
 }

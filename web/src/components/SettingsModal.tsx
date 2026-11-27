@@ -1,14 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Check,
+  Compass,
   Copy,
   Cpu,
+  Eye,
+  FileCheck2,
   Gauge,
   Keyboard,
   Loader2,
+  Lock,
   Palette,
   RefreshCw,
   Shield,
+  ShieldCheck,
   Sliders,
   Smartphone,
   Sparkles,
@@ -90,20 +95,30 @@ const PERMISSION_MODES: { value: string; name: string; desc: string }[] = [
   { value: 'turbo', name: 'Turbo', desc: 'Run all commands without restrictions.' },
 ];
 
-const SHORTCUTS: { keys: string; desc: string }[] = [
-  { keys: 'Ctrl + K', desc: 'Mở bảng tìm nhanh phiên và thao tác' },
-  { keys: '/', desc: 'Đưa con trỏ thẳng vào ô nhập tin nhắn' },
-  { keys: 'Ctrl + N', desc: 'Mở màn hình New Conversation' },
-  { keys: 'Ctrl + B', desc: 'Ẩn / hiện thanh dự án bên trái' },
-  { keys: 'Ctrl + .', desc: 'Mở / đóng bảng Chi tiết & Thay đổi' },
-  { keys: 'Ctrl + ,', desc: 'Mở cửa sổ Cài đặt (Settings)' },
-  { keys: 'Alt + ← / →', desc: 'Quay lại / đi tiếp lịch sử phiên' },
-  { keys: 'Alt + ↑ / ↓', desc: 'Nhảy nhanh giữa các lượt hỏi trong phiên' },
-  { keys: '↑ / ↓ (ô trống)', desc: 'Gọi lại tin nhắn đã gửi trước đó' },
-  { keys: 'Enter / Shift+Enter', desc: 'Gửi tin nhắn / Xuống dòng' },
-  { keys: '@ / /', desc: 'Gắn tệp trong dự án / Gọi lệnh slash & skill' },
-  { keys: 'Esc', desc: 'Đóng hộp thoại, lightbox hoặc menu đang mở' },
+const SHORTCUTS: { keys: string[]; desc: string }[] = [
+  { keys: ['Ctrl', 'K'], desc: 'Mở bảng tìm nhanh phiên và thao tác' },
+  { keys: ['/'], desc: 'Đưa con trỏ thẳng vào ô nhập tin nhắn' },
+  { keys: ['Ctrl', 'N'], desc: 'Mở màn hình New Conversation' },
+  { keys: ['Ctrl', 'B'], desc: 'Ẩn / hiện thanh dự án bên trái' },
+  { keys: ['Ctrl', '.'], desc: 'Mở / đóng bảng Chi tiết & Thay đổi' },
+  { keys: ['Ctrl', ','], desc: 'Mở cửa sổ Cài đặt (Settings)' },
+  { keys: ['Alt', '← / →'], desc: 'Quay lại / đi tiếp lịch sử phiên' },
+  { keys: ['Alt', '↑ / ↓'], desc: 'Nhảy nhanh giữa các lượt hỏi trong phiên' },
+  { keys: ['↑ / ↓'], desc: 'Gọi lại tin nhắn đã gửi (khi ô trống)' },
+  { keys: ['Enter', 'Shift+Enter'], desc: 'Gửi tin nhắn / Xuống dòng' },
+  { keys: ['@', '/'], desc: 'Gắn tệp trong dự án / Gọi lệnh slash & skill' },
+  { keys: ['Esc'], desc: 'Đóng hộp thoại, lightbox hoặc menu đang mở' },
 ];
+
+function PermissionModeIcon({ value }: { value: string }) {
+  const cls = 'h-4 w-4 shrink-0 text-[var(--ink-secondary)]';
+  if (value === 'request-review') return <Eye className={cls} />;
+  if (value === 'turbo') return <ShieldCheck className={cls} />;
+  if (value === 'auto') return <Shield className={cls} />;
+  if (value === 'accept-edits') return <FileCheck2 className={cls} />;
+  if (value === 'plan') return <Compass className={cls} />;
+  return <Lock className={cls} />;
+}
 
 export function SettingsModal({
   open,
@@ -838,17 +853,22 @@ export function SettingsModal({
                         key={pm.value}
                         type="button"
                         onClick={() => commit({ defaultMode: pm.value })}
-                        className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition ${
+                        className={`gh-pressable-subtle flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition ${
                           selected
                             ? 'border-[#3b82f6] bg-[var(--bg-active)]'
                             : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 hover:border-[var(--border-strong)]'
                         }`}
                       >
-                        <div>
-                          <div className="text-[12.5px] font-semibold text-[var(--ink-primary)]">
-                            {pm.name}
+                        <div className="flex items-start gap-2.5">
+                          <span className="mt-0.5">
+                            <PermissionModeIcon value={pm.value} />
+                          </span>
+                          <div>
+                            <div className="text-[12.5px] font-semibold text-[var(--ink-primary)]">
+                              {pm.name}
+                            </div>
+                            <div className="text-[11.5px] text-[var(--ink-muted)]">{pm.desc}</div>
                           </div>
-                          <div className="text-[11.5px] text-[var(--ink-muted)]">{pm.desc}</div>
                         </div>
                         {selected && <Check className="h-4 w-4 shrink-0 text-[#3b82f6]" />}
                       </button>
@@ -995,11 +1015,18 @@ export function SettingsModal({
             {section === 'shortcuts' && (
               <div className="divide-y divide-[var(--border-subtle)] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-4">
                 {SHORTCUTS.map((sc) => (
-                  <div key={sc.keys} className="flex items-center justify-between gap-4 py-2.5">
+                  <div key={sc.desc} className="flex items-center justify-between gap-4 py-2.5">
                     <span className="text-[12.5px] text-[var(--ink-body)]">{sc.desc}</span>
-                    <kbd className="shrink-0 rounded-md border border-[var(--border-strong)] bg-[var(--bg-composer)] px-2 py-0.5 font-mono text-[11px] text-[var(--ink-primary)]">
-                      {sc.keys}
-                    </kbd>
+                    <span className="inline-flex shrink-0 items-center gap-1">
+                      {sc.keys.map((k, idx) => (
+                        <kbd
+                          key={`${k}-${idx}`}
+                          className="rounded-md border border-[var(--border-strong)] bg-[var(--bg-composer)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--ink-primary)] shadow-[inset_0_-1px_0_rgba(0,0,0,0.2)]"
+                        >
+                          {k}
+                        </kbd>
+                      ))}
+                    </span>
                   </div>
                 ))}
               </div>

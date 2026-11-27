@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, Loader2 } from 'lucide-react';
+import { ArrowDown, Loader2, WifiOff } from 'lucide-react';
 import { api } from './api';
 import { Composer, type PendingImage } from './components/Composer';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -424,12 +424,14 @@ export default function App() {
 
   const {
     wsConnected,
+    wsDropped,
     streamText,
     streamThought,
     liveTools,
     sendWs,
     setLastSeq,
     resetStreamState,
+    reconnectNow,
   } = useHubRealtime({
     authenticated,
     activeSessionId,
@@ -1115,6 +1117,27 @@ export default function App() {
           data-workspace-frame
           className="relative flex min-h-0 flex-1 flex-col bg-[var(--bg-canvas)] md:rounded-[12px] md:border md:border-[var(--border-frame)] md:shadow-[var(--shadow-frame)]"
         >
+          {wsDropped && !wsConnected && (
+            <div
+              role="status"
+              data-ws-reconnect-banner
+              className="gh-popover-down flex shrink-0 items-center justify-between gap-2 border-b border-[var(--status-approval)]/30 bg-[var(--status-approval-bg)] px-3.5 py-2 text-[12px] text-[var(--status-approval-ink)] md:rounded-t-[12px]"
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <WifiOff className="h-3.5 w-3.5 shrink-0 text-[var(--status-approval)]" />
+                <span className="truncate font-medium">
+                  Mất kết nối thời gian thực với máy chủ. Đang tự động nối lại...
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={reconnectNow}
+                className="gh-pressable shrink-0 rounded-md border border-[var(--status-approval)]/40 bg-[var(--bg-canvas)]/60 px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+              >
+                Thử lại
+              </button>
+            </div>
+          )}
           {activeView === 'session' && (
             <div
               aria-hidden="true"

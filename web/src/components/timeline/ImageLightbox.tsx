@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, X, ZoomIn, ZoomOut } from 'lucide-react';
 
 export function ImageLightbox({
@@ -13,6 +13,7 @@ export function ImageLightbox({
   onClose: () => void;
 }) {
   const [zoomed, setZoomed] = useState(false);
+  const swipeStartXRef = useRef<number | null>(null);
   const src = images[index];
 
   useEffect(() => {
@@ -37,11 +38,24 @@ export function ImageLightbox({
   return (
     <div
       onClick={onClose}
+      onTouchStart={(e) => {
+        if (!zoomed && images.length > 1) swipeStartXRef.current = e.touches[0]?.clientX ?? null;
+      }}
+      onTouchEnd={(e) => {
+        const startX = swipeStartXRef.current;
+        swipeStartXRef.current = null;
+        if (startX === null || zoomed || images.length <= 1) return;
+        const endX = e.changedTouches[0]?.clientX;
+        if (endX === undefined) return;
+        const dx = endX - startX;
+        if (dx < -48) onChangeIndex((index + 1) % images.length);
+        else if (dx > 48) onChangeIndex((index - 1 + images.length) % images.length);
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-md"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="absolute inset-x-4 top-4 flex items-center justify-between"
+        className="absolute inset-x-4 top-[max(1rem,env(safe-area-inset-top))] flex items-center justify-between"
       >
         <span className="rounded-full bg-white/10 px-2.5 py-1 font-mono text-[11.5px] tabular-nums text-white/85 backdrop-blur-sm">
           {index + 1} / {images.length}

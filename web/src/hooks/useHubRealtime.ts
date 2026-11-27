@@ -68,11 +68,13 @@ export function useHubRealtime({
   showToast: (msg: string, kind?: 'info' | 'error') => void;
 }) {
   const [wsConnected, setWsConnected] = useState(false);
+  const [wsDropped, setWsDropped] = useState(false);
   const [streamText, setStreamText] = useState('');
   const [streamThought, setStreamThought] = useState('');
   const [liveTools, setLiveTools] = useState<Record<string, ToolCallInfo>>({});
 
   const wsRef = useRef<WebSocket | null>(null);
+  const reconnectNowRef = useRef<(() => void) | null>(null);
   const connectedOnceRef = useRef(false);
   const backoffAttemptRef = useRef(0);
   const lastSeqRef = useRef(0);
@@ -196,6 +198,7 @@ export function useHubRealtime({
       ws.onopen = () => {
         backoffAttemptRef.current = 0;
         setWsConnected(true);
+        setWsDropped(false);
         const reconnected = connectedOnceRef.current;
         connectedOnceRef.current = true;
         heartbeatTimer = window.setInterval(() => {
@@ -425,6 +428,9 @@ export function useHubRealtime({
       ws.onclose = () => {
         clearHeartbeat();
         setWsConnected(false);
+        if (connectedOnceRef.current && !closed) {
+          setWsDropped(true);
+        }
         scheduleReconnect();
       };
     };
@@ -441,12 +447,27 @@ export function useHubRealtime({
       }
     };
 
+    reconnectNowRef.current = () => {
+      if (closed) return;
+      backoffAttemptRef.current = 0;
+      const cur = wsRef.current;
+      if (cur && cur.readyState !== WebSocket.CLOSED) {
+        try {
+          cur.close();
+        } catch {
+          // ignore
+        }
+      }
+      connect();
+    };
+
     window.addEventListener('online', wakeReconnect);
     document.addEventListener('visibilitychange', wakeReconnect);
     connect();
 
     return () => {
       closed = true;
+      reconnectNowRef.current = null;
       clearHeartbeat();
       window.removeEventListener('online', wakeReconnect);
       document.removeEventListener('visibilitychange', wakeReconnect);
@@ -468,13 +489,19 @@ export function useHubRealtime({
     resetStreamState,
   ]);
 
+  const reconnectNow = useCallback(() => {
+    reconnectNowRef.current?.();
+  }, []);
+
   return {
     wsConnected,
+    wsDropped,
     streamText,
     streamThought,
     liveTools,
     sendWs,
     setLastSeq,
     resetStreamState,
+    reconnectNow,
   };
 }

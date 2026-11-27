@@ -550,12 +550,12 @@ export function IosInstallerPanel({
 
       {/* Step 2: GravityHub.ipa Package */}
       <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-[12.5px] font-medium text-[var(--ink-primary)]">
-            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--bg-hover)] font-mono text-[11px] text-[var(--ink-secondary)]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2 text-[12.5px] font-medium text-[var(--ink-primary)]">
+            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--bg-hover)] font-mono text-[11px] text-[var(--ink-secondary)]">
               2
             </span>
-            <span>Gói ứng dụng GravityHub.ipa</span>
+            <span className="truncate">Gói GravityHub.ipa</span>
           </div>
           <input
             ref={fileInputRef}
@@ -568,26 +568,26 @@ export function IosInstallerPanel({
               e.target.value = '';
             }}
           />
-          <div className="flex items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
               disabled={busyAction !== null}
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-45"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-45"
             >
-              <Upload className="h-3 w-3" />
+              <Upload className="h-3 w-3 shrink-0" />
               <span>{ipa ? 'Đổi file' : 'Chọn .ipa'}</span>
             </button>
             <button
               type="button"
               disabled={busyAction !== null}
               onClick={() => void handleFetchGithub()}
-              className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-45"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-45"
             >
               {busyAction === 'github' ? (
-                <Loader2 className="h-3 w-3 animate-spin" />
+                <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
               ) : (
-                <Download className="h-3 w-3" />
+                <Download className="h-3 w-3 shrink-0" />
               )}
               <span>Tải mới nhất</span>
             </button>

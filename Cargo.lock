@@ -1384,6 +1384,7 @@ dependencies = [
  "chrono",
  "clap",
  "dirs",
+ "flate2",
  "futures-util",
  "gravity-adapter",
  "gravity-core",

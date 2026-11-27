@@ -284,7 +284,7 @@ export function ModelAndEffortPopover({
             aria-label="Model"
             tabIndex={-1}
             onKeyDown={handleMenuKeyDown}
-            className="gh-popover-up fixed inset-x-3 bottom-3 z-50 max-h-[76dvh] overflow-y-auto rounded-2xl bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:bottom-full sm:left-0 sm:mb-2 sm:w-[304px] sm:max-h-none sm:overflow-visible sm:rounded-[12px] sm:p-1.5"
+            className="gh-popover-up fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-50 max-h-[76dvh] overflow-y-auto rounded-2xl bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:bottom-full sm:left-0 sm:mb-2 sm:w-[304px] sm:max-h-none sm:overflow-visible sm:rounded-[12px] sm:p-1.5"
           >
             <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-[var(--border-strong)] sm:hidden" />
 
@@ -447,7 +447,7 @@ export function ModelAndEffortPopover({
             </div>
 
             {/* Bottom View Usage Row (matches Antigravity Real full-bleed hairline divider) */}
-            <div className="mt-1 -mx-1.5 border-t border-[var(--border-subtle)] px-1.5 pt-1">
+            <div className="mt-1 -mx-2 sm:-mx-1.5 border-t border-[var(--border-subtle)] px-2 sm:px-1.5 pt-1">
               <button
                 type="button"
                 data-model-usage-trigger
@@ -843,7 +843,7 @@ export function PermissionsPopover({
           <div
             role="listbox"
             aria-label="Local Permissions"
-            className="gh-popover-up fixed inset-x-3 bottom-3 z-50 max-h-[68dvh] overflow-y-auto rounded-2xl bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:bottom-full sm:right-0 sm:mb-2 sm:w-[312px] sm:rounded-[12px] sm:p-1.5"
+            className="gh-popover-up fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-50 max-h-[68dvh] overflow-y-auto rounded-2xl bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:bottom-full sm:right-0 sm:mb-2 sm:w-[312px] sm:rounded-[12px] sm:p-1.5"
           >
             <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-[var(--border-strong)] sm:hidden" />
             <div className="px-2.5 py-1.5 text-[11.5px] font-medium text-[var(--ink-muted)]">
