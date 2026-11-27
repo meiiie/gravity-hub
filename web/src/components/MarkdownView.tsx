@@ -2,6 +2,7 @@ import { memo, useCallback, useMemo } from 'react';
 import { Marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { healPartialMarkdown, splitStreamingBlocks } from '../domain/markdown-stream';
+import { copyTextUniversal } from '../lib/nativeBridge';
 import hljs from 'highlight.js/lib/core';
 import bash from 'highlight.js/lib/languages/bash';
 import css from 'highlight.js/lib/languages/css';
@@ -209,7 +210,8 @@ export const MarkdownView = memo(function MarkdownView({
     const wrap = btn.closest('.gh-code-wrap');
     const code = wrap?.querySelector('pre code')?.textContent ?? '';
     if (!code) return;
-    void navigator.clipboard?.writeText(code).then(() => {
+    void copyTextUniversal(code).then((ok) => {
+      if (!ok) return;
       const prev = btn.textContent;
       btn.textContent = '✓ Đã chép';
       btn.classList.add('gh-code-copied');

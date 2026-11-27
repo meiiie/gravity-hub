@@ -1,27 +1,9 @@
 import { memo } from 'react';
 import { ChevronRight, Copy, Folder, MoreVertical, Plus, Terminal, Trash2 } from 'lucide-react';
 import { formatRelativeTime } from '../../domain/turn-grouping';
+import { copyTextUniversal } from '../../lib/nativeBridge';
 import type { ProjectGroup } from '../../types';
 import { StatusGlyph } from '../StatusGlyph';
-
-function copyTextSafe(text: string) {
-  if (navigator.clipboard?.writeText) {
-    void navigator.clipboard.writeText(text).catch(() => {
-      try {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        document.body.removeChild(ta);
-      } catch {
-        // clipboard unavailable in restricted context
-      }
-    });
-  }
-}
 
 export const ProjectGroupRow = memo(function ProjectGroupRow({
   group,
@@ -142,7 +124,7 @@ export const ProjectGroupRow = memo(function ProjectGroupRow({
               role="menuitem"
               onClick={() => {
                 const p = group.path!;
-                copyTextSafe(p);
+                void copyTextUniversal(p);
                 onCopyPath?.(p);
                 onCloseMenu();
               }}

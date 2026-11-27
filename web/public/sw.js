@@ -1,13 +1,13 @@
 // Minimal network-first Service Worker enabling full Android/iOS PWA installability
 // without ever caching authenticated API or WebSocket traffic.
-const CACHE_NAME = 'gravityhub-shell-v1';
+const CACHE_NAME = 'gravityhub-shell-v2';
 const OFFLINE_HTML = `<!doctype html>
 <html lang="vi">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
   <meta name="theme-color" content="#111114" />
-  <title>GravityHub — Mất kết nối</title>
+  <title>GravityHub: Mất kết nối</title>
   <style>
     body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#111114;color:#e4e4e7;font:14px/1.5 -apple-system,BlinkMacSystemFont,Inter,sans-serif;padding:24px;text-align:center}
     .card{max-width:340px;background:#16161b;border:1px solid #27272b;border-radius:16px;padding:24px}

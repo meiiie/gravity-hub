@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FolderPlus, ListFilter, Plus, Search } from 'lucide-react';
 import { useDismissible } from '../hooks/useDismissible';
 import type { HubHealthResponse, ProjectGroup } from '../types';
@@ -21,7 +21,7 @@ function readStoredCollapsed(): Record<string, boolean> {
   }
 }
 
-export function Sidebar({
+export const Sidebar = memo(function Sidebar({
   projects,
   health,
   activeView,
@@ -553,4 +553,4 @@ export function Sidebar({
       />
     </div>
   );
-}
+});

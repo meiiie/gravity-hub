@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { memo, useCallback, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -17,12 +17,13 @@ import {
 } from 'lucide-react';
 import { useDismissible } from '../hooks/useDismissible';
 import type { ThemeMode } from '../hooks/useTheme';
+import { copyTextUniversal } from '../lib/nativeBridge';
 import type { SessionSummary } from '../types';
 import type { MainViewKind } from './Sidebar';
 import { SidebarToggleIcon } from './sidebar/SidebarIcons';
 import { StatusGlyph } from './StatusGlyph';
 
-export function TopBar({
+export const TopBar = memo(function TopBar({
   activeView,
   summary,
   userDisplayName,
@@ -79,7 +80,8 @@ export function TopBar({
 
   const copyPath = () => {
     if (!summary?.projectPath) return;
-    void navigator.clipboard?.writeText(summary.projectPath).then(() => {
+    void copyTextUniversal(summary.projectPath).then((ok) => {
+      if (!ok) return;
       setCopiedPath(true);
       window.setTimeout(() => setCopiedPath(false), 1400);
     });
@@ -177,7 +179,7 @@ export function TopBar({
               onClick={onOpenChangesPanel}
               title="Xem thay đổi tệp trong phiên"
               aria-label="Xem thay đổi tệp trong phiên"
-              className={`inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11.5px] font-mono tabular-nums transition ${
+              className={`inline-flex h-8 sm:h-7 items-center gap-1 rounded-md px-2 text-[11.5px] font-mono tabular-nums transition ${
                 inspectorOpen && inspectorTab === 'changes'
                   ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
                   : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
@@ -192,7 +194,7 @@ export function TopBar({
               onClick={onToggleInspector}
               title={inspectorOpen ? 'Đóng bảng chi tiết' : 'Mở bảng chi tiết phiên (Ctrl+.)'}
               aria-label="Bật tắt bảng chi tiết phiên"
-              className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition ${
+              className={`inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-md transition ${
                 inspectorOpen && inspectorTab === 'info'
                   ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
                   : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
@@ -208,7 +210,7 @@ export function TopBar({
           onClick={onToggleTheme}
           title={theme === 'dark' ? 'Giao diện sáng (Paper)' : 'Giao diện tối (Obsidian)'}
           aria-label="Đổi giao diện sáng tối"
-          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+          className="hidden sm:inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
         >
           {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
         </button>
@@ -219,13 +221,28 @@ export function TopBar({
             type="button"
             onClick={() => setMenuOpen((v) => !v)}
             aria-label="Tùy chọn phiên"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+            className="inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-md text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
           >
             <MoreVertical className="h-4 w-4" />
           </button>
 
           {menuOpen && (
             <div className="gh-popover-in absolute right-0 top-full mt-1.5 z-40 w-52 rounded-xl bg-[var(--bg-elevated)] p-1.5 shadow-[var(--shadow-popover)] text-[12.5px]">
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleTheme();
+                  setMenuOpen(false);
+                }}
+                className="flex sm:hidden w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+              >
+                {theme === 'dark' ? (
+                  <Sun className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
+                ) : (
+                  <Moon className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
+                )}
+                <span>{theme === 'dark' ? 'Giao diện sáng' : 'Giao diện tối'}</span>
+              </button>
               {summary?.projectPath && (
                 <button
                   type="button"
@@ -281,7 +298,7 @@ export function TopBar({
                 className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
               >
                 <QrCode className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
-                <span>Kết nối điện thoại (QR)</span>
+                <span>Cài iOS / QR</span>
               </button>
 
               <button
@@ -326,4 +343,4 @@ export function TopBar({
       )}
     </header>
   );
-}
+});

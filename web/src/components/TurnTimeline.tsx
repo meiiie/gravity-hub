@@ -21,15 +21,19 @@ import { UserMessageBubble } from './timeline/UserMessageBubble';
 const INITIAL_VISIBLE_TURNS = 8;
 const LOAD_MORE_BATCH = 2;
 
-function TurnFooter({ turn }: { turn: ConversationTurn }) {
+const TurnFooter = memo(function TurnFooter({ turn }: { turn: ConversationTurn }) {
   const [copied, setCopied] = useState(false);
   const [rating, setRating] = useState<'up' | 'down' | null>(null);
   const [showMeta, setShowMeta] = useState(false);
 
-  const combinedText = turn.segments
-    .filter((s) => s.kind === 'assistant')
-    .map((s) => s.text)
-    .join('\n\n');
+  const combinedText = useMemo(
+    () =>
+      turn.segments
+        .filter((s) => s.kind === 'assistant')
+        .map((s) => s.text)
+        .join('\n\n'),
+    [turn.segments]
+  );
 
   if (!combinedText) return null;
 
@@ -106,7 +110,7 @@ function TurnFooter({ turn }: { turn: ConversationTurn }) {
       )}
     </div>
   );
-}
+});
 
 export function LiveApprovalCard({
   approval,
@@ -239,6 +243,89 @@ const TurnSection = memo(function TurnSection({
   );
 });
 
+const VisibleTurnsList = memo(function VisibleTurnsList({
+  visibleTurns,
+  isRunning,
+  hasBackgroundTasks,
+  autoExpandActive,
+  showThoughtsByDefault,
+  onOpenChanges,
+}: {
+  visibleTurns: ConversationTurn[];
+  isRunning: boolean;
+  hasBackgroundTasks: boolean;
+  autoExpandActive: boolean;
+  showThoughtsByDefault: boolean;
+  onOpenChanges: () => void;
+}) {
+  return (
+    <>
+      {visibleTurns.map((turn, idx) => (
+        <TurnSection
+          key={turn.id}
+          turn={turn}
+          isLastTurn={idx === visibleTurns.length - 1}
+          isRunning={isRunning}
+          hasBackgroundTasks={hasBackgroundTasks}
+          autoExpandActive={autoExpandActive}
+          showThoughtsByDefault={showThoughtsByDefault}
+          onOpenChanges={onOpenChanges}
+        />
+      ))}
+    </>
+  );
+});
+
+const LiveStreamTail = memo(function LiveStreamTail({
+  isRunning,
+  liveTools,
+  streamThought,
+  streamText,
+  liveStatusLabel,
+}: {
+  isRunning: boolean;
+  liveTools: ToolCallInfo[];
+  streamThought: string;
+  streamText: string;
+  liveStatusLabel: string;
+}) {
+  if (!isRunning && liveTools.length === 0 && !streamThought && !streamText) {
+    return null;
+  }
+  return (
+    <section className="space-y-2.5">
+      {liveTools.length > 0 && (
+        <div className="space-y-1">
+          {liveTools.map((tool) => {
+            const info = describeToolCall(tool);
+            return (
+              <div key={tool.id} className="flex items-center gap-2 text-[12.5px]">
+                <span className="text-[var(--ink-muted)]">{info.label}</span>
+                {info.fileName && <FileTypeBadge fileName={info.fileName} />}
+                <span className="truncate font-medium gh-shine">
+                  {info.fileName || info.detail || tool.name}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {streamThought && <LiveStreamingThought text={streamThought} />}
+
+      {streamText ? (
+        <MarkdownView text={streamText} isStreaming />
+      ) : (
+        isRunning &&
+        !streamThought &&
+        liveTools.length === 0 && (
+          <div className="text-[13px] font-medium gh-shine">{liveStatusLabel}</div>
+        )
+      )}
+    </section>
+  );
+});
+
 export const TurnTimeline = memo(function TurnTimeline({
   sessionId,
   turns,
@@ -365,7 +452,7 @@ export const TurnTimeline = memo(function TurnTimeline({
   const liveStatusLabel = trailingClusterShowsFocus ? 'Working' : lastTurn?.latestFocus || 'Working';
 
   return (
-    <div className="mx-auto w-full max-w-[720px] space-y-7 pb-10">
+    <div className="mx-auto w-full max-w-[720px] space-y-7 pb-14">
       {hiddenCount > 0 && (
         <div ref={topSentinelRef} className="flex justify-center">
           <button
@@ -381,51 +468,22 @@ export const TurnTimeline = memo(function TurnTimeline({
         </div>
       )}
 
-      {visibleTurns.map((turn, idx) => (
-        <TurnSection
-          key={turn.id}
-          turn={turn}
-          isLastTurn={idx === visibleTurns.length - 1}
-          isRunning={isRunning}
-          hasBackgroundTasks={hasBackgroundTasks}
-          autoExpandActive={autoExpandActive}
-          showThoughtsByDefault={showThoughtsByDefault}
-          onOpenChanges={onOpenChanges}
-        />
-      ))}
+      <VisibleTurnsList
+        visibleTurns={visibleTurns}
+        isRunning={isRunning}
+        hasBackgroundTasks={hasBackgroundTasks}
+        autoExpandActive={autoExpandActive}
+        showThoughtsByDefault={showThoughtsByDefault}
+        onOpenChanges={onOpenChanges}
+      />
 
-      {(isRunning || liveTools.length > 0 || streamThought || streamText) && (
-        <section className="space-y-2.5">
-          {liveTools.length > 0 && (
-            <div className="space-y-1">
-              {liveTools.map((tool) => {
-                const info = describeToolCall(tool);
-                return (
-                  <div key={tool.id} className="flex items-center gap-2 text-[12.5px]">
-                    <span className="text-[var(--ink-muted)]">{info.label}</span>
-                    {info.fileName && <FileTypeBadge fileName={info.fileName} />}
-                    <span className="truncate font-medium gh-shine">
-                      {info.fileName || info.detail || tool.name}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {streamThought && <LiveStreamingThought text={streamThought} />}
-
-          {streamText ? (
-            <MarkdownView text={streamText} isStreaming />
-          ) : (
-            isRunning &&
-            !streamThought &&
-            liveTools.length === 0 && (
-              <div className="text-[13px] font-medium gh-shine">{liveStatusLabel}</div>
-            )
-          )}
-        </section>
-      )}
+      <LiveStreamTail
+        isRunning={isRunning}
+        liveTools={liveTools}
+        streamThought={streamThought}
+        streamText={streamText}
+        liveStatusLabel={liveStatusLabel}
+      />
 
       {approvals.map((req) => (
         <LiveApprovalCard key={req.requestId} approval={req} onRespond={onRespondApproval} />

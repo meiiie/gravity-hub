@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 export interface ScrollSnapshot {
   scrollTop: number;
@@ -15,17 +15,30 @@ const TOP_SHADOW_THRESHOLD_PX = 8;
  * - Instantaneous lock-to-bottom synced inside rAF while pinned (zero smooth-scroll queue jitter).
  * - Immediate unpin on deliberate upward wheel OR downward finger drag (touch scroll-up)
  *   so auto-scroll NEVER fights the user on desktop trackpads or mobile touchscreens.
- * - Tracks top-scrolled elevation state for frosted header hairlines and unseen live updates.
+ * - Single rAF-coalesced layout read per scroll frame shared with the reading progress bar.
  */
-export function useSmartAutoScroll() {
+export function useSmartAutoScroll(
+  onScrollMetrics?: (scrollTop: number, scrollHeight: number, clientHeight: number) => void
+) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const pinnedRef = useRef(true);
   const lastScrollTopRef = useRef(0);
   const touchStartYRef = useRef<number | null>(null);
   const scrolledFromTopRef = useRef(false);
+  const scrollRafRef = useRef<number | null>(null);
+  const onMetricsRef = useRef(onScrollMetrics);
+  onMetricsRef.current = onScrollMetrics;
   const [showJumpPill, setShowJumpPill] = useState(false);
   const [hasUnseenUpdates, setHasUnseenUpdates] = useState(false);
   const [scrolledFromTop, setScrolledFromTop] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+      }
+    };
+  }, []);
 
   const measureDistanceFromBottom = useCallback(() => {
     const el = containerRef.current;
@@ -62,31 +75,40 @@ export function useSmartAutoScroll() {
   }, []);
 
   const onScroll = useCallback(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const nowScrolledTop = el.scrollTop > TOP_SHADOW_THRESHOLD_PX;
-    if (nowScrolledTop !== scrolledFromTopRef.current) {
-      scrolledFromTopRef.current = nowScrolledTop;
-      setScrolledFromTop(nowScrolledTop);
-    }
+    if (scrollRafRef.current !== null) return;
+    scrollRafRef.current = window.requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      const el = containerRef.current;
+      if (!el) return;
+      const scrollTop = el.scrollTop;
+      const scrollHeight = el.scrollHeight;
+      const clientHeight = el.clientHeight;
+      onMetricsRef.current?.(scrollTop, scrollHeight, clientHeight);
 
-    const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
-    const scrollingUp = el.scrollTop < lastScrollTopRef.current - 5;
-    lastScrollTopRef.current = el.scrollTop;
+      const nowScrolledTop = scrollTop > TOP_SHADOW_THRESHOLD_PX;
+      if (nowScrolledTop !== scrolledFromTopRef.current) {
+        scrolledFromTopRef.current = nowScrolledTop;
+        setScrolledFromTop(nowScrolledTop);
+      }
 
-    if (scrollingUp && dist > 32) {
-      pinnedRef.current = false;
-      setShowJumpPill(true);
-      return;
-    }
+      const dist = scrollHeight - scrollTop - clientHeight;
+      const scrollingUp = scrollTop < lastScrollTopRef.current - 5;
+      lastScrollTopRef.current = scrollTop;
 
-    if (dist <= PIN_THRESHOLD_PX) {
-      pinnedRef.current = true;
-      setShowJumpPill(false);
-      setHasUnseenUpdates(false);
-    } else if (!pinnedRef.current) {
-      setShowJumpPill(true);
-    }
+      if (scrollingUp && dist > 32) {
+        pinnedRef.current = false;
+        setShowJumpPill(true);
+        return;
+      }
+
+      if (dist <= PIN_THRESHOLD_PX) {
+        pinnedRef.current = true;
+        setShowJumpPill(false);
+        setHasUnseenUpdates(false);
+      } else if (!pinnedRef.current) {
+        setShowJumpPill(true);
+      }
+    });
   }, []);
 
   /** Snaps synchronously to bottom inside the caller's rAF or layout effect when pinned. */

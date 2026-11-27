@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Mic, MicOff, Plus, Square, X } from 'lucide-react';
 import { api } from '../api';
 import { useVoiceDictation } from '../hooks/useVoiceDictation';
@@ -32,7 +32,7 @@ function findActiveAtMention(text: string, caret: number): { start: number; quer
   return { start: atIndex, query: match[1] };
 }
 
-export function Composer({
+export const Composer = memo(function Composer({
   prompt,
   onPromptChange,
   promptHistory = [],
@@ -50,6 +50,7 @@ export function Composer({
   isRunning,
   embedded = false,
   autoFocus = false,
+  floatingSlot,
   onSend,
   onCancel,
   onConfigChange,
@@ -73,6 +74,7 @@ export function Composer({
   isRunning: boolean;
   embedded?: boolean;
   autoFocus?: boolean;
+  floatingSlot?: React.ReactNode;
   onSend: () => void;
   onCancel: () => void;
   onConfigChange: (opt: ConfigOption, value: string) => void;
@@ -101,10 +103,17 @@ export function Composer({
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
-    el.style.height = 'auto';
-    if (el.scrollHeight > 0) {
-      el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
+    if (!prompt) {
+      el.style.height = '';
+      return;
     }
+    const rafId = window.requestAnimationFrame(() => {
+      el.style.height = 'auto';
+      if (el.scrollHeight > 0) {
+        el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
+      }
+    });
+    return () => window.cancelAnimationFrame(rafId);
   }, [prompt]);
 
   const activeMention = useMemo(() => findActiveAtMention(prompt, caretPos), [prompt, caretPos]);
@@ -543,7 +552,12 @@ export function Composer({
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 -top-6 h-6 bg-gradient-to-t from-[var(--bg-canvas)] to-transparent"
       />
+      {floatingSlot && (
+        <div className="pointer-events-none absolute inset-x-0 -top-11 z-20 flex justify-center">
+          {floatingSlot}
+        </div>
+      )}
       <div className="mx-auto w-full max-w-[720px]">{formNode}</div>
     </div>
   );
-}
+});

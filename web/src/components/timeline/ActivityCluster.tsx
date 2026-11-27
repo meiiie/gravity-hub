@@ -267,7 +267,7 @@ function ToolStepRow({ step }: { step: ActivityToolStep }) {
   );
 }
 
-export function ActivityCluster({
+export const ActivityCluster = memo(function ActivityCluster({
   cluster,
   defaultOpen = false,
   defaultThoughtsOpen = false,
@@ -291,13 +291,13 @@ export function ActivityCluster({
 
   return (
     <div className="my-1" data-activity-cluster>
-      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 -ml-1.5">
         <button
           type="button"
           disabled={!hasDetails}
           aria-expanded={hasDetails ? openSteps : undefined}
           onClick={() => hasDetails && setOpenSteps((v) => !v)}
-          className="inline-flex max-w-full items-center gap-1.5 rounded-md px-1.5 -ml-1.5 py-0.5 text-left text-[12.5px] text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:cursor-default disabled:hover:bg-transparent"
+          className="inline-flex max-w-full items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left text-[12.5px] text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:cursor-default disabled:hover:bg-transparent"
         >
           <span className="truncate">{cluster.summaryText}</span>
           {cluster.focusTitle && dur && (
@@ -362,7 +362,7 @@ export function ActivityCluster({
       )}
     </div>
   );
-}
+});
 
 export function SubagentInlineRow({ seg }: { seg: SubagentSegment }) {
   const [open, setOpen] = useState(false);

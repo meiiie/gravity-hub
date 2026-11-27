@@ -1,10 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, Loader2 } from 'lucide-react';
 import { api } from './api';
-import { CommandPalette } from './components/CommandPalette';
 import { Composer, type PendingImage } from './components/Composer';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { InspectorDrawer } from './components/InspectorDrawer';
 import { NewConversationView } from './components/NewConversationView';
 import { ConnectingScreen, PairingGate } from './components/PairingGate';
 import type { SettingsSection } from './components/SettingsModal';
@@ -36,6 +34,12 @@ import type {
   SlashCommandInfo,
 } from './types';
 
+const CommandPalette = lazy(() =>
+  import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette }))
+);
+const InspectorDrawer = lazy(() =>
+  import('./components/InspectorDrawer').then((m) => ({ default: m.InspectorDrawer }))
+);
 const CustomizationsView = lazy(() =>
   import('./components/CustomizationsView').then((m) => ({ default: m.CustomizationsView }))
 );
@@ -167,6 +171,18 @@ export default function App() {
 
   activeIdRef.current = activeSessionId;
 
+  const applyProgressBar = useCallback((scrollTop: number, scrollHeight: number, clientHeight: number) => {
+    const bar = progressBarRef.current;
+    if (!bar) return;
+    const scrollable = scrollHeight - clientHeight;
+    if (scrollable <= 160) {
+      bar.style.transform = 'scaleX(0)';
+    } else {
+      const ratio = Math.max(0, Math.min(1, scrollTop / scrollable));
+      bar.style.transform = `scaleX(${ratio.toFixed(4)})`;
+    }
+  }, []);
+
   const {
     containerRef: scrollContainerRef,
     showJumpPill,
@@ -176,13 +192,13 @@ export default function App() {
     onTouchStart: handleTimelineTouchStart,
     onTouchMove: handleTimelineTouchMove,
     onTouchEnd: handleTimelineTouchEnd,
-    onScroll: handleTimelineScroll,
+    onScroll: onCanvasScroll,
     followIfPinned,
     jumpToBottomInstant,
     jumpToBottomSmooth,
     getScrollSnapshot,
     restoreScrollPosition,
-  } = useSmartAutoScroll();
+  } = useSmartAutoScroll(applyProgressBar);
 
   const {
     mainRef,
@@ -213,12 +229,12 @@ export default function App() {
     }
   }, [activeDraftKey]);
 
-  // Pre-warm lazy modal chunks during browser idle time
+  // Pre-warm lazy desktop modal chunks during idle time (skip on mobile to save radio & CPU)
   useEffect(() => {
-    if (!authenticated) return;
+    if (!authenticated || !isDesktop) return;
     const warm = () => {
-      void import('./components/SettingsModal');
-      void import('./components/CustomizationsView');
+      void import('./components/CommandPalette');
+      void import('./components/InspectorDrawer');
     };
     const ric = (window as unknown as { requestIdleCallback?: (cb: () => void) => number })
       .requestIdleCallback;
@@ -228,9 +244,9 @@ export default function App() {
         (window as unknown as { cancelIdleCallback?: (h: number) => void }).cancelIdleCallback?.(id);
       };
     }
-    const timer = window.setTimeout(warm, 1400);
+    const timer = window.setTimeout(warm, 1800);
     return () => window.clearTimeout(timer);
-  }, [authenticated]);
+  }, [authenticated, isDesktop]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-font-scale', settings.fontScale);
@@ -246,21 +262,9 @@ export default function App() {
 
   const syncProgressBar = useCallback(() => {
     const scroller = scrollContainerRef.current;
-    const bar = progressBarRef.current;
-    if (!scroller || !bar) return;
-    const scrollable = scroller.scrollHeight - scroller.clientHeight;
-    if (scrollable <= 160) {
-      bar.style.transform = 'scaleX(0)';
-    } else {
-      const ratio = Math.max(0, Math.min(1, scroller.scrollTop / scrollable));
-      bar.style.transform = `scaleX(${ratio.toFixed(4)})`;
-    }
-  }, [scrollContainerRef]);
-
-  const onCanvasScroll = useCallback(() => {
-    handleTimelineScroll();
-    syncProgressBar();
-  }, [handleTimelineScroll, syncProgressBar]);
+    if (!scroller) return;
+    applyProgressBar(scroller.scrollTop, scroller.scrollHeight, scroller.clientHeight);
+  }, [scrollContainerRef, applyProgressBar]);
 
   const pushNav = useCallback(
     (entry: NavEntry) => {
@@ -696,25 +700,31 @@ export default function App() {
     }
   };
 
-  const handlePinProject = async (path: string) => {
-    try {
-      await api.pinProject(path);
-      await refreshProjects();
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Đường dẫn không hợp lệ');
-    }
-  };
+  const handlePinProject = useCallback(
+    async (path: string) => {
+      try {
+        await api.pinProject(path);
+        await refreshProjects();
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Đường dẫn không hợp lệ');
+      }
+    },
+    [refreshProjects, showToast]
+  );
 
-  const handleUnpinProject = async (key: string) => {
-    try {
-      await api.unpinProject(key);
-      await refreshProjects();
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Không thể bỏ ghim dự án');
-    }
-  };
+  const handleUnpinProject = useCallback(
+    async (key: string) => {
+      try {
+        await api.unpinProject(key);
+        await refreshProjects();
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Không thể bỏ ghim dự án');
+      }
+    },
+    [refreshProjects, showToast]
+  );
 
-  const handleSync = async () => {
+  const handleSync = useCallback(async () => {
     try {
       const res = await api.sync();
       setProjects(res.projects);
@@ -726,21 +736,24 @@ export default function App() {
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Đồng bộ thất bại');
     }
-  };
+  }, [showToast]);
 
-  const handleSaveSettings = async (next: HubSettings) => {
-    setSettings(next);
-    setDraftConfig((prev) => ({ ...prev, mode: next.defaultMode || prev.mode }));
-    try {
-      const saved = await api.updateSettings(next);
-      setSettings(saved);
-      void refreshProjects();
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Lưu cài đặt thất bại');
-    }
-  };
+  const handleSaveSettings = useCallback(
+    async (next: HubSettings) => {
+      setSettings(next);
+      setDraftConfig((prev) => ({ ...prev, mode: next.defaultMode || prev.mode }));
+      try {
+        const saved = await api.updateSettings(next);
+        setSettings(saved);
+        void refreshProjects();
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Lưu cài đặt thất bại');
+      }
+    },
+    [refreshProjects, showToast]
+  );
 
-  const handleAddImages = (files: File[]) => {
+  const handleAddImages = useCallback((files: File[]) => {
     files.forEach((file) => {
       const reader = new FileReader();
       reader.onload = () => {
@@ -753,7 +766,11 @@ export default function App() {
       };
       reader.readAsDataURL(file);
     });
-  };
+  }, []);
+
+  const handleRemoveImage = useCallback((idx: number) => {
+    setImages((prev) => prev.filter((_, i) => i !== idx));
+  }, []);
 
   const handleSend = async () => {
     if (!activeSessionId || (!prompt.trim() && images.length === 0)) return;
@@ -886,7 +903,7 @@ export default function App() {
     []
   );
 
-  const handleExportMarkdown = () => {
+  const handleExportMarkdown = useCallback(() => {
     if (!detail) return;
     const md = exportConversationMarkdown(detail.summary.title, detail.summary.projectName, turns);
     const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
@@ -897,7 +914,7 @@ export default function App() {
     a.click();
     URL.revokeObjectURL(url);
     showToast('Đã xuất hội thoại ra tệp Markdown', 'info');
-  };
+  }, [detail, turns, showToast]);
 
   const handleJumpToTurn = useCallback((turnIndex: number) => {
     setRevealTurnIndex(turnIndex);
@@ -905,6 +922,58 @@ export default function App() {
       document.getElementById(`turn-${turnIndex}`)?.scrollIntoView({ behavior: 'smooth' });
     });
   }, []);
+
+  // Stable callbacks & memoized objects so typing in Composer never re-renders Sidebar or TopBar
+  const handleToggleDesktopSidebar = useCallback(() => setDesktopSidebarOpen((v) => !v), []);
+  const handleOpenCommandPalette = useCallback(() => setCommandOpen(true), []);
+  const handleOpenSettingsGeneral = useCallback(() => openSettings('general'), [openSettings]);
+  const handleOpenSettingsModels = useCallback(() => openSettings('models'), [openSettings]);
+  const handleOpenPairModal = useCallback(() => setPairModalOpen(true), []);
+  const handleCopyPathToast = useCallback(
+    () => showToast('Đã sao chép đường dẫn dự án', 'info'),
+    [showToast]
+  );
+  const handleSelectSessionCb = useCallback((id: string) => void openSession(id), [openSession]);
+  const handleBackToMobileInbox = useCallback(() => setMobileShowContent(false), []);
+  const handleToggleChangesPanel = useCallback(() => {
+    setInspectorOpen((open) => {
+      if (open && inspectorTab === 'changes') return false;
+      setInspectorTab('changes');
+      return true;
+    });
+  }, [inspectorTab]);
+  const handleToggleInspectorInfo = useCallback(() => {
+    setInspectorOpen((open) => {
+      if (open && inspectorTab === 'info') return false;
+      setInspectorTab('info');
+      return true;
+    });
+  }, [inspectorTab]);
+  const handleToggleThemeWithSave = useCallback(() => {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    void handleSaveSettings({ ...settings, theme: next });
+  }, [theme, setTheme, handleSaveSettings, settings]);
+  const handleSyncVoid = useCallback(() => void handleSync(), [handleSync]);
+
+  const composerUsageInfo = useMemo(
+    () => ({
+      contextUsed: detail?.summary.contextUsed,
+      contextLimit: detail?.summary.contextLimit,
+      agyVersion: health?.agyVersion,
+      accountTierName: health?.accountTier?.name,
+      activeSessions: health?.activeSessions,
+      totalSessions: health?.totalSessions,
+    }),
+    [
+      detail?.summary.contextUsed,
+      detail?.summary.contextLimit,
+      health?.agyVersion,
+      health?.accountTier?.name,
+      health?.activeSessions,
+      health?.totalSessions,
+    ]
+  );
 
   if (!authReady) return <ConnectingScreen />;
   if (!authenticated) return <PairingGate onAuthenticated={() => setAuthenticated(true)} />;
@@ -923,18 +992,18 @@ export default function App() {
       activeView={activeView}
       activeSessionId={activeSessionId}
       wsConnected={wsConnected}
-      onToggleDesktopSidebar={() => setDesktopSidebarOpen((v) => !v)}
-      onOpenNewConversation={(pk) => openNewConversation(pk)}
-      onOpenCustomizations={() => openCustomizations()}
-      onSelectSession={(id) => void openSession(id)}
+      onToggleDesktopSidebar={handleToggleDesktopSidebar}
+      onOpenNewConversation={openNewConversation}
+      onOpenCustomizations={openCustomizations}
+      onSelectSession={handleSelectSessionCb}
       onPrefetchSession={prefetchSession}
       onPinProject={handlePinProject}
       onUnpinProject={handleUnpinProject}
-      onCopyPath={() => showToast('Đã sao chép đường dẫn dự án', 'info')}
+      onCopyPath={handleCopyPathToast}
       onSync={handleSync}
-      onOpenCommandPalette={() => setCommandOpen(true)}
-      onOpenSettings={() => openSettings('general')}
-      onOpenPairModal={() => setPairModalOpen(true)}
+      onOpenCommandPalette={handleOpenCommandPalette}
+      onOpenSettings={handleOpenSettingsGeneral}
+      onOpenPairModal={handleOpenPairModal}
     />
   );
 
@@ -1028,35 +1097,17 @@ export default function App() {
           inspectorOpen={inspectorOpen}
           inspectorTab={inspectorTab}
           theme={theme}
-          onToggleTheme={() => {
-            const next = theme === 'dark' ? 'light' : 'dark';
-            setTheme(next);
-            void handleSaveSettings({ ...settings, theme: next });
-          }}
-          onToggleDesktopSidebar={() => setDesktopSidebarOpen((v) => !v)}
+          onToggleTheme={handleToggleThemeWithSave}
+          onToggleDesktopSidebar={handleToggleDesktopSidebar}
           onNavigateHistory={navigateHistory}
-          onBackToMobileInbox={() => setMobileShowContent(false)}
-          onOpenChangesPanel={() => {
-            if (inspectorOpen && inspectorTab === 'changes') {
-              setInspectorOpen(false);
-            } else {
-              setInspectorTab('changes');
-              setInspectorOpen(true);
-            }
-          }}
-          onToggleInspector={() => {
-            if (inspectorOpen && inspectorTab === 'info') {
-              setInspectorOpen(false);
-            } else {
-              setInspectorTab('info');
-              setInspectorOpen(true);
-            }
-          }}
+          onBackToMobileInbox={handleBackToMobileInbox}
+          onOpenChangesPanel={handleToggleChangesPanel}
+          onToggleInspector={handleToggleInspectorInfo}
           onExportMarkdown={handleExportMarkdown}
-          onSync={() => void handleSync()}
-          onOpenPairModal={() => setPairModalOpen(true)}
-          onOpenSettings={() => openSettings('general')}
-          onOpenAccountUsage={() => openSettings('models')}
+          onSync={handleSyncVoid}
+          onOpenPairModal={handleOpenPairModal}
+          onOpenSettings={handleOpenSettingsGeneral}
+          onOpenAccountUsage={handleOpenSettingsModels}
         />
 
         {/* Antigravity Framed Obsidian Canvas (#070708 dark / #ffffff light) inset inside #111114 shell */}
@@ -1169,20 +1220,6 @@ export default function App() {
             )}
           </div>
 
-          {activeView === 'session' && activeSessionId && showJumpPill && (
-            <div className="pointer-events-none absolute inset-x-0 bottom-[108px] z-20 flex justify-center">
-              <button
-                type="button"
-                onClick={jumpToBottomSmooth}
-                className="gh-popover-in gh-pressable pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)]/95 px-2.5 py-1 text-[11.5px] font-medium text-[var(--ink-primary)] shadow-[var(--shadow-popover)] backdrop-blur-md hover:bg-[var(--bg-hover)]"
-              >
-                {hasUnseenUpdates && <span className="h-1.5 w-1.5 rounded-full bg-[#3b82f6]" />}
-                <ArrowDown className="h-3.5 w-3.5" />
-                <span>{hasUnseenUpdates ? 'Cập nhật mới' : 'Mới nhất'}</span>
-              </button>
-            </div>
-          )}
-
           {activeView === 'session' && activeSessionId && (
             <Composer
               prompt={prompt}
@@ -1190,35 +1227,41 @@ export default function App() {
               promptHistory={promptHistory}
               images={images}
               onAddImages={handleAddImages}
-              onRemoveImage={(idx) => setImages((prev) => prev.filter((_, i) => i !== idx))}
+              onRemoveImage={handleRemoveImage}
               configOptions={detail?.configOptions ?? []}
               availableModels={health?.availableModels}
               slashCommands={mergedSlashCommands}
               contextPct={contextPct}
-              usageInfo={{
-                contextUsed: detail?.summary.contextUsed,
-                contextLimit: detail?.summary.contextLimit,
-                agyVersion: health?.agyVersion,
-                accountTierName: health?.accountTier?.name,
-                activeSessions: health?.activeSessions,
-                totalSessions: health?.totalSessions,
-              }}
+              usageInfo={composerUsageInfo}
               activeCwd={detail?.summary.projectPath}
               defaultMode={settings.defaultMode}
               enterToSend={settings.enterToSend}
               isRunning={isRunning}
+              floatingSlot={
+                showJumpPill ? (
+                  <button
+                    type="button"
+                    onClick={jumpToBottomSmooth}
+                    className="gh-popover-in gh-pressable pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)]/95 px-2.5 py-1 text-[11.5px] font-medium text-[var(--ink-primary)] shadow-[var(--shadow-popover)] backdrop-blur-md hover:bg-[var(--bg-hover)]"
+                  >
+                    {hasUnseenUpdates && <span className="h-1.5 w-1.5 rounded-full bg-[#3b82f6]" />}
+                    <ArrowDown className="h-3.5 w-3.5" />
+                    <span>{hasUnseenUpdates ? 'Cập nhật mới' : 'Mới nhất'}</span>
+                  </button>
+                ) : null
+              }
               onSend={() => void handleSend()}
               onCancel={() => void handleCancel()}
               onConfigChange={(opt, val) => void handleConfigChange(opt, val)}
               onSelectModelAndEffort={(m, tl) => void handleModelAndEffortChange(m, tl)}
-              onOpenUsageInspector={() => openSettings('models')}
+              onOpenUsageInspector={handleOpenSettingsModels}
             />
           )}
         </div>
       </main>
 
       {activeView === 'session' && inspectorOpen && detail && (
-        <>
+        <Suspense fallback={null}>
           <div className="hidden lg:flex h-full shrink-0 bg-[var(--bg-shell)] pt-[44px] pr-[12px] pb-[12px]">
             <InspectorDrawer
               detail={detail}
@@ -1266,36 +1309,38 @@ export default function App() {
               </div>
             </div>
           </div>
-        </>
+        </Suspense>
       )}
 
-      <CommandPalette
-        open={commandOpen}
-        projects={projects}
-        skills={mergedSlashCommands}
-        theme={theme}
-        onClose={() => setCommandOpen(false)}
-        onSelectSession={(id) => void openSession(id)}
-        onOpenNewConversation={(pk) => openNewConversation(pk)}
-        onOpenCustomizations={() => openCustomizations()}
-        onOpenSettings={() => openSettings('general')}
-        onOpenUsage={() => openSettings('models')}
-        onUseSkill={(skillName) => {
-          const targetKey = activeSessionId ?? '__new__';
-          draftsByKeyRef.current[targetKey] = `/${skillName} `;
-          setPrompt(`/${skillName} `);
-          if (activeSessionId) setActiveView('session');
-          else openNewConversation();
-          window.requestAnimationFrame(() => {
-            document.querySelector<HTMLTextAreaElement>('main textarea')?.focus();
-          });
-        }}
-        onToggleTheme={toggleTheme}
-        onOpenPairModal={() => setPairModalOpen(true)}
-        onSync={() => void handleSync()}
-      />
-
       <Suspense fallback={null}>
+        {commandOpen && (
+          <CommandPalette
+            open={commandOpen}
+            projects={projects}
+            skills={mergedSlashCommands}
+            theme={theme}
+            onClose={() => setCommandOpen(false)}
+            onSelectSession={(id) => void openSession(id)}
+            onOpenNewConversation={(pk) => openNewConversation(pk)}
+            onOpenCustomizations={() => openCustomizations()}
+            onOpenSettings={() => openSettings('general')}
+            onOpenUsage={() => openSettings('models')}
+            onUseSkill={(skillName) => {
+              const targetKey = activeSessionId ?? '__new__';
+              draftsByKeyRef.current[targetKey] = `/${skillName} `;
+              setPrompt(`/${skillName} `);
+              if (activeSessionId) setActiveView('session');
+              else openNewConversation();
+              window.requestAnimationFrame(() => {
+                document.querySelector<HTMLTextAreaElement>('main textarea')?.focus();
+              });
+            }}
+            onToggleTheme={toggleTheme}
+            onOpenPairModal={() => setPairModalOpen(true)}
+            onSync={() => void handleSync()}
+          />
+        )}
+
         {settingsOpen && (
           <SettingsModal
             open={settingsOpen}
