@@ -141,6 +141,33 @@ export function LiveApprovalCard({
   onRespond: (requestId: string, optionId: string | null, cancelled: boolean) => void;
 }) {
   const { m } = useI18n();
+
+  useEffect(() => {
+    const primaryOption = approval.options[0];
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const k = e.key.toLowerCase();
+      if (k === 'y' && primaryOption) {
+        e.preventDefault();
+        triggerNativeHaptic('medium');
+        onRespond(approval.requestId, primaryOption.optionId, false);
+      } else if (k === 'n') {
+        e.preventDefault();
+        triggerNativeHaptic('warning');
+        onRespond(approval.requestId, null, true);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [approval.requestId, approval.options, onRespond]);
+
   return (
     <div className="gh-msg-in rounded-xl border border-[var(--status-approval)]/40 bg-[var(--status-approval-bg)] p-4">
       <div className="flex items-start gap-3">
@@ -155,7 +182,7 @@ export function LiveApprovalCard({
             </pre>
           )}
           <div className="flex flex-wrap gap-2 pt-0.5">
-            {approval.options.map((opt) => (
+            {approval.options.map((opt, idx) => (
               <button
                 key={opt.optionId}
                 type="button"
@@ -164,9 +191,14 @@ export function LiveApprovalCard({
                   onRespond(approval.requestId, opt.optionId, false);
                 }}
                 title={opt.warning ?? opt.label}
-                className="gh-pressable min-h-[38px] sm:min-h-[30px] rounded-lg bg-[var(--cta-fill)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--cta-ink)] transition hover:bg-[var(--cta-fill-hover)]"
+                className="gh-pressable inline-flex min-h-[40px] sm:min-h-[30px] items-center gap-1.5 rounded-lg bg-[var(--cta-fill)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--cta-ink)] transition hover:bg-[var(--cta-fill-hover)]"
               >
-                {opt.label}
+                <span>{opt.label}</span>
+                {idx === 0 && (
+                  <kbd className="hidden sm:inline-block rounded bg-black/15 px-1 py-0.2 font-mono text-[10px] opacity-80">
+                    Y
+                  </kbd>
+                )}
               </button>
             ))}
             <button
@@ -175,9 +207,12 @@ export function LiveApprovalCard({
                 triggerNativeHaptic('warning');
                 onRespond(approval.requestId, null, true);
               }}
-              className="gh-pressable min-h-[38px] sm:min-h-[30px] rounded-lg border border-[var(--border-strong)] bg-transparent px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--ink-primary)] transition hover:bg-[var(--bg-hover)]"
+              className="gh-pressable inline-flex min-h-[40px] sm:min-h-[30px] items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-transparent px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--ink-primary)] transition hover:bg-[var(--bg-hover)]"
             >
-              {m.timeline.decline}
+              <span>{m.timeline.decline}</span>
+              <kbd className="hidden sm:inline-block rounded border border-[var(--border-subtle)] px-1 py-0.2 font-mono text-[10px] text-[var(--ink-muted)]">
+                N
+              </kbd>
             </button>
           </div>
         </div>

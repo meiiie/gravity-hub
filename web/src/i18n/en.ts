@@ -44,6 +44,7 @@ export const en: Messages = {
     projects: 'Projects',
     filterSources: 'Filter conversation sources',
     filterSourcesTitle: 'Filter sources (Antigravity / All / Running / CLI)',
+    filterInlinePlaceholder: 'Filter projects & chats...',
     filterAllBadge: 'All',
     filterApp: 'Antigravity',
     filterAll: 'All (App + CLI)',

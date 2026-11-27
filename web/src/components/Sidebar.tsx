@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bookmark, FolderPlus, ListFilter, Plus, Search } from 'lucide-react';
+import { Bookmark, FolderPlus, ListFilter, Plus, Search, X } from 'lucide-react';
 import { useDismissible } from '../hooks/useDismissible';
 import { useI18n } from '../i18n';
 import type { HubHealthResponse, ProjectGroup } from '../types';
@@ -65,6 +65,7 @@ export const Sidebar = memo(function Sidebar({
 }) {
   const { m } = useI18n();
   const [filterMode, setFilterMode] = useState<'app' | 'all' | 'active' | 'cli'>('app');
+  const [sidebarQuery, setSidebarQuery] = useState('');
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(readStoredCollapsed);
   const [showPinForm, setShowPinForm] = useState(false);
@@ -176,9 +177,10 @@ export const Sidebar = memo(function Sidebar({
   }, [projects]);
 
   const visibleProjects = useMemo(() => {
-    if (filterMode === 'all') return projects;
-    if (filterMode === 'active') {
-      return projects
+    let base: ProjectGroup[];
+    if (filterMode === 'all') base = projects;
+    else if (filterMode === 'active') {
+      base = projects
         .map((g) => ({
           ...g,
           sessions: g.sessions.filter(
@@ -189,9 +191,8 @@ export const Sidebar = memo(function Sidebar({
           ),
         }))
         .filter((g) => g.sessions.length > 0);
-    }
-    if (filterMode === 'app') {
-      return projects
+    } else if (filterMode === 'app') {
+      base = projects
         .map((g) => ({
           ...g,
           sessions: g.sessions.filter(
@@ -199,14 +200,29 @@ export const Sidebar = memo(function Sidebar({
           ),
         }))
         .filter((g) => g.sessions.length > 0 || g.name === 'CLI Project');
+    } else {
+      base = projects
+        .map((g) => ({
+          ...g,
+          sessions: g.sessions.filter((s) => s.origin === 'antigravity_cli'),
+        }))
+        .filter((g) => g.sessions.length > 0);
     }
-    return projects
-      .map((g) => ({
-        ...g,
-        sessions: g.sessions.filter((s) => s.origin === 'antigravity_cli'),
-      }))
-      .filter((g) => g.sessions.length > 0);
-  }, [projects, filterMode]);
+
+    const q = sidebarQuery.trim().toLowerCase();
+    if (!q) return base;
+    return base
+      .map((g) => {
+        if (g.name.toLowerCase().includes(q)) return g;
+        return {
+          ...g,
+          sessions: g.sessions.filter(
+            (s) => s.title.toLowerCase().includes(q) || s.preview.toLowerCase().includes(q)
+          ),
+        };
+      })
+      .filter((g) => g.name.toLowerCase().includes(q) || g.sessions.length > 0);
+  }, [projects, filterMode, sidebarQuery]);
 
   const handleSyncClick = async () => {
     setSyncing(true);
@@ -335,9 +351,9 @@ export const Sidebar = memo(function Sidebar({
           onClick={onOpenCommandPalette}
           title={m.sidebar.quickSearchTitle}
           aria-label={m.sidebar.quickSearch}
-          className="gh-pressable inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-secondary)] hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--ink-primary)]"
+          className="gh-pressable inline-flex h-9 w-9 md:h-7 md:w-7 items-center justify-center rounded-md text-[var(--ink-secondary)] hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--ink-primary)]"
         >
-          <Search strokeWidth={1.85} className="h-[15px] w-[15px]" />
+          <Search strokeWidth={1.85} className="h-[16px] w-[16px] md:h-[15px] md:w-[15px]" />
         </button>
       </div>
 
@@ -346,13 +362,13 @@ export const Sidebar = memo(function Sidebar({
         <button
           type="button"
           onClick={() => onOpenNewConversation()}
-          className={`gh-pressable-subtle flex h-[34px] w-full items-center gap-2.5 rounded-[8px] border px-2.5 text-[13px] font-medium ${
+          className={`gh-pressable-subtle flex h-[42px] md:h-[34px] w-full items-center gap-2.5 rounded-[9px] md:rounded-[8px] border px-2.5 text-[14px] md:text-[13px] font-medium ${
             activeView === 'new'
               ? 'border-[var(--border-sidebar-active)] bg-[var(--bg-sidebar-active)] text-[var(--ink-primary)] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]'
               : 'border-[var(--border-subtle)] bg-[var(--bg-sidebar-btn)] text-[var(--ink-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-sidebar-btn-hover)]'
           }`}
         >
-          <Plus strokeWidth={1.85} className="h-[15px] w-[15px] text-[var(--ink-secondary)]" />
+          <Plus strokeWidth={1.85} className="h-[16px] w-[16px] md:h-[15px] md:w-[15px] text-[var(--ink-secondary)]" />
           <span>{m.sidebar.newConversation}</span>
         </button>
 
@@ -360,13 +376,13 @@ export const Sidebar = memo(function Sidebar({
           type="button"
           data-open-prompt-vault
           onClick={onOpenPromptVault}
-          className={`gh-pressable-subtle flex h-[32px] w-full items-center gap-2.5 rounded-[8px] px-2.5 text-[13px] ${
+          className={`gh-pressable-subtle flex h-[40px] md:h-[32px] w-full items-center gap-2.5 rounded-[9px] md:rounded-[8px] px-2.5 text-[14px] md:text-[13px] ${
             activeView === 'prompts'
               ? 'bg-[var(--bg-sidebar-active)] font-medium text-[var(--ink-primary)]'
               : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--ink-primary)]'
           }`}
         >
-          <Bookmark className="h-[15px] w-[15px] text-[var(--ink-muted)]" />
+          <Bookmark className="h-[16px] w-[16px] md:h-[15px] md:w-[15px] text-[var(--ink-muted)]" />
           <span className="min-w-0 flex-1 truncate text-left">{m.sidebar.promptVault}</span>
           {savedPromptsCount > 0 && (
             <span className="font-mono text-[10.5px] tabular-nums text-[var(--ink-muted)]">
@@ -378,7 +394,7 @@ export const Sidebar = memo(function Sidebar({
         <button
           type="button"
           onClick={onOpenCustomizations}
-          className={`gh-pressable-subtle flex h-[32px] w-full items-center gap-2.5 rounded-[8px] px-2.5 text-[13px] ${
+          className={`gh-pressable-subtle flex h-[40px] md:h-[32px] w-full items-center gap-2.5 rounded-[9px] md:rounded-[8px] px-2.5 text-[14px] md:text-[13px] ${
             activeView === 'customizations'
               ? 'bg-[var(--bg-sidebar-active)] font-medium text-[var(--ink-primary)]'
               : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--ink-primary)]'
@@ -470,6 +486,33 @@ export const Sidebar = memo(function Sidebar({
         </div>
       </div>
 
+      {/* Inline Quick Filter for Projects & Conversations */}
+      {projects.length > 3 && (
+        <div className="px-2 pb-2">
+          <div className="relative flex items-center">
+            <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--ink-muted)] opacity-75" />
+            <input
+              type="text"
+              data-sidebar-filter
+              value={sidebarQuery}
+              onChange={(e) => setSidebarQuery(e.target.value)}
+              placeholder={m.sidebar.filterInlinePlaceholder}
+              className="h-[36px] md:h-[28px] w-full rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/55 pl-8 pr-7 text-[16px] md:text-[12px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]/80 outline-none transition-colors focus:border-[var(--border-focus)] focus:bg-[var(--bg-canvas)]"
+            />
+            {sidebarQuery && (
+              <button
+                type="button"
+                aria-label={m.common.clearFilter}
+                onClick={() => setSidebarQuery('')}
+                className="absolute right-2 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Smooth Inline Pin Folder Form (mounted on demand for clean DOM & a11y) */}
       {showPinForm && (
         <form
@@ -532,7 +575,7 @@ export const Sidebar = memo(function Sidebar({
               <ProjectGroupRow
                 key={group.key}
                 group={group}
-                isCollapsed={Boolean(collapsed[group.key])}
+                isCollapsed={sidebarQuery.trim() ? false : Boolean(collapsed[group.key])}
                 menuOpen={openProjectMenu?.key === group.key}
                 openMenuUpward={
                   openProjectMenu?.key === group.key ? openProjectMenu.upward : false

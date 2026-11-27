@@ -44,6 +44,7 @@ export const vi: Messages = {
     projects: 'Dự án',
     filterSources: 'Lọc nguồn hội thoại',
     filterSourcesTitle: 'Lọc theo nguồn (Antigravity / Tất cả / Đang chạy / CLI)',
+    filterInlinePlaceholder: 'Lọc nhanh dự án, hội thoại...',
     filterAllBadge: 'Tất cả',
     filterApp: 'Antigravity',
     filterAll: 'Tất cả (App + CLI)',

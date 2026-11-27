@@ -3,6 +3,71 @@ import { ChevronDown, ChevronUp, Search, X } from 'lucide-react';
 import { searchSessionTurns, type ConversationTurn } from '../domain/turn-grouping';
 import { useI18n } from '../i18n';
 
+function unwrapSearchMarks(): void {
+  const marks = document.querySelectorAll('mark.gh-search-mark');
+  marks.forEach((mark) => {
+    const parent = mark.parentNode;
+    if (!parent) return;
+    parent.replaceChild(document.createTextNode(mark.textContent ?? ''), mark);
+    parent.normalize();
+  });
+}
+
+function highlightInTurn(turnIndex: number, rawQuery: string): HTMLElement | null {
+  unwrapSearchMarks();
+  const q = rawQuery.trim();
+  if (!q) return null;
+  const root = document.getElementById(`turn-${turnIndex}`);
+  if (!root) return null;
+
+  const qLower = q.toLowerCase();
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      const parent = node.parentElement;
+      if (!parent) return NodeFilter.FILTER_REJECT;
+      const tag = parent.tagName;
+      if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'BUTTON' || tag === 'INPUT' || tag === 'MARK') {
+        return NodeFilter.FILTER_REJECT;
+      }
+      if ((node.nodeValue ?? '').toLowerCase().includes(qLower)) {
+        return NodeFilter.FILTER_ACCEPT;
+      }
+      return NodeFilter.FILTER_SKIP;
+    },
+  });
+
+  const nodes: Text[] = [];
+  let cur: Node | null;
+  while ((cur = walker.nextNode()) && nodes.length < 40) {
+    nodes.push(cur as Text);
+  }
+
+  let firstMark: HTMLElement | null = null;
+  for (const textNode of nodes) {
+    const val = textNode.nodeValue ?? '';
+    const lower = val.toLowerCase();
+    let pos = 0;
+    let idx = lower.indexOf(qLower, pos);
+    if (idx < 0) continue;
+
+    const frag = document.createDocumentFragment();
+    while (idx >= 0) {
+      if (idx > pos) frag.appendChild(document.createTextNode(val.slice(pos, idx)));
+      const mark = document.createElement('mark');
+      mark.className = 'gh-search-mark';
+      mark.textContent = val.slice(idx, idx + q.length);
+      if (!firstMark) firstMark = mark;
+      frag.appendChild(mark);
+      pos = idx + q.length;
+      idx = lower.indexOf(qLower, pos);
+    }
+    if (pos < val.length) frag.appendChild(document.createTextNode(val.slice(pos)));
+    textNode.parentNode?.replaceChild(frag, textNode);
+  }
+
+  return firstMark;
+}
+
 export function SessionSearchBar({
   open,
   turns,
@@ -22,12 +87,18 @@ export function SessionSearchBar({
   const matches = useMemo(() => searchSessionTurns(turns, query), [turns, query]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      unwrapSearchMarks();
+      return;
+    }
     const id = window.requestAnimationFrame(() => {
       inputRef.current?.focus();
       inputRef.current?.select();
     });
-    return () => window.cancelAnimationFrame(id);
+    return () => {
+      window.cancelAnimationFrame(id);
+      unwrapSearchMarks();
+    };
   }, [open]);
 
   useEffect(() => {
@@ -37,11 +108,36 @@ export function SessionSearchBar({
     }
   }, [query, matches, onJumpToTurn]);
 
-  if (!open) return null;
-
   const hasQuery = query.trim().length > 0;
   const clampedIdx = matches.length > 0 ? Math.min(activeIdx, matches.length - 1) : 0;
   const activeMatch = matches[clampedIdx] ?? null;
+
+  useEffect(() => {
+    if (!open || !activeMatch || !hasQuery) {
+      unwrapSearchMarks();
+      return;
+    }
+    let cancelled = false;
+    const apply = (attempt: number) => {
+      if (cancelled) return;
+      const root = document.getElementById(`turn-${activeMatch.turnIndex}`);
+      if (!root) {
+        if (attempt < 6) window.requestAnimationFrame(() => apply(attempt + 1));
+        return;
+      }
+      const firstMark = highlightInTurn(activeMatch.turnIndex, query);
+      if (firstMark) {
+        firstMark.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    };
+    const rafId = window.requestAnimationFrame(() => apply(0));
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [open, activeMatch, hasQuery, query]);
+
+  if (!open) return null;
 
   const step = (delta: -1 | 1) => {
     if (matches.length === 0) return;

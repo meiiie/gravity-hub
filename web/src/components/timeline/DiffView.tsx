@@ -24,13 +24,35 @@ export const ContextualDiffRows = memo(function ContextualDiffRows({
     [target, replacement, maxLinesPerSide]
   );
 
+  const indexedLines = useMemo(() => {
+    let oldLine = 1;
+    let newLine = 1;
+    return lines.map((row) => {
+      if (row.kind === 'ellipsis') return { row, ln: '' };
+      if (row.kind === 'del') {
+        const ln = String(oldLine);
+        oldLine += 1;
+        return { row, ln };
+      }
+      if (row.kind === 'add') {
+        const ln = String(newLine);
+        newLine += 1;
+        return { row, ln };
+      }
+      const ln = String(newLine);
+      oldLine += 1;
+      newLine += 1;
+      return { row, ln };
+    });
+  }, [lines]);
+
   return (
     <div
       className={`${
         compact ? 'max-h-52 text-[10.5px]' : 'max-h-60 text-[11.5px] leading-relaxed'
       } overflow-auto bg-[var(--bg-code-block)] py-1 font-mono`}
     >
-      {lines.map((row, i) =>
+      {indexedLines.map(({ row, ln }, i) =>
         row.kind === 'ellipsis' ? (
           <div
             key={`e-${i}`}
@@ -41,7 +63,7 @@ export const ContextualDiffRows = memo(function ContextualDiffRows({
         ) : (
           <div
             key={`${row.kind}-${i}`}
-            className={`flex border-l-2 ${compact ? 'px-2' : 'px-2.5'} ${
+            className={`flex border-l-2 ${compact ? 'px-1.5' : 'px-2'} ${
               row.kind === 'del'
                 ? 'border-[var(--diff-del-ink)]/70 bg-[var(--diff-del-bg)] text-[var(--diff-del-ink)]'
                 : row.kind === 'add'
@@ -49,6 +71,11 @@ export const ContextualDiffRows = memo(function ContextualDiffRows({
                   : 'border-transparent text-[var(--ink-muted)]'
             }`}
           >
+            {!compact && (
+              <span className="w-6 shrink-0 select-none pr-1.5 text-right text-[10px] tabular-nums opacity-40">
+                {ln}
+              </span>
+            )}
             <span className="w-4 shrink-0 select-none opacity-75">
               {row.kind === 'del' ? '-' : row.kind === 'add' ? '+' : ' '}
             </span>

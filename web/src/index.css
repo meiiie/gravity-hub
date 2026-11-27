@@ -841,3 +841,18 @@
   border-radius: 14px;
   animation: gh-turn-highlight 1.3s var(--ease-out-expo) both;
 }
+
+/* Inline Ctrl+F keyword highlight inside matched turn */
+mark.gh-search-mark {
+  background: rgba(245, 158, 11, 0.28);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 2px;
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.42);
+}
+
+[data-theme='light'] mark.gh-search-mark {
+  background: #fef08a;
+  color: #18181b;
+  box-shadow: 0 0 0 1px rgba(202, 138, 4, 0.35);
+}

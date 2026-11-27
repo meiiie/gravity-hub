@@ -44,6 +44,7 @@ export interface Messages {
     projects: string;
     filterSources: string;
     filterSourcesTitle: string;
+    filterInlinePlaceholder: string;
     filterAllBadge: string;
     filterApp: string;
     filterAll: string;

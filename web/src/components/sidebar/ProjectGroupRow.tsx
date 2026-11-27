@@ -46,7 +46,7 @@ export const ProjectGroupRow = memo(function ProjectGroupRow({
     <div className="space-y-0.5">
       <div
         data-project-menu
-        className="group relative flex items-center gap-0.5 rounded-[7px] px-2 py-[5px] text-[13px] text-[var(--ink-muted)] transition-colors duration-150 hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--ink-secondary)]"
+        className="group relative flex min-h-[38px] md:min-h-0 items-center gap-0.5 rounded-[7px] px-2 py-[6px] md:py-[5px] text-[13.5px] md:text-[13px] text-[var(--ink-muted)] transition-colors duration-150 hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--ink-secondary)]"
       >
         <button
           type="button"
@@ -84,18 +84,18 @@ export const ProjectGroupRow = memo(function ProjectGroupRow({
               onClick={(e) => onToggleMenu(e.currentTarget)}
               aria-label={m.sidebar.projectOptions(group.name)}
               aria-expanded={menuOpen}
-              className="gh-pressable inline-flex h-[22px] w-[22px] items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+              className="gh-pressable inline-flex h-8 w-8 md:h-[22px] md:w-[22px] items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
             >
-              <MoreVertical className="h-3.5 w-3.5" />
+              <MoreVertical className="h-4 w-4 md:h-3.5 md:w-3.5" />
             </button>
             <button
               type="button"
               onClick={() => onOpenNewConversation(group.key)}
               title={m.sidebar.newInProject(group.name)}
               aria-label={m.sidebar.newInProject(group.name)}
-              className="gh-pressable inline-flex h-[22px] w-[22px] items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+              className="gh-pressable inline-flex h-8 w-8 md:h-[22px] md:w-[22px] items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
             >
-              <Plus className="h-3.5 w-3.5" />
+              <Plus className="h-4 w-4 md:h-3.5 md:w-3.5" />
             </button>
           </div>
         )}
@@ -193,7 +193,7 @@ export const ProjectGroupRow = memo(function ProjectGroupRow({
                     onPointerLeave={onCancelPrefetch}
                     onPointerDown={() => onPrefetchImmediate?.(s.id)}
                     onClick={() => onSelectSession(s.id)}
-                    className={`group/session gh-pressable-subtle flex min-h-[34px] sm:min-h-[32px] w-full items-center gap-2 rounded-[8px] pl-[26px] pr-2.5 py-1 text-left text-[13px] leading-[1.35] ${
+                    className={`group/session gh-pressable-subtle flex min-h-[44px] md:min-h-[32px] w-full items-center gap-2 rounded-[9px] md:rounded-[8px] pl-[26px] pr-2.5 py-1.5 md:py-1 text-left text-[14px] md:text-[13px] leading-[1.35] ${
                       selected
                         ? 'border border-[var(--border-sidebar-active)] bg-[var(--bg-sidebar-active)] text-[var(--ink-primary)] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]'
                         : 'border border-transparent text-[var(--ink-body)]/90 hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--ink-primary)]'

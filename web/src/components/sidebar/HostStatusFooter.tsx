@@ -39,9 +39,9 @@ export function HostStatusFooter({
         onClick={onOpenSettings}
         aria-label={m.sidebar.settings}
         data-open-settings
-        className="gh-pressable-subtle flex h-[34px] w-full items-center gap-2.5 rounded-[8px] px-2.5 text-[13px] text-[var(--ink-secondary)] hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--ink-primary)]"
+        className="gh-pressable-subtle flex h-[42px] md:h-[34px] w-full items-center gap-2.5 rounded-[9px] md:rounded-[8px] px-2.5 text-[14px] md:text-[13px] text-[var(--ink-secondary)] hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--ink-primary)]"
       >
-        <Settings strokeWidth={1.75} className="h-[15px] w-[15px] shrink-0 text-[var(--ink-muted)]" />
+        <Settings strokeWidth={1.75} className="h-[16px] w-[16px] md:h-[15px] md:w-[15px] shrink-0 text-[var(--ink-muted)]" />
         <span>{m.sidebar.settings}</span>
       </button>
 
@@ -50,7 +50,7 @@ export function HostStatusFooter({
           type="button"
           aria-expanded={hostMenuOpen}
           onClick={() => setHostMenuOpen((v) => !v)}
-          className={`gh-pressable-subtle flex h-[36px] w-full items-center gap-2.5 rounded-[9px] border px-3 text-left text-[13px] ${
+          className={`gh-pressable-subtle flex h-[44px] md:h-[36px] w-full items-center gap-2.5 rounded-[10px] md:rounded-[9px] border px-3 text-left text-[14px] md:text-[13px] ${
             hostMenuOpen
               ? 'border-[var(--border-strong)] bg-[var(--bg-sidebar-btn)]'
               : 'border-[var(--border-subtle)] bg-[var(--bg-host-pill)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-sidebar-btn)]'
