@@ -27,6 +27,7 @@ export function useSmartAutoScroll(
   const scrolledFromTopRef = useRef(false);
   const showJumpPillRef = useRef(false);
   const hasUnseenRef = useRef(false);
+  const resizeGuardUntilRef = useRef(0);
   const scrollRafRef = useRef<number | null>(null);
   const onMetricsRef = useRef(onScrollMetrics);
   onMetricsRef.current = onScrollMetrics;
@@ -111,6 +112,11 @@ export function useSmartAutoScroll(
       const scrollingUp = scrollTop < lastScrollTopRef.current - 5;
       lastScrollTopRef.current = scrollTop;
 
+      // Ignore synthetic scroll events triggered while the iOS keyboard or Composer resizes the viewport
+      if (performance.now() < resizeGuardUntilRef.current) {
+        return;
+      }
+
       if (scrollingUp && dist > 32) {
         pinnedRef.current = false;
         setShowJumpPill(true);
@@ -125,6 +131,23 @@ export function useSmartAutoScroll(
         setShowJumpPill(true);
       }
     });
+  }, [setHasUnseenUpdates, setShowJumpPill]);
+
+  /**
+   * Keeps the exact visible reading edge anchored when the iOS keyboard or Composer changes
+   * the canvas height (prevents content from disappearing behind the keyboard or falsely popping
+   * the `Jump to latest` pill).
+   */
+  const adjustForContainerResize = useCallback((deltaHeight: number) => {
+    const el = containerRef.current;
+    if (!el || deltaHeight === 0) return;
+    resizeGuardUntilRef.current = performance.now() + 260;
+    if (pinnedRef.current) {
+      el.scrollTop = el.scrollHeight;
+    } else {
+      el.scrollTop = Math.max(0, el.scrollTop - deltaHeight);
+    }
+    lastScrollTopRef.current = el.scrollTop;
   }, []);
 
   /** Snaps synchronously to bottom inside the caller's rAF or layout effect when pinned. */
@@ -233,6 +256,7 @@ export function useSmartAutoScroll(
     onTouchEnd,
     onScroll,
     followIfPinned,
+    adjustForContainerResize,
     jumpToBottomInstant,
     jumpToBottomSmooth,
     getScrollSnapshot,

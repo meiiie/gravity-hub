@@ -38,6 +38,7 @@ struct HubWebView: UIViewRepresentable {
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
+        context.coordinator.webView = webView
         webView.isOpaque = false
         let obsidian = UIColor(red: 17 / 255, green: 17 / 255, blue: 20 / 255, alpha: 1)
         webView.backgroundColor = obsidian
@@ -70,6 +71,7 @@ struct HubWebView: UIViewRepresentable {
         var onLoadError: (String?) -> Void
         var lastLoadedOrigin: String?
         var lastLoadedNonce: UUID?
+        weak var webView: WKWebView?
 
         init(
             host: HostProfile,
@@ -129,6 +131,13 @@ struct HubWebView: UIViewRepresentable {
                     }
                 case "theme":
                     if let theme = body["theme"] as? String {
+                        let bg = theme == "light"
+                            ? UIColor(red: 246 / 255, green: 246 / 255, blue: 248 / 255, alpha: 1)
+                            : UIColor(red: 17 / 255, green: 17 / 255, blue: 20 / 255, alpha: 1)
+                        UIView.animate(withDuration: 0.22) {
+                            self?.webView?.backgroundColor = bg
+                            self?.webView?.scrollView.backgroundColor = bg
+                        }
                         self?.onThemeChanged(theme)
                     }
                 case "openHostSwitcher":

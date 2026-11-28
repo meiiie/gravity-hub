@@ -41,7 +41,9 @@ private struct RootView: View {
                         model.showingHostSwitcher = true
                     },
                     onThemeChanged: { theme in
-                        isLightTheme = (theme == "light")
+                        withAnimation(.easeOut(duration: 0.22)) {
+                            isLightTheme = (theme == "light")
+                        }
                     },
                     onLoadError: { err in
                         model.webLoadError = err

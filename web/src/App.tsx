@@ -213,6 +213,7 @@ export default function App() {
     onTouchEnd: handleTimelineTouchEnd,
     onScroll: onCanvasScroll,
     followIfPinned,
+    adjustForContainerResize,
     jumpToBottomInstant,
     jumpToBottomSmooth,
     getScrollSnapshot,
@@ -1386,21 +1387,22 @@ export default function App() {
     };
   }, [isDesktop]);
 
-  // Keep pinned conversations smoothly anchored to the bottom when the iOS keyboard resizes the canvas
+  // Symmetrically anchor the visible reading edge when the iOS keyboard or Composer resizes the canvas
   useEffect(() => {
     const el = scrollContainerRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
     let prevHeight = el.clientHeight;
     const ro = new ResizeObserver(() => {
       const nextHeight = el.clientHeight;
-      if (nextHeight !== prevHeight && nextHeight < prevHeight) {
-        followIfPinned(false);
+      const delta = nextHeight - prevHeight;
+      if (delta !== 0) {
+        adjustForContainerResize(delta);
+        prevHeight = nextHeight;
       }
-      prevHeight = nextHeight;
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [scrollContainerRef, followIfPinned, activeView]);
+  }, [scrollContainerRef, adjustForContainerResize, activeView]);
 
   if (!authReady) return <ConnectingScreen />;
   if (!authenticated) return <PairingGate onAuthenticated={() => setAuthenticated(true)} />;

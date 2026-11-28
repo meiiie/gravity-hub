@@ -338,7 +338,7 @@ export const Composer = memo(function Composer({
             if (!formEl.contains(document.activeElement)) {
               setFormFocused(false);
             }
-          }, 140);
+          }, isCompactViewport ? 45 : 120);
         }}
         onSubmit={(e) => {
           e.preventDefault();
@@ -356,10 +356,10 @@ export const Composer = memo(function Composer({
         onDrop={handleDrop}
         className={`gh-composer-surface relative ${
           embedded
-            ? 'rounded-[18px] sm:rounded-[12px] border border-[var(--border-strong)]/80 bg-[var(--bg-composer)]'
+            ? 'rounded-[20px] sm:rounded-[12px] border border-[var(--border-subtle)] sm:border-[var(--border-strong)]/80 bg-[var(--bg-composer)]'
             : mobileCollapsed
-              ? 'rounded-[28px] sm:rounded-[14px] border border-[var(--border-strong)]/75 bg-[var(--bg-composer)] shadow-[var(--composer-halo)]'
-              : 'rounded-[22px] sm:rounded-[14px] border border-[var(--border-strong)]/75 bg-[var(--bg-composer)] shadow-[var(--composer-halo)]'
+              ? 'rounded-[26px] sm:rounded-[14px] border border-[var(--border-subtle)] bg-[var(--bg-composer)] shadow-[var(--composer-halo)]'
+              : 'rounded-[24px] sm:rounded-[14px] border border-[var(--border-subtle)] bg-[var(--bg-composer)] shadow-[var(--composer-halo)]'
         } ${dragging ? 'border-[#3b82f6] ring-2 ring-[#3b82f6]/25' : ''}`}
       >
         <input
@@ -430,10 +430,10 @@ export const Composer = memo(function Composer({
           </div>
         )}
 
-        {/* Input row: on collapsed mobile pill shows inline + / Mic / Send (40x40px); expands cleanly keeping the exact same textarea mounted */}
+        {/* Input row: dead-center 50px Claude-style pill when collapsed; expands seamlessly with same textarea mounted */}
         <div
           className={
-            mobileCollapsed ? 'flex items-center gap-1 px-2 py-1.5 sm:block sm:p-0' : 'block'
+            mobileCollapsed ? 'flex items-center gap-1.5 px-1.5 py-1.5 sm:block sm:p-0' : 'block'
           }
         >
           {mobileCollapsed && (
@@ -442,9 +442,9 @@ export const Composer = memo(function Composer({
               onClick={() => fileInputRef.current?.click()}
               title={m.composer.attachImageTitle}
               aria-label={m.composer.attachImage}
-              className="gh-pressable inline-flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] sm:hidden"
+              className="gh-pressable inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-full bg-[var(--bg-hover)]/85 text-[var(--ink-primary)] hover:bg-[var(--bg-active)] sm:hidden"
             >
-              <Plus className="h-[20px] w-[20px]" strokeWidth={1.9} />
+              <Plus className="h-[19px] w-[19px]" strokeWidth={1.85} />
             </button>
           )}
 
@@ -552,22 +552,22 @@ export const Composer = memo(function Composer({
             placeholder={mobileCollapsed ? m.composer.placeholderCompact : m.composer.placeholder}
             className={`block w-full resize-none bg-transparent text-[16px] sm:text-[13.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]/85 outline-none ${
               mobileCollapsed
-                ? 'h-[40px] min-h-[40px] flex-1 overflow-hidden whitespace-nowrap px-1.5 py-[8px] leading-[24px] sm:h-auto sm:min-h-[44px] sm:whitespace-normal sm:px-3.5 sm:pt-3 sm:pb-1.5 sm:leading-[1.48]'
-                : 'min-h-[48px] sm:min-h-[44px] px-3.5 pt-3 pb-1.5 leading-[1.48]'
+                ? 'h-[38px] min-h-[38px] flex-1 overflow-hidden whitespace-nowrap px-1.5 py-[7px] leading-[24px] sm:h-auto sm:min-h-[44px] sm:whitespace-normal sm:px-3.5 sm:pt-3 sm:pb-1.5 sm:leading-[1.48]'
+                : 'min-h-[46px] sm:min-h-[44px] px-4 sm:px-3.5 pt-3 pb-1.5 leading-[1.48]'
             }`}
           />
 
           {mobileCollapsed && (
-            <div className="flex shrink-0 items-center gap-1 sm:hidden">
+            <div className="flex shrink-0 items-center gap-1.5 sm:hidden">
               {hasSpeech && (
                 <button
                   type="button"
                   onClick={toggleVoice}
                   title={m.composer.startVoice}
                   aria-label={m.composer.startVoice}
-                  className="inline-flex h-[40px] w-[40px] items-center justify-center rounded-full text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                  className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-full bg-[var(--bg-hover)]/85 text-[var(--ink-secondary)] hover:bg-[var(--bg-active)] hover:text-[var(--ink-primary)]"
                 >
-                  <Mic className="h-[19px] w-[19px]" />
+                  <Mic className="h-[18px] w-[18px]" strokeWidth={1.85} />
                 </button>
               )}
               {isRunning ? (
@@ -576,7 +576,7 @@ export const Composer = memo(function Composer({
                   onClick={onCancel}
                   title={m.composer.stopTurn}
                   aria-label={m.composer.stopTurn}
-                  className="gh-pressable relative inline-flex h-[40px] w-[40px] items-center justify-center rounded-full bg-[#dc2626] text-white shadow-xs hover:bg-[#ef4444]"
+                  className="gh-pressable relative inline-flex h-[38px] w-[38px] items-center justify-center rounded-full bg-[#dc2626] text-white shadow-xs hover:bg-[#ef4444]"
                 >
                   <span className="absolute inset-0 rounded-full ring-2 ring-[#ef4444]/35 animate-pulse" />
                   <Square className="h-3.5 w-3.5 fill-current" />
@@ -586,31 +586,32 @@ export const Composer = memo(function Composer({
                   type="submit"
                   disabled={!canSend}
                   aria-label={m.composer.sendMessage}
-                  className="inline-flex h-[40px] w-[40px] items-center justify-center rounded-full bg-[var(--bg-composer-idle-btn)] text-[var(--ink-muted)] disabled:opacity-75"
+                  className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-full bg-[var(--bg-composer-idle-btn)] text-[var(--ink-muted)] disabled:opacity-80"
                 >
-                  <ArrowRight className="h-[19px] w-[19px]" strokeWidth={2.2} />
+                  <ArrowRight className="h-[18px] w-[18px]" strokeWidth={2.1} />
                 </button>
               )}
             </div>
           )}
         </div>
 
-        {/* Expanded Action Row (always visible on Desktop >= 640px, unfolds smoothly on Mobile focus/draft/images) */}
+        {/* Expanded Action Row: inner padding sits INSIDE the collapsible wrapper so collapsed height is exactly 0px */}
         <div
           className="gh-composer-toolbar-collapse sm:block"
           data-expanded={mobileCollapsed ? 'false' : 'true'}
         >
-          <div className="flex min-w-0 items-center justify-between gap-1 px-2 pb-2 pt-0.5 sm:px-2 sm:pb-2 sm:pt-0.5">
-            <div className="flex min-w-0 flex-1 items-center gap-0.5 sm:gap-0.5">
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                title={m.composer.attachImageTitle}
-                aria-label={m.composer.attachImage}
-                className="gh-pressable inline-flex h-[36px] w-[36px] sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-full sm:rounded-lg text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
-              >
-                <Plus className="h-[19px] w-[19px] sm:h-4 sm:w-4" strokeWidth={1.9} />
-              </button>
+          <div>
+            <div className="flex min-w-0 items-center justify-between gap-1.5 px-2.5 pb-2.5 pt-1 sm:px-2 sm:pb-2 sm:pt-0.5">
+              <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  title={m.composer.attachImageTitle}
+                  aria-label={m.composer.attachImage}
+                  className="gh-pressable inline-flex h-[36px] w-[36px] sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-full sm:rounded-lg bg-[var(--bg-hover)]/85 sm:bg-transparent text-[var(--ink-primary)] sm:text-[var(--ink-secondary)] transition hover:bg-[var(--bg-active)] sm:hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                >
+                  <Plus className="h-[18px] w-[18px] sm:h-4 sm:w-4" strokeWidth={1.85} />
+                </button>
 
               {onSelectSavedPrompt && onOpenPromptVault && (
                 <PromptVaultPopover
@@ -663,7 +664,7 @@ export const Composer = memo(function Composer({
                   className={`inline-flex h-[36px] w-[36px] sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-full transition ${
                     listening
                       ? 'bg-[var(--status-error-bg)] text-[var(--status-error)]'
-                      : 'text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+                      : 'bg-[var(--bg-hover)]/85 sm:bg-transparent text-[var(--ink-secondary)] sm:text-[var(--ink-muted)] hover:bg-[var(--bg-active)] sm:hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
                   }`}
                 >
                   {listening ? (
@@ -673,7 +674,7 @@ export const Composer = memo(function Composer({
                       <rect x="10" y="4" width="2" height="7" rx="1" className="gh-eq-bar" style={{ animationDelay: '340ms' }} />
                     </svg>
                   ) : (
-                    <Mic className="h-[19px] w-[19px] sm:h-3.5 sm:w-3.5" />
+                    <Mic className="h-[18px] w-[18px] sm:h-3.5 sm:w-3.5" strokeWidth={1.85} />
                   )}
                 </button>
               )}
@@ -684,10 +685,10 @@ export const Composer = memo(function Composer({
                   onClick={onCancel}
                   title={m.composer.stopTurn}
                   aria-label={m.composer.stopTurn}
-                  className="gh-pressable relative inline-flex h-[38px] w-[38px] sm:h-7 sm:w-7 items-center justify-center rounded-full bg-[#dc2626] text-white shadow-xs hover:bg-[#ef4444]"
+                  className="gh-pressable relative inline-flex h-[36px] w-[36px] sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-full bg-[#dc2626] text-white shadow-xs hover:bg-[#ef4444]"
                 >
                   <span className="absolute inset-0 rounded-full ring-2 ring-[#ef4444]/35 animate-pulse" />
-                  <Square className="h-3.5 w-3.5 sm:h-2.5 sm:w-2.5 fill-current" />
+                  <Square className="h-3 w-3 sm:h-2.5 sm:w-2.5 fill-current" />
                 </button>
               ) : (
                 <button
@@ -702,19 +703,20 @@ export const Composer = memo(function Composer({
                         : m.composer.sendTitleCtrlEnter
                   }
                   aria-label={hasProcessingImages ? m.iosInstaller.processing : m.composer.sendMessage}
-                  className={`gh-pressable inline-flex h-[38px] w-[38px] sm:h-7 sm:w-7 items-center justify-center rounded-full transition-all duration-150 ease-[var(--ease-out-expo)] ${
+                  className={`gh-pressable inline-flex h-[36px] w-[36px] sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-full transition-all duration-150 ease-[var(--ease-out-expo)] ${
                     canSend
                       ? 'scale-100 bg-[#3b82f6] text-white shadow-[0_2px_10px_rgba(59,130,246,0.35)] hover:bg-[#60a5fa]'
-                      : 'scale-[0.95] bg-[var(--bg-composer-idle-btn)] text-[var(--ink-muted)]'
+                      : 'scale-[0.96] bg-[var(--bg-composer-idle-btn)] text-[var(--ink-muted)]'
                   }`}
                 >
                   {hasProcessingImages ? (
-                    <Loader2 className="h-[18px] w-[18px] sm:h-3.5 sm:w-3.5 animate-spin" />
+                    <Loader2 className="h-[17px] w-[17px] sm:h-3.5 sm:w-3.5 animate-spin" />
                   ) : (
-                    <ArrowRight className="h-[18px] w-[18px] sm:h-3.5 sm:w-3.5" strokeWidth={2.2} />
+                    <ArrowRight className="h-[17px] w-[17px] sm:h-3.5 sm:w-3.5" strokeWidth={2.1} />
                   )}
                 </button>
               )}
+              </div>
             </div>
           </div>
         </div>

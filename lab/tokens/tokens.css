@@ -49,8 +49,8 @@
   --ink-muted: #7a7a85;
   --ink-code-inline: #a8c7fa;
 
-  --shine-base: #7c7c88;
-  --shine-mid: #bdbdc9;
+  --shine-base: #8e8e9a;
+  --shine-mid: #c8c8d4;
   --shine-peak: #ffffff;
   --skeleton-sheen: rgba(255, 255, 255, 0.065);
 
@@ -128,9 +128,9 @@
   --ink-muted: #6b6b76;
   --ink-code-inline: #1d4e9e;
 
-  --shine-base: #8a8a94;
-  --shine-mid: #3a3a42;
-  --shine-peak: #09090b;
+  --shine-base: #6e6e7a;
+  --shine-mid: #3a3a44;
+  --shine-peak: #111115;
   --skeleton-sheen: rgba(255, 255, 255, 0.72);
 
   --cta-fill: #141416;
