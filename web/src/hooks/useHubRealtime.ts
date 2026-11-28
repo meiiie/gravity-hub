@@ -3,11 +3,27 @@ import { api } from '../api';
 import { sendNativeNotification, triggerNativeHaptic } from '../lib/nativeBridge';
 import type {
   ApprovalRequest,
+  BackgroundTaskInfo,
   HubEvent,
   ProjectGroup,
   SessionDetail,
+  TimelineItem,
   ToolCallInfo,
 } from '../types';
+
+function sameBackgroundTasks(a?: BackgroundTaskInfo[], b?: BackgroundTaskInfo[]): boolean {
+  const la = a?.length ?? 0;
+  const lb = b?.length ?? 0;
+  if (la !== lb) return false;
+  for (let i = 0; i < la; i += 1) {
+    const x = a![i];
+    const y = b![i];
+    if (x.id !== y.id || x.kind !== y.kind || x.label !== y.label || x.expiresAt !== y.expiresAt) {
+      return false;
+    }
+  }
+  return true;
+}
 import type { CachedSessionEntry } from './useSessionCache';
 
 function playSoftChime() {
@@ -82,6 +98,10 @@ export function useHubRealtime({
   const soundEnabledRef = useRef(soundNotifications);
   const streamTextBufRef = useRef('');
   const streamThoughtBufRef = useRef('');
+  const pendingItemsRef = useRef<{ sessionId: string; items: TimelineItem[] }>({
+    sessionId: '',
+    items: [],
+  });
   const rafFlushRef = useRef<number | null>(null);
 
   activeIdRef.current = activeSessionId;
@@ -92,6 +112,25 @@ export function useHubRealtime({
     rafFlushRef.current = window.requestAnimationFrame(() => {
       rafFlushRef.current = null;
       let flushed = false;
+      const pending = pendingItemsRef.current;
+      if (pending.items.length > 0 && pending.sessionId === activeIdRef.current) {
+        const batch = pending.items;
+        pendingItemsRef.current = { sessionId: pending.sessionId, items: [] };
+        setDetail((cur) => {
+          if (!cur || cur.summary.id !== pending.sessionId) return cur;
+          const existingIds = new Set(cur.items.slice(-64).map((i) => i.id));
+          const novel = batch.filter(
+            (item) => !existingIds.has(item.id) && !cur.items.some((i) => i.id === item.id)
+          );
+          if (novel.length === 0) return cur;
+          const next = { ...cur, items: [...cur.items, ...novel] };
+          storeCached(next);
+          return next;
+        });
+        flushed = true;
+      } else if (pending.items.length > 0) {
+        pendingItemsRef.current = { sessionId: activeIdRef.current ?? '', items: [] };
+      }
       if (streamTextBufRef.current) {
         const chunk = streamTextBufRef.current;
         streamTextBufRef.current = '';
@@ -108,11 +147,12 @@ export function useHubRealtime({
         window.requestAnimationFrame(() => followIfPinned(true));
       }
     });
-  }, [followIfPinned]);
+  }, [followIfPinned, setDetail, storeCached]);
 
   const resetStreamState = useCallback(() => {
     streamTextBufRef.current = '';
     streamThoughtBufRef.current = '';
+    pendingItemsRef.current = { sessionId: activeIdRef.current ?? '', items: [] };
     if (rafFlushRef.current !== null) {
       window.cancelAnimationFrame(rafFlushRef.current);
       rafFlushRef.current = null;
@@ -281,7 +321,8 @@ export function useHubRealtime({
                       cur.summary.status === found.status &&
                       cur.summary.title === found.title &&
                       cur.summary.updatedAt === found.updatedAt &&
-                      cur.summary.hasBackgroundTasks === found.hasBackgroundTasks
+                      cur.summary.hasBackgroundTasks === found.hasBackgroundTasks &&
+                      sameBackgroundTasks(cur.summary.backgroundTasks, found.backgroundTasks)
                     ) {
                       return cur;
                     }
@@ -293,6 +334,7 @@ export function useHubRealtime({
                         title: found.title,
                         updatedAt: found.updatedAt,
                         hasBackgroundTasks: found.hasBackgroundTasks,
+                        backgroundTasks: found.backgroundTasks,
                       },
                     };
                   });
@@ -329,14 +371,13 @@ export function useHubRealtime({
               else streamTextBufRef.current += payload.text;
               scheduleStreamFlush();
               break;
-            case 'timeline_appended':
-              setDetail((cur) => {
-                if (!cur) return cur;
-                if (cur.items.some((i) => i.id === payload.item.id)) return cur;
-                const next = { ...cur, items: [...cur.items, payload.item] };
-                storeCached(next);
-                return next;
-              });
+            case 'timeline_appended': {
+              const sid = activeIdRef.current ?? '';
+              if (pendingItemsRef.current.sessionId !== sid) {
+                pendingItemsRef.current = { sessionId: sid, items: [payload.item] };
+              } else {
+                pendingItemsRef.current.items.push(payload.item);
+              }
               if (payload.item.payload.kind === 'assistant_message') {
                 streamTextBufRef.current = '';
                 setStreamText('');
@@ -345,8 +386,9 @@ export function useHubRealtime({
                 streamThoughtBufRef.current = '';
                 setStreamThought('');
               }
-              window.requestAnimationFrame(() => followIfPinned(true));
+              scheduleStreamFlush();
               break;
+            }
             case 'tool_call_updated':
               setLiveTools((prev) => ({ ...prev, [payload.tool.id]: payload.tool }));
               window.requestAnimationFrame(() => followIfPinned(true));

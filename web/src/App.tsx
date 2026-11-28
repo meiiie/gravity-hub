@@ -563,7 +563,8 @@ export default function App() {
               cur.summary.status === d.summary.status &&
               cur.summary.updatedAt === d.summary.updatedAt &&
               cur.summary.title === d.summary.title &&
-              cur.summary.hasBackgroundTasks === d.summary.hasBackgroundTasks
+              cur.summary.hasBackgroundTasks === d.summary.hasBackgroundTasks &&
+              (cur.summary.backgroundTasks?.length ?? 0) === (d.summary.backgroundTasks?.length ?? 0)
             ) {
               return cur.configOptions.length > 0 || d.configOptions.length === 0
                 ? cur
@@ -1691,6 +1692,7 @@ export default function App() {
                   streamText={streamText}
                   isRunning={isRunning}
                   hasBackgroundTasks={Boolean(detail?.summary.hasBackgroundTasks)}
+                  backgroundTasks={detail?.summary.backgroundTasks}
                   autoExpandActive={settings.autoExpandActive}
                   showThoughtsByDefault={settings.showThoughtsByDefault}
                   revealTurnIndex={revealTurnIndex}
@@ -1730,7 +1732,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={jumpToBottomSmooth}
-                    className="gh-popover-in gh-pressable pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)]/95 px-2.5 py-1 text-[11.5px] font-medium text-[var(--ink-primary)] shadow-[var(--shadow-popover)] backdrop-blur-md hover:bg-[var(--bg-hover)]"
+                    className="gh-popover-in gh-pressable pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)] sm:bg-[var(--bg-elevated)]/95 px-2.5 py-1 text-[11.5px] font-medium text-[var(--ink-primary)] shadow-[var(--shadow-popover)] sm:backdrop-blur-md hover:bg-[var(--bg-hover)]"
                   >
                     {hasUnseenUpdates && <span className="h-1.5 w-1.5 rounded-full bg-[#3b82f6]" />}
                     <ArrowDown className="h-3.5 w-3.5" />

@@ -32,6 +32,14 @@ pub(crate) fn compute_live_session_etag(
         RunStatus::Error => 4,
     }]);
     mix(&[u8::from(summary.has_background_tasks)]);
+    mix(&(summary.background_tasks.len() as u64).to_le_bytes());
+    for bg in &summary.background_tasks {
+        mix(bg.id.as_bytes());
+        mix(bg.label.as_bytes());
+        if let Some(ref exp) = bg.expires_at {
+            mix(exp.as_bytes());
+        }
+    }
     mix(&summary.context_used.unwrap_or(0).to_le_bytes());
 
     if let Some(st) = state {
@@ -114,6 +122,7 @@ mod tests {
             resumable: true,
             is_live_attached: false,
             has_background_tasks: false,
+            background_tasks: Vec::new(),
         }
     }
 

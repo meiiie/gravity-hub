@@ -206,7 +206,10 @@ export function NewConversationView({
             onClick={() => onSelectSession(latestSession.id)}
             className="gh-pressable-subtle mt-5 inline-flex max-w-full items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/80 px-3.5 py-1.5 text-[12px] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
           >
-            <StatusGlyph status={latestSession.status} />
+            <StatusGlyph
+              status={latestSession.status}
+              hasBackgroundTasks={latestSession.hasBackgroundTasks}
+            />
             <span className="shrink-0 text-[var(--ink-muted)]">{m.newConv.resumeRecent}:</span>
             <span className="max-w-[210px] sm:max-w-[300px] truncate font-medium text-[var(--ink-primary)]">
               {latestSession.title}

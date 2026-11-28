@@ -1,3 +1,4 @@
+import { Terminal } from 'lucide-react';
 import { useI18n } from '../i18n';
 import type { RunStatus } from '../types';
 
@@ -21,9 +22,11 @@ export function MatrixSpinner({ className = 'h-3 w-3' }: { className?: string })
 
 export function StatusGlyph({
   status,
+  hasBackgroundTasks = false,
   showIdle = false,
 }: {
   status: RunStatus;
+  hasBackgroundTasks?: boolean;
   showIdle?: boolean;
 }) {
   const { locale } = useI18n();
@@ -46,6 +49,14 @@ export function StatusGlyph({
       <span
         aria-label={locale === 'vi' ? 'Lỗi' : 'Error'}
         className="h-2 w-2 shrink-0 rounded-full bg-[var(--status-error)]"
+      />
+    );
+  }
+  if (hasBackgroundTasks) {
+    return (
+      <Terminal
+        aria-label={locale === 'vi' ? 'Có tác vụ nền đang chạy' : 'Background tasks running'}
+        className="h-3 w-3 shrink-0 text-[var(--ink-secondary)]"
       />
     );
   }

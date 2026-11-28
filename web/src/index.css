@@ -65,9 +65,9 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Lightweight layout+style containment without content-visibility:auto (prevents iOS WebKit 0.2s black scroll tiles) */
+/* Zero layout/paint containment on turn sections (contain:layout causes black clip tiles on iOS WKWebView) */
 .gh-turn-section {
-  contain: layout style;
+  overflow-anchor: none;
 }
 
 /* Rock-solid full-height app shell: never animate root height (avoids double-push stutter with SwiftUI keyboard avoidance) */
@@ -276,14 +276,15 @@
   transition: visibility 0s linear 0s;
 }
 
-/* Scroll anchoring & symmetric mobile margins (only reserve scrollbar gutter on desktop mouse devices) */
+/* Symmetric mobile margins; disable scroll-anchoring on touch WebKit so live updates never thrash scroll offset */
 .gh-scroll-canvas {
-  overflow-anchor: auto;
+  overflow-anchor: none;
   -webkit-overflow-scrolling: touch;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .gh-scroll-canvas {
+    overflow-anchor: auto;
     scrollbar-gutter: stable;
   }
 }
@@ -378,7 +379,12 @@
   background-clip: text;
   color: transparent;
   animation: gh-shine-sweep 2.15s linear infinite;
-  will-change: background-position;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .gh-shine {
+    will-change: background-position;
+  }
 }
 
 /* Whisper-quiet opacity reveal (zero vertical jump on mobile) */

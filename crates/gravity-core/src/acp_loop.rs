@@ -55,6 +55,7 @@ impl HubRuntime {
             resumable: true,
             is_live_attached: true,
             has_background_tasks: false,
+            background_tasks: Vec::new(),
         };
 
         self.sessions

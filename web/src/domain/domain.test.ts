@@ -334,3 +334,43 @@ test('formatModelDisplayName turns raw backend slugs into clean human-readable l
   assert.equal(formatModelDisplayName('gpt-oss-120b-medium', viEfforts), 'GPT OSS 120B · Vừa');
   assert.equal(formatModelDisplayName('Gemini 4 Neon', viEfforts), 'Gemini 4 Neon');
 });
+
+test('groupTimelineIntoTurns preserves structural sharing on completed prefix turns during live appends', () => {
+  const initial: TimelineItem[] = [
+    {
+      id: 'inc-u1',
+      stepIndex: 0,
+      timestamp: '2026-11-28T01:00:00Z',
+      payload: { kind: 'user_message', text: 'First turn' },
+    },
+    {
+      id: 'inc-a1',
+      stepIndex: 1,
+      timestamp: '2026-11-28T01:00:05Z',
+      payload: { kind: 'assistant_message', text: 'First answer' },
+    },
+    {
+      id: 'inc-u2',
+      stepIndex: 2,
+      timestamp: '2026-11-28T01:01:00Z',
+      payload: { kind: 'user_message', text: 'Second turn' },
+    },
+  ];
+  const turnsBefore = groupTimelineIntoTurns(initial);
+  assert.equal(turnsBefore.length, 2);
+
+  const appended: TimelineItem[] = [
+    ...initial,
+    {
+      id: 'inc-a2',
+      stepIndex: 3,
+      timestamp: '2026-11-28T01:01:06Z',
+      payload: { kind: 'assistant_message', text: 'Second answer' },
+    },
+  ];
+  const turnsAfter = groupTimelineIntoTurns(appended);
+  assert.equal(turnsAfter.length, 2);
+  assert.strictEqual(turnsAfter[0], turnsBefore[0]);
+  assert.ok(turnsAfter[1] !== turnsBefore[1]);
+  assert.equal(turnsAfter[1].segments.length, 1);
+});

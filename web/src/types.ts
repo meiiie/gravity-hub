@@ -2,6 +2,18 @@ export type ProviderKind = 'antigravity';
 export type SessionOrigin = 'antigravity_app' | 'antigravity_cli' | 'antigravity_acp';
 export type RunStatus = 'idle' | 'running' | 'needs_approval' | 'cancelling' | 'error';
 
+export type BackgroundTaskKind = 'timer' | 'command' | 'daemon';
+
+export interface BackgroundTaskInfo {
+  id: string;
+  kind: BackgroundTaskKind;
+  label: string;
+  startedAt: string;
+  durationSecs?: number;
+  expiresAt?: string;
+  timerCondition?: string;
+}
+
 export interface SessionSummary {
   id: string;
   provider: ProviderKind;
@@ -22,6 +34,7 @@ export interface SessionSummary {
   resumable: boolean;
   isLiveAttached: boolean;
   hasBackgroundTasks?: boolean;
+  backgroundTasks?: BackgroundTaskInfo[];
 }
 
 export interface ProjectGroup {

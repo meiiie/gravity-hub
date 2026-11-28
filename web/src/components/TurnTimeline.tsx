@@ -7,7 +7,7 @@ import {
   type ConversationTurn,
 } from '../domain/turn-grouping';
 import { useI18n } from '../i18n';
-import type { ApprovalRequest, ToolCallInfo } from '../types';
+import type { ApprovalRequest, BackgroundTaskInfo, ToolCallInfo } from '../types';
 import { copyTextUniversal, triggerNativeHaptic } from '../lib/nativeBridge';
 import { FileTypeBadge } from './FileTypeBadge';
 import { MarkdownView, prewarmMarkdownBlocks } from './MarkdownView';
@@ -17,11 +17,23 @@ import {
   SubagentInlineRow,
   TurnChangesCard,
 } from './timeline/ActivityCluster';
+import { BackgroundTasksBar } from './timeline/BackgroundTasksBar';
 import { LiveStreamingThought } from './timeline/ThoughtProcess';
 import { UserMessageBubble } from './timeline/UserMessageBubble';
 
-const INITIAL_VISIBLE_TURNS = 14;
-const LOAD_MORE_BATCH = 6;
+const INITIAL_VISIBLE_MOBILE = 6;
+const INITIAL_VISIBLE_DESKTOP = 12;
+const LOAD_MORE_MOBILE = 3;
+const LOAD_MORE_DESKTOP = 6;
+const OFFSCREEN_RECYCLE_OVERSCAN_MOBILE = 2600;
+const OFFSCREEN_RECYCLE_OVERSCAN_DESKTOP = 3400;
+const EMPTY_BG_TASKS: BackgroundTaskInfo[] = [];
+
+function isCompactMobileViewport(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(max-width: 767px)').matches
+    : false;
+}
 
 function formatCompactCount(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
@@ -226,9 +238,12 @@ const TurnSection = memo(function TurnSection({
   isLastTurn,
   isRunning,
   hasBackgroundTasks,
+  backgroundTasks,
   autoExpandActive,
   showThoughtsByDefault,
   savedPromptId,
+  virtualizedHeight,
+  onMeasureHeight,
   onToggleSavePrompt,
   onReusePrompt,
   onOpenChanges,
@@ -237,20 +252,53 @@ const TurnSection = memo(function TurnSection({
   isLastTurn: boolean;
   isRunning: boolean;
   hasBackgroundTasks: boolean;
+  backgroundTasks: BackgroundTaskInfo[];
   autoExpandActive: boolean;
   showThoughtsByDefault: boolean;
   savedPromptId: string | null;
+  virtualizedHeight: number | null;
+  onMeasureHeight?: (turnId: string, height: number) => void;
   onToggleSavePrompt?: (text: string, savedPromptId: string | null) => void;
   onReusePrompt?: (text: string) => void;
   onOpenChanges: () => void;
 }) {
-  const { m } = useI18n();
+  const sectionRef = useRef<HTMLElement | null>(null);
   const isTurnRunning = isLastTurn && isRunning;
   const showInlineLiveChecklist = isTurnRunning && turn.latestPlanSteps.length > 0;
 
+  useEffect(() => {
+    if (virtualizedHeight !== null || !onMeasureHeight) return;
+    const el = sectionRef.current;
+    if (!el) return;
+    const report = () => {
+      const h = el.getBoundingClientRect().height;
+      if (h > 24) onMeasureHeight(turn.id, Math.round(h));
+    };
+    report();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(report);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [turn.id, virtualizedHeight, onMeasureHeight]);
+
+  if (virtualizedHeight !== null && !isLastTurn) {
+    return (
+      <section
+        ref={sectionRef}
+        id={`turn-${turn.index}`}
+        data-turn-virtualized="true"
+        style={{ height: `${virtualizedHeight}px` }}
+        className="gh-turn-section scroll-mt-16"
+        aria-hidden="true"
+      />
+    );
+  }
+
   return (
     <section
+      ref={sectionRef}
       id={`turn-${turn.index}`}
+      data-turn-virtualized="false"
       className={`space-y-3 scroll-mt-16 ${isLastTurn ? '' : 'gh-turn-section'}`}
     >
       {turn.userMessage && (
@@ -310,8 +358,8 @@ const TurnSection = memo(function TurnSection({
         />
       )}
 
-      {isLastTurn && !isTurnRunning && hasBackgroundTasks && (
-        <div className="pt-0.5 text-[12px] text-[var(--ink-muted)]">{m.timeline.taskRunning}</div>
+      {isLastTurn && !isTurnRunning && (hasBackgroundTasks || backgroundTasks.length > 0) && (
+        <BackgroundTasksBar hasBackgroundTasks={hasBackgroundTasks} tasks={backgroundTasks} />
       )}
 
       {!isTurnRunning && <TurnFooter turn={turn} />}
@@ -323,9 +371,12 @@ const VisibleTurnsList = memo(function VisibleTurnsList({
   visibleTurns,
   isRunning,
   hasBackgroundTasks,
+  backgroundTasks,
   autoExpandActive,
   showThoughtsByDefault,
   savedPromptByContent,
+  recycledTurnHeights,
+  onMeasureHeight,
   onToggleSavePrompt,
   onReusePrompt,
   onOpenChanges,
@@ -333,34 +384,43 @@ const VisibleTurnsList = memo(function VisibleTurnsList({
   visibleTurns: ConversationTurn[];
   isRunning: boolean;
   hasBackgroundTasks: boolean;
+  backgroundTasks: BackgroundTaskInfo[];
   autoExpandActive: boolean;
   showThoughtsByDefault: boolean;
   savedPromptByContent?: Map<string, string>;
+  recycledTurnHeights: ReadonlyMap<string, number>;
+  onMeasureHeight: (turnId: string, height: number) => void;
   onToggleSavePrompt?: (text: string, savedPromptId: string | null) => void;
   onReusePrompt?: (text: string) => void;
   onOpenChanges: () => void;
 }) {
   return (
     <>
-      {visibleTurns.map((turn, idx) => (
-        <TurnSection
-          key={turn.id}
-          turn={turn}
-          isLastTurn={idx === visibleTurns.length - 1}
-          isRunning={isRunning}
-          hasBackgroundTasks={hasBackgroundTasks}
-          autoExpandActive={autoExpandActive}
-          showThoughtsByDefault={showThoughtsByDefault}
-          savedPromptId={
-            turn.userMessage?.text
-              ? (savedPromptByContent?.get(turn.userMessage.text.trim()) ?? null)
-              : null
-          }
-          onToggleSavePrompt={onToggleSavePrompt}
-          onReusePrompt={onReusePrompt}
-          onOpenChanges={onOpenChanges}
-        />
-      ))}
+      {visibleTurns.map((turn, idx) => {
+        const isLast = idx === visibleTurns.length - 1;
+        return (
+          <TurnSection
+            key={turn.id}
+            turn={turn}
+            isLastTurn={isLast}
+            isRunning={isRunning}
+            hasBackgroundTasks={hasBackgroundTasks}
+            backgroundTasks={isLast ? backgroundTasks : EMPTY_BG_TASKS}
+            autoExpandActive={autoExpandActive}
+            showThoughtsByDefault={showThoughtsByDefault}
+            savedPromptId={
+              turn.userMessage?.text
+                ? (savedPromptByContent?.get(turn.userMessage.text.trim()) ?? null)
+                : null
+            }
+            virtualizedHeight={isLast ? null : (recycledTurnHeights.get(turn.id) ?? null)}
+            onMeasureHeight={onMeasureHeight}
+            onToggleSavePrompt={onToggleSavePrompt}
+            onReusePrompt={onReusePrompt}
+            onOpenChanges={onOpenChanges}
+          />
+        );
+      })}
     </>
   );
 });
@@ -430,6 +490,7 @@ export const TurnTimeline = memo(function TurnTimeline({
   streamText,
   isRunning,
   hasBackgroundTasks = false,
+  backgroundTasks = EMPTY_BG_TASKS,
   autoExpandActive = true,
   showThoughtsByDefault = false,
   revealTurnIndex = null,
@@ -448,6 +509,7 @@ export const TurnTimeline = memo(function TurnTimeline({
   streamText: string;
   isRunning: boolean;
   hasBackgroundTasks?: boolean;
+  backgroundTasks?: BackgroundTaskInfo[];
   autoExpandActive?: boolean;
   showThoughtsByDefault?: boolean;
   revealTurnIndex?: number | null;
@@ -460,19 +522,45 @@ export const TurnTimeline = memo(function TurnTimeline({
   onOpenChanges: () => void;
 }) {
   const { m } = useI18n();
-  const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_TURNS);
+  const initialCount = isCompactMobileViewport()
+    ? INITIAL_VISIBLE_MOBILE
+    : INITIAL_VISIBLE_DESKTOP;
+  const loadBatch = isCompactMobileViewport() ? LOAD_MORE_MOBILE : LOAD_MORE_DESKTOP;
+  const [visibleCount, setVisibleCount] = useState(initialCount);
   const topSentinelRef = useRef<HTMLDivElement | null>(null);
   const prependScrollHeightRef = useRef<number | null>(null);
   const autoRevealReadyRef = useRef(false);
   const lastAutoLoadAtRef = useRef(0);
+  const isTouchingRef = useRef(false);
+  const settleLoadTimerRef = useRef<number | null>(null);
+
+  // Exact pixel-height cache for bidirectional offscreen turn recycling (zero scroll shift!)
+  const measuredHeightsRef = useRef<Map<string, number>>(new Map());
+  const [recycledTurnHeights, setRecycledTurnHeights] = useState<Map<string, number>>(
+    () => new Map()
+  );
+  const recycleRafRef = useRef<number | null>(null);
+
+  const handleMeasureHeight = useCallback((turnId: string, height: number) => {
+    measuredHeightsRef.current.set(turnId, height);
+  }, []);
 
   useEffect(() => {
-    setVisibleCount(INITIAL_VISIBLE_TURNS);
+    const nextInit = isCompactMobileViewport() ? INITIAL_VISIBLE_MOBILE : INITIAL_VISIBLE_DESKTOP;
+    setVisibleCount(nextInit);
+    measuredHeightsRef.current.clear();
+    setRecycledTurnHeights(new Map());
     autoRevealReadyRef.current = false;
     const timer = window.setTimeout(() => {
       autoRevealReadyRef.current = true;
-    }, 180);
-    return () => window.clearTimeout(timer);
+    }, 220);
+    return () => {
+      window.clearTimeout(timer);
+      if (settleLoadTimerRef.current !== null) {
+        window.clearTimeout(settleLoadTimerRef.current);
+        settleLoadTimerRef.current = null;
+      }
+    };
   }, [sessionId]);
 
   const loadOlderTurns = useCallback(() => {
@@ -480,7 +568,8 @@ export const TurnTimeline = memo(function TurnTimeline({
     if (scroller) {
       prependScrollHeightRef.current = scroller.scrollHeight;
     }
-    setVisibleCount((c) => c + LOAD_MORE_BATCH);
+    const step = isCompactMobileViewport() ? LOAD_MORE_MOBILE : LOAD_MORE_DESKTOP;
+    setVisibleCount((c) => c + step);
   }, [scrollContainerRef]);
 
   useLayoutEffect(() => {
@@ -501,13 +590,108 @@ export const TurnTimeline = memo(function TurnTimeline({
     if (needed > visibleCount) {
       setVisibleCount(needed);
     }
-  }, [revealTurnIndex, turns.length, visibleCount]);
+    // Ensure target turn is mounted (not recycled) before jumping
+    const targetTurn = turns.find((t) => t.index === revealTurnIndex);
+    if (targetTurn) {
+      setRecycledTurnHeights((prev) => {
+        if (!prev.has(targetTurn.id)) return prev;
+        const next = new Map(prev);
+        next.delete(targetTurn.id);
+        return next;
+      });
+    }
+  }, [revealTurnIndex, turns, visibleCount]);
 
   const hiddenCount = Math.max(0, turns.length - visibleCount);
 
+  const visibleTurns = useMemo(
+    () => (hiddenCount > 0 ? turns.slice(hiddenCount) : turns),
+    [turns, hiddenCount]
+  );
+
+  // Recycle far-offscreen ALREADY-MEASURED turns (> 2,600px away) into pixel-exact 1-node
+  // spacers so iOS WKWebView never hits its GPU TileController memory ceiling (zero black tiles).
+  useEffect(() => {
+    const scroller = scrollContainerRef?.current;
+    if (!scroller) return;
+
+    const recomputeRecycle = () => {
+      recycleRafRef.current = null;
+      if (visibleTurns.length <= 5) {
+        setRecycledTurnHeights((prev) => (prev.size === 0 ? prev : new Map()));
+        return;
+      }
+      const viewTop = scroller.getBoundingClientRect().top;
+      const viewBottom = viewTop + scroller.clientHeight;
+      const overscan = isCompactMobileViewport()
+        ? OFFSCREEN_RECYCLE_OVERSCAN_MOBILE
+        : OFFSCREEN_RECYCLE_OVERSCAN_DESKTOP;
+      const keepTop = viewTop - overscan;
+      const keepBottom = viewBottom + overscan;
+
+      const nextMap = new Map<string, number>();
+      const lastIdx = visibleTurns.length - 1;
+      for (let i = 0; i < lastIdx; i += 1) {
+        const turn = visibleTurns[i];
+        const knownH = measuredHeightsRef.current.get(turn.id);
+        if (!knownH) continue;
+        const el = document.getElementById(`turn-${turn.index}`);
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.bottom < keepTop || rect.top > keepBottom) {
+          nextMap.set(turn.id, knownH);
+        }
+      }
+
+      setRecycledTurnHeights((prev) => {
+        if (prev.size === nextMap.size) {
+          let identical = true;
+          for (const [k, v] of nextMap) {
+            if (prev.get(k) !== v) {
+              identical = false;
+              break;
+            }
+          }
+          if (identical) return prev;
+        }
+        return nextMap;
+      });
+    };
+
+    const scheduleRecycle = () => {
+      if (recycleRafRef.current !== null) return;
+      recycleRafRef.current = window.requestAnimationFrame(recomputeRecycle);
+    };
+
+    const onTouchStart = () => {
+      isTouchingRef.current = true;
+    };
+    const onTouchEnd = () => {
+      isTouchingRef.current = false;
+    };
+
+    scroller.addEventListener('scroll', scheduleRecycle, { passive: true });
+    scroller.addEventListener('touchstart', onTouchStart, { passive: true });
+    scroller.addEventListener('touchend', onTouchEnd, { passive: true });
+    scroller.addEventListener('touchcancel', onTouchEnd, { passive: true });
+    scheduleRecycle();
+
+    return () => {
+      scroller.removeEventListener('scroll', scheduleRecycle);
+      scroller.removeEventListener('touchstart', onTouchStart);
+      scroller.removeEventListener('touchend', onTouchEnd);
+      scroller.removeEventListener('touchcancel', onTouchEnd);
+      if (recycleRafRef.current !== null) {
+        window.cancelAnimationFrame(recycleRafRef.current);
+        recycleRafRef.current = null;
+      }
+    };
+  }, [scrollContainerRef, visibleTurns]);
+
+  const turnsLen = turns.length;
   useEffect(() => {
     if (hiddenCount <= 0) return;
-    const start = Math.max(0, hiddenCount - 14);
+    const start = Math.max(0, hiddenCount - 8);
     const texts: string[] = [];
     for (let i = hiddenCount - 1; i >= start; i -= 1) {
       const turn = turns[i];
@@ -517,7 +701,10 @@ export const TurnTimeline = memo(function TurnTimeline({
       }
     }
     return prewarmMarkdownBlocks(texts);
-  }, [sessionId, hiddenCount, turns]);
+    // Intentionally keyed on sessionId + hiddenCount + turnsLen so live updates to the last
+    // turn never restart idle prewarming of completed historical turns.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId, hiddenCount, turnsLen]);
 
   useEffect(() => {
     if (hiddenCount <= 0) return;
@@ -526,26 +713,35 @@ export const TurnTimeline = memo(function TurnTimeline({
     if (!sentinel || typeof IntersectionObserver === 'undefined') return;
     const io = new IntersectionObserver(
       (entries) => {
-        const now = performance.now();
-        if (
-          entries[0]?.isIntersecting &&
-          autoRevealReadyRef.current &&
-          now - lastAutoLoadAtRef.current > 70
-        ) {
+        if (!entries[0]?.isIntersecting || !autoRevealReadyRef.current) return;
+        const trigger = () => {
+          const now = performance.now();
+          if (now - lastAutoLoadAtRef.current < 160) return;
           lastAutoLoadAtRef.current = now;
           loadOlderTurns();
+        };
+        if (isTouchingRef.current) {
+          // Wait briefly for finger release so scrollTop prepend never fights active iOS momentum
+          if (settleLoadTimerRef.current !== null) window.clearTimeout(settleLoadTimerRef.current);
+          settleLoadTimerRef.current = window.setTimeout(() => {
+            settleLoadTimerRef.current = null;
+            trigger();
+          }, 140);
+        } else {
+          trigger();
         }
       },
-      { root, rootMargin: '1000px 0px 0px 0px' }
+      { root, rootMargin: '420px 0px 0px 0px' }
     );
     io.observe(sentinel);
-    return () => io.disconnect();
+    return () => {
+      io.disconnect();
+      if (settleLoadTimerRef.current !== null) {
+        window.clearTimeout(settleLoadTimerRef.current);
+        settleLoadTimerRef.current = null;
+      }
+    };
   }, [hiddenCount, scrollContainerRef, loadOlderTurns]);
-
-  const visibleTurns = useMemo(
-    () => (hiddenCount > 0 ? turns.slice(hiddenCount) : turns),
-    [turns, hiddenCount]
-  );
 
   const lastTurn = turns[turns.length - 1];
   const lastSeg = lastTurn?.segments[lastTurn.segments.length - 1];
@@ -568,7 +764,7 @@ export const TurnTimeline = memo(function TurnTimeline({
           >
             <History className="h-3.5 w-3.5 opacity-75" />
             <span>
-              {m.timeline.loadOlderTurns(Math.min(hiddenCount, LOAD_MORE_BATCH), hiddenCount)}
+              {m.timeline.loadOlderTurns(Math.min(hiddenCount, loadBatch), hiddenCount)}
             </span>
           </button>
         </div>
@@ -578,9 +774,12 @@ export const TurnTimeline = memo(function TurnTimeline({
         visibleTurns={visibleTurns}
         isRunning={isRunning}
         hasBackgroundTasks={hasBackgroundTasks}
+        backgroundTasks={backgroundTasks}
         autoExpandActive={autoExpandActive}
         showThoughtsByDefault={showThoughtsByDefault}
         savedPromptByContent={savedPromptByContent}
+        recycledTurnHeights={recycledTurnHeights}
+        onMeasureHeight={handleMeasureHeight}
         onToggleSavePrompt={onToggleSavePrompt}
         onReusePrompt={onReusePrompt}
         onOpenChanges={onOpenChanges}

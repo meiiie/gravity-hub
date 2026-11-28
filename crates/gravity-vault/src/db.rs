@@ -55,6 +55,23 @@ impl VaultRoots {
         None
     }
 
+    pub fn tasks_dir(&self, session_id: &str) -> Option<PathBuf> {
+        if session_id.is_empty() || session_id.contains(['/', '\\']) || session_id.contains("..") {
+            return None;
+        }
+        for root in [&self.app_root, &self.cli_root] {
+            let candidate = root
+                .join("brain")
+                .join(session_id)
+                .join(".system_generated")
+                .join("tasks");
+            if candidate.is_dir() {
+                return Some(candidate);
+            }
+        }
+        None
+    }
+
     /// Resolves a user-uploaded media file strictly inside `<root>/brain/<session_id>/.user_uploaded/<filename>`.
     pub fn media_path(&self, session_id: &str, filename: &str) -> Option<PathBuf> {
         if session_id.is_empty()
@@ -202,7 +219,7 @@ pub fn read_summaries_db(
         };
 
         let status = map_cascade_status(&status_str, not_fully_idle != 0);
-        let has_background_tasks = not_fully_idle != 0 && status == RunStatus::Idle;
+        let has_background_tasks = not_fully_idle != 0;
         let updated_at = normalize_timestamp(&last_modified);
 
         out.push(SessionSummary {
@@ -225,6 +242,7 @@ pub fn read_summaries_db(
             resumable: true,
             is_live_attached: false,
             has_background_tasks,
+            background_tasks: Vec::new(),
         });
     }
 

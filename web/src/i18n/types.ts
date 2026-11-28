@@ -177,6 +177,10 @@ export interface Messages {
     thinkingLive: string;
     workingLive: string;
     taskRunning: string;
+    backgroundTasksTitle: string;
+    waitingForTimer: (label: string) => string;
+    tasksRunningCount: (n: number) => string;
+    timeLeft: (dur: string) => string;
     loadOlderTurns: (batch: number, remaining: number) => string;
     newUpdatesPill: string;
     latestPill: string;

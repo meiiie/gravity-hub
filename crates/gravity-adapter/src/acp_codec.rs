@@ -66,6 +66,7 @@ pub(crate) fn parse_session_list(res: &Value) -> Vec<SessionSummary> {
             resumable: true,
             is_live_attached: false,
             has_background_tasks: false,
+            background_tasks: Vec::new(),
         });
     }
     out

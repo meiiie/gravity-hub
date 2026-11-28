@@ -48,6 +48,8 @@ export const UserMessageBubble = memo(function UserMessageBubble({
               <img
                 src={src}
                 alt={m.timeline.attachedImageAlt(i + 1)}
+                width={96}
+                height={64}
                 loading="lazy"
                 decoding="async"
                 className="h-16 w-24 sm:h-20 sm:w-28 object-cover transition duration-200 group-hover:scale-[1.04]"

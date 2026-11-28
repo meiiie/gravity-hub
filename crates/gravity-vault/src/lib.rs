@@ -15,7 +15,10 @@ pub use registry::{
     RegisteredProject, detect_user_display_name, discover_registered_projects,
     ensure_cli_project_dir, inspect_git_info, load_customizations, search_workspace_files,
 };
-pub use transcript::{TranscriptChunk, TranscriptParseStats, parse_transcript_from_offset};
+pub use transcript::{
+    BackgroundTaskDelta, BackgroundTaskTracker, TranscriptChunk, TranscriptParseStats,
+    parse_transcript_from_offset,
+};
 pub use usage::collect_usage_summary;
 pub use watcher::{VaultWatchEvent, VaultWatcherHandle, start_vault_watcher};
 

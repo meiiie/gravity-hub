@@ -2,7 +2,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use gravity_protocol::{HubEventPayload, RunStatus, TimelineItem, TimelineItemKind};
-use gravity_vault::{VaultWatchEvent, read_transcript_file, scan_all_sessions, title_quality_score_str};
+use gravity_vault::{
+    BackgroundTaskTracker, VaultWatchEvent, read_transcript_file, scan_all_sessions,
+    title_quality_score_str,
+};
 use tokio::sync::mpsc;
 use tracing::{debug, info, warn};
 
@@ -24,12 +27,34 @@ impl HubRuntime {
             return false;
         };
 
+        // Hydrate transcripts for sessions with live background activity so timers and
+        // running command summaries appear immediately across Sidebar and Session views.
+        let need_bg_hydrate: Vec<String> = {
+            let live_map = self.live.read().await;
+            found
+                .iter()
+                .filter(|s| {
+                    s.has_background_tasks
+                        && live_map
+                            .get(&s.id)
+                            .is_none_or(|st| !st.disk_cache_loaded)
+                })
+                .map(|s| s.id.clone())
+                .collect()
+        };
+        for sid in need_bg_hydrate {
+            self.hydrate_disk_cache_if_grown(&sid).await;
+        }
+
         let mut any_changed = false;
         let mut status_events: Vec<(String, RunStatus, Option<String>, bool)> = Vec::new();
         {
             let live_map = self.live.read().await;
             let mut sessions = self.sessions.write().await;
             for mut incoming in found {
+                let state_ref = live_map.get(&incoming.id);
+                self.apply_live_background_state(&mut incoming, state_ref);
+
                 if let Some(existing) = sessions.get(&incoming.id) {
                     incoming.is_live_attached = existing.is_live_attached;
                     if title_quality_score_str(&existing.title, &existing.preview)
@@ -39,9 +64,7 @@ impl HubRuntime {
                     }
                     // Only preserve Running/NeedsApproval when GravityHub itself has an active
                     // in-flight ACP turn; otherwise trust Antigravity's real DB idle/running state.
-                    let hub_in_flight = live_map
-                        .get(&incoming.id)
-                        .is_some_and(|st| st.in_flight_acp_turn);
+                    let hub_in_flight = state_ref.is_some_and(|st| st.in_flight_acp_turn);
                     if hub_in_flight
                         && matches!(
                             existing.status,
@@ -62,7 +85,8 @@ impl HubRuntime {
 
                     let status_changed = existing.status != incoming.status;
                     let title_changed = existing.title != incoming.title;
-                    let bg_changed = existing.has_background_tasks != incoming.has_background_tasks;
+                    let bg_changed = existing.has_background_tasks != incoming.has_background_tasks
+                        || existing.background_tasks != incoming.background_tasks;
                     let ts_changed = existing.updated_at != incoming.updated_at;
                     if status_changed || title_changed || bg_changed || ts_changed {
                         any_changed = true;
@@ -335,7 +359,11 @@ impl HubRuntime {
         else {
             return;
         };
-        if chunk.items.is_empty() {
+        let has_bg_delta = chunk.stats.bg_delta.clear_all
+            || !chunk.stats.bg_delta.started.is_empty()
+            || !chunk.stats.bg_delta.ended_ids.is_empty()
+            || chunk.stats.bg_delta.last_record_ended_turn.is_some();
+        if chunk.items.is_empty() && !has_bg_delta {
             return;
         }
         debug!(
@@ -352,9 +380,11 @@ impl HubRuntime {
             if offset == 0 {
                 entry.cached_disk_items.clone_from(&chunk.items);
                 entry.disk_cache_loaded = true;
+                entry.bg_tracker = BackgroundTaskTracker::default();
             } else if loaded {
                 entry.cached_disk_items.extend(chunk.items.iter().cloned());
             }
+            entry.bg_tracker.apply_delta(&chunk.stats.bg_delta);
             if let Some(last) = chunk.items.last() {
                 entry.next_step_index = entry.next_step_index.max(last.step_index + 1);
             }
@@ -432,6 +462,40 @@ impl HubRuntime {
                         Some(session_id.clone()),
                         HubEventPayload::TimelineAppended { item },
                     )
+                    .await;
+            }
+        }
+        if has_bg_delta {
+            let (changed, status_flipped) = {
+                let live_map = self.live.read().await;
+                let mut sessions = self.sessions.write().await;
+                if let Some(summary) = sessions.get_mut(&session_id) {
+                    let prev_status = summary.status;
+                    let prev_tasks = summary.background_tasks.clone();
+                    self.apply_live_background_state(summary, live_map.get(&session_id));
+                    let changed =
+                        prev_status != summary.status || prev_tasks != summary.background_tasks;
+                    let flipped = (prev_status != summary.status).then_some(summary.status);
+                    (changed, flipped)
+                } else {
+                    (false, None)
+                }
+            };
+            if let Some(next_status) = status_flipped {
+                self.event_bus
+                    .emit(
+                        Some(session_id.clone()),
+                        HubEventPayload::SessionStatusChanged {
+                            status: next_status,
+                            title: None,
+                        },
+                    )
+                    .await;
+            }
+            if changed {
+                let projects = self.list_projects().await;
+                self.event_bus
+                    .emit(None, HubEventPayload::SessionsUpdated { projects })
                     .await;
             }
         }

@@ -157,7 +157,10 @@ export const TopBar = memo(function TopBar({
       <div className="flex min-w-0 flex-1 items-center gap-2">
         {activeView === 'session' && summary ? (
           <>
-            <StatusGlyph status={summary.status} />
+            <StatusGlyph
+              status={summary.status}
+              hasBackgroundTasks={summary.hasBackgroundTasks}
+            />
             <span className="hidden sm:inline shrink-0 text-[12.5px] text-[var(--ink-muted)]">
               {summary.projectName}
             </span>

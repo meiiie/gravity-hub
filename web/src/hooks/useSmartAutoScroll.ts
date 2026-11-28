@@ -25,12 +25,28 @@ export function useSmartAutoScroll(
   const lastScrollTopRef = useRef(0);
   const touchStartYRef = useRef<number | null>(null);
   const scrolledFromTopRef = useRef(false);
+  const showJumpPillRef = useRef(false);
+  const hasUnseenRef = useRef(false);
   const scrollRafRef = useRef<number | null>(null);
   const onMetricsRef = useRef(onScrollMetrics);
   onMetricsRef.current = onScrollMetrics;
-  const [showJumpPill, setShowJumpPill] = useState(false);
-  const [hasUnseenUpdates, setHasUnseenUpdates] = useState(false);
+  const [showJumpPill, setShowJumpPillState] = useState(false);
+  const [hasUnseenUpdates, setHasUnseenUpdatesState] = useState(false);
   const [scrolledFromTop, setScrolledFromTop] = useState(false);
+
+  const setShowJumpPill = useCallback((next: boolean) => {
+    if (showJumpPillRef.current !== next) {
+      showJumpPillRef.current = next;
+      setShowJumpPillState(next);
+    }
+  }, []);
+
+  const setHasUnseenUpdates = useCallback((next: boolean) => {
+    if (hasUnseenRef.current !== next) {
+      hasUnseenRef.current = next;
+      setHasUnseenUpdatesState(next);
+    }
+  }, []);
 
   useEffect(() => {
     return () => {

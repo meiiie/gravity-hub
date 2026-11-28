@@ -12,16 +12,16 @@ use std::time::Instant;
 
 use gravity_adapter::{AdapterError, AdapterEvent, AgentAdapter};
 use gravity_protocol::{
-    AccountTierInfo, ApprovalRequest, AvailableModelInfo, ConfigOption, CustomizationsResponse,
-    HubEventPayload, HubHealthResponse, HubSettings, ProjectGroup, RunStatus, SessionDetail,
-    SessionOrigin, SessionSummary, SlashCommandInfo, TimelineItem, UsageSummaryResponse,
-    WorkspaceFileEntry, WorkspaceGitInfo, normalize_workspace_path,
+    AccountTierInfo, ApprovalRequest, AvailableModelInfo, BackgroundTaskKind, ConfigOption,
+    CustomizationsResponse, HubEventPayload, HubHealthResponse, HubSettings, ProjectGroup,
+    RunStatus, SessionDetail, SessionOrigin, SessionSummary, SlashCommandInfo, TimelineItem,
+    UsageSummaryResponse, WorkspaceFileEntry, WorkspaceGitInfo, normalize_workspace_path,
 };
 use gravity_vault::{
-    RegisteredProject, VaultRoots, VaultWatcherHandle, collect_usage_summary,
-    detect_user_display_name, discover_registered_projects, ensure_cli_project_dir,
-    inspect_git_info, load_customizations, read_transcript_file, search_workspace_files,
-    start_vault_watcher,
+    BackgroundTaskTracker, RegisteredProject, VaultRoots, VaultWatcherHandle,
+    collect_usage_summary, detect_user_display_name, discover_registered_projects,
+    ensure_cli_project_dir, inspect_git_info, load_customizations, read_transcript_file,
+    search_workspace_files, start_vault_watcher,
 };
 use thiserror::Error;
 use tokio::sync::{Mutex, RwLock, broadcast, mpsc};
@@ -72,6 +72,7 @@ pub(crate) struct LiveSessionState {
     pub(crate) stream_thought_buf: String,
     pub(crate) transcript_offset: u64,
     pub(crate) next_step_index: u64,
+    pub(crate) bg_tracker: BackgroundTaskTracker,
 }
 
 const REGISTERED_PROJECTS_TTL: std::time::Duration = std::time::Duration::from_secs(5);
@@ -558,7 +559,7 @@ impl HubRuntime {
     /// Refreshes disk cache only when the file grew and returns the live weak `ETag`
     /// under shared read locks without cloning `Vec<TimelineItem>`.
     pub async fn peek_session_etag(&self, session_id: &str) -> Result<String, CoreError> {
-        let summary = self
+        let mut summary = self
             .sessions
             .read()
             .await
@@ -573,6 +574,7 @@ impl HubRuntime {
             .filter(|a| a.session_id == session_id)
             .collect();
         let live_guard = self.live.read().await;
+        self.apply_live_background_state(&mut summary, live_guard.get(session_id));
         Ok(compute_live_session_etag(
             &summary,
             live_guard.get(session_id),
@@ -581,7 +583,40 @@ impl HubRuntime {
         ))
     }
 
-    async fn hydrate_disk_cache_if_grown(&self, session_id: &str) {
+    pub(crate) fn apply_live_background_state(
+        &self,
+        summary: &mut SessionSummary,
+        state: Option<&LiveSessionState>,
+    ) {
+        let Some(st) = state else {
+            return;
+        };
+        let tasks_dir = self
+            .vault_roots
+            .as_ref()
+            .and_then(|roots| roots.tasks_dir(&summary.id));
+        let live_tasks = st.bg_tracker.snapshot_live(
+            chrono::Utc::now(),
+            summary.has_background_tasks,
+            tasks_dir.as_deref(),
+        );
+        let has_active_timer = live_tasks
+            .iter()
+            .any(|t| t.kind == BackgroundTaskKind::Timer);
+        summary.background_tasks = live_tasks;
+        // When the turn has already emitted its final assistant reply and is only waiting on
+        // a scheduled timer (e.g. `Waiting for 5m timer, 2 tasks running`), reflect Idle +
+        // background tasks instead of showing a false spinning `Running` state.
+        if !st.in_flight_acp_turn
+            && summary.status == RunStatus::Running
+            && st.bg_tracker.last_record_ended_turn
+            && has_active_timer
+        {
+            summary.status = RunStatus::Idle;
+        }
+    }
+
+    pub(crate) async fn hydrate_disk_cache_if_grown(&self, session_id: &str) {
         let Some(path) = self
             .vault_roots
             .as_ref()
@@ -613,9 +648,11 @@ impl HubRuntime {
             let entry = live_map.entry(session_id.to_string()).or_default();
             if read_offset == 0 {
                 entry.cached_disk_items = chunk.items;
+                entry.bg_tracker = BackgroundTaskTracker::default();
             } else {
                 entry.cached_disk_items.extend(chunk.items);
             }
+            entry.bg_tracker.apply_delta(&chunk.stats.bg_delta);
             entry.cached_disk_items
                 .iter()
                 .for_each(|di| {
@@ -673,6 +710,7 @@ impl HubRuntime {
 
         let live_guard = self.live.read().await;
         let state_ref = live_guard.get(session_id);
+        self.apply_live_background_state(&mut summary, state_ref);
         let etag = compute_live_session_etag(&summary, state_ref, &matching_approvals, &default_mode);
         if if_none_match.is_some_and(|inm| inm.trim() == etag) {
             return Ok(SessionDetailFetch::NotModified { etag });
