@@ -7,17 +7,15 @@ use std::time::SystemTime;
 
 use chrono::{DateTime, Duration, Utc};
 use gravity_protocol::{
-    BackgroundTaskInfo, BackgroundTaskKind, DiffStats, NoticeLevel, TimelineItem,
-    TimelineItemKind, TokenUsage, ToolCallInfo,
+    BackgroundTaskInfo, BackgroundTaskKind, DiffStats, NoticeLevel, TimelineItem, TimelineItemKind,
+    TokenUsage, ToolCallInfo,
 };
 use memchr::memchr_iter;
 use serde::Deserialize;
 use serde_json::Value;
 
 use crate::db::VaultError;
-use crate::diff_stats::{
-    clip_chars, compact_tool_args, compute_diff_stats, is_file_mutation_tool,
-};
+use crate::diff_stats::{clip_chars, compact_tool_args, compute_diff_stats, is_file_mutation_tool};
 
 const MAX_RECORD_BYTES: usize = 4 * 1024 * 1024;
 const MAX_TOOL_OUTPUT_CHARS: usize = 1_200;
@@ -102,7 +100,9 @@ impl BackgroundTaskTracker {
                 BackgroundTaskKind::Command | BackgroundTaskKind::Daemon => {
                     let recent_start = DateTime::parse_from_rfc3339(&task.started_at)
                         .ok()
-                        .is_some_and(|st| now.signed_duration_since(st.with_timezone(&Utc)) <= max_cmd_age);
+                        .is_some_and(|st| {
+                            now.signed_duration_since(st.with_timezone(&Utc)) <= max_cmd_age
+                        });
                     if recent_start {
                         return true;
                     }
@@ -810,8 +810,10 @@ fn extract_bg_arg_bool(args: Option<&Value>, key: &str) -> bool {
     let Some(val) = args.and_then(Value::as_object).and_then(|o| o.get(key)) else {
         return false;
     };
-    val.as_bool()
-        .unwrap_or_else(|| val.as_str().is_some_and(|s| s.trim().eq_ignore_ascii_case("true")))
+    val.as_bool().unwrap_or_else(|| {
+        val.as_str()
+            .is_some_and(|s| s.trim().eq_ignore_ascii_case("true"))
+    })
 }
 
 fn format_timer_label(duration_secs: Option<u64>, cron: Option<&str>) -> String {
@@ -882,8 +884,7 @@ fn track_generic_background_events(
         if let Some(end_q) = after.find('"') {
             let tid = &after[..end_q];
             let tail = &after[end_q + 1..];
-            if !tid.is_empty()
-                && (tail.starts_with(" cancelled") || tail.starts_with(" canceled"))
+            if !tid.is_empty() && (tail.starts_with(" cancelled") || tail.starts_with(" canceled"))
             {
                 bg_delta.ended_ids.push(tid.to_string());
             }
@@ -927,12 +928,10 @@ fn track_generic_background_events(
             .duration_secs
             .or_else(|| parse_duration_from_timer_desc(desc_line));
         let expires_at = dur_secs.and_then(|secs| {
-            DateTime::parse_from_rfc3339(created_at)
-                .ok()
-                .map(|dt| {
-                    (dt.with_timezone(&Utc) + Duration::seconds(secs as i64))
-                        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
-                })
+            DateTime::parse_from_rfc3339(created_at).ok().map(|dt| {
+                (dt.with_timezone(&Utc) + Duration::seconds(secs as i64))
+                    .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+            })
         });
         bg_delta.started.push(BackgroundTaskInfo {
             id: tid.to_string(),
@@ -945,14 +944,16 @@ fn track_generic_background_events(
         });
     } else {
         // Prefer matching by CommandLine prefix against Task Description when parallel commands run
-        let matched_idx = (!desc_line.is_empty()).then(|| {
-            let desc_head = desc_line.chars().take(24).collect::<String>();
-            pending_bg.commands.iter().position(|c| {
-                c.command_line
-                    .as_deref()
-                    .is_some_and(|cmd| cmd.trim().starts_with(&desc_head))
+        let matched_idx = (!desc_line.is_empty())
+            .then(|| {
+                let desc_head = desc_line.chars().take(24).collect::<String>();
+                pending_bg.commands.iter().position(|c| {
+                    c.command_line
+                        .as_deref()
+                        .is_some_and(|cmd| cmd.trim().starts_with(&desc_head))
+                })
             })
-        }).flatten();
+            .flatten();
         let meta = match matched_idx {
             Some(idx) => pending_bg.commands.remove(idx).unwrap_or_default(),
             None => pending_bg.commands.pop_front().unwrap_or_default(),
@@ -1181,6 +1182,10 @@ mod tests {
         assert_eq!(after[0].id, "sess/task-12");
 
         // When DB says not_fully_idle == false, snapshot_live guarantees empty list
-        assert!(tracker.snapshot_live(now + Duration::seconds(45), false, None).is_empty());
+        assert!(
+            tracker
+                .snapshot_live(now + Duration::seconds(45), false, None)
+                .is_empty()
+        );
     }
 }

@@ -59,7 +59,10 @@ pub(crate) fn compute_live_session_etag(
         if let Some(ref cm) = st.cached_model {
             mix(cm.as_bytes());
         }
-        mix(&[u8::from(st.user_set_model), u8::from(st.user_set_thought_level)]);
+        mix(&[
+            u8::from(st.user_set_model),
+            u8::from(st.user_set_thought_level),
+        ]);
     } else {
         mix(&0u64.to_le_bytes());
         mix(default_mode.as_bytes());

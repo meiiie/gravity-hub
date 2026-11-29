@@ -103,21 +103,40 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let auth = AuthConfig::load_or_generate(&token_path, token)?;
 
             let vault_roots = VaultRoots::discover_default();
-            let (adapter, adapter_rx): (Option<Arc<dyn AgentAdapter>>, Option<_>) =
-                if let Some(bin) = discover_agy_binary(agy_bin.as_deref()) {
-                    info!("discovered agy binary at {}", bin.display());
-                    let (tx, rx) = mpsc::channel(512);
-                    let default_cwd = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
-                    let adapter: Arc<dyn AgentAdapter> =
-                        Arc::new(AntigravityAcpAdapter::new(bin, default_cwd, tx));
-                    (Some(adapter), Some(rx))
-                } else {
-                    warn!("agy binary not found; running in Vault read-only mode");
-                    (None, None)
-                };
+            let (adapter, cli_adapter, adapter_rx): (
+                Option<Arc<dyn AgentAdapter>>,
+                Option<Arc<dyn AgentAdapter>>,
+                Option<_>,
+            ) = if let Some(bin) = discover_agy_binary(agy_bin.as_deref()) {
+                info!("discovered agy binary at {}", bin.display());
+                let (tx, rx) = mpsc::channel(512);
+                let default_cwd = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
+                // Primary ACP engine targets ~/.gemini/antigravity so all Antigravity Desktop
+                // conversations can be resumed/replied to directly from mobile AND new mobile
+                // conversations sync 2-way with Antigravity Desktop.
+                let primary: Arc<dyn AgentAdapter> = Arc::new(
+                    AntigravityAcpAdapter::new(bin.clone(), default_cwd.clone(), tx.clone())
+                        .with_app_data_dir("antigravity"),
+                );
+                // Lazy fallback engine for legacy ~/.gemini/antigravity-cli conversations.
+                let cli_fallback: Arc<dyn AgentAdapter> = Arc::new(
+                    AntigravityAcpAdapter::new(bin, default_cwd, tx)
+                        .with_app_data_dir("antigravity-cli"),
+                );
+                (Some(primary), Some(cli_fallback), Some(rx))
+            } else {
+                warn!("agy binary not found; running in Vault read-only mode");
+                (None, None, None)
+            };
 
-            let runtime =
-                HubRuntime::start(&state_db_path, vault_roots, adapter, adapter_rx).await?;
+            let runtime = HubRuntime::start_with_cli_adapter(
+                &state_db_path,
+                vault_roots,
+                adapter,
+                cli_adapter,
+                adapter_rx,
+            )
+            .await?;
             let runtime_shutdown = Arc::clone(&runtime);
             let raw_listener = tokio::net::TcpListener::bind(bind).await?;
             let actual_addr = raw_listener.local_addr()?;

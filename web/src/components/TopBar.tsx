@@ -20,6 +20,7 @@ import type { ThemeMode } from '../hooks/useTheme';
 import { useI18n } from '../i18n';
 import { copyTextUniversal } from '../lib/nativeBridge';
 import type { SessionSummary } from '../types';
+import type { InspectorTab } from './InspectorDrawer';
 import type { MainViewKind } from './Sidebar';
 import { SidebarToggleIcon } from './sidebar/SidebarIcons';
 import { StatusGlyph } from './StatusGlyph';
@@ -61,7 +62,7 @@ export const TopBar = memo(function TopBar({
   canGoBack?: boolean;
   canGoForward?: boolean;
   inspectorOpen: boolean;
-  inspectorTab: 'info' | 'changes';
+  inspectorTab: InspectorTab;
   sessionSearchOpen?: boolean;
   theme: ThemeMode;
   onToggleTheme: () => void;
@@ -234,7 +235,7 @@ export const TopBar = memo(function TopBar({
               title={inspectorOpen ? m.topBar.closeInspector : m.topBar.openInspector}
               aria-label={m.topBar.toggleInspectorAria}
               className={`inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-md transition ${
-                inspectorOpen && inspectorTab === 'info'
+                inspectorOpen && inspectorTab !== 'changes'
                   ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
                   : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
               }`}

@@ -35,9 +35,7 @@ impl HubRuntime {
                 .iter()
                 .filter(|s| {
                     s.has_background_tasks
-                        && live_map
-                            .get(&s.id)
-                            .is_none_or(|st| !st.disk_cache_loaded)
+                        && live_map.get(&s.id).is_none_or(|st| !st.disk_cache_loaded)
                 })
                 .map(|s| s.id.clone())
                 .collect()
@@ -419,21 +417,15 @@ impl HubRuntime {
                 }
             }
             let opts = if model_changed {
-                let eff_mode = entry
-                    .custom_mode
-                    .as_deref()
-                    .or(Some(default_mode.as_str()));
+                let eff_mode = entry.custom_mode.as_deref().or(Some(default_mode.as_str()));
                 let base_opts = if entry.config_options.is_empty() {
                     &fallback_catalog
                 } else {
                     &entry.config_options
                 };
-                let (pm, pt) = entry
-                    .cached_model
-                    .as_deref()
-                    .map_or((None, None), |raw| {
-                        parse_transcript_model_against(raw, base_opts)
-                    });
+                let (pm, pt) = entry.cached_model.as_deref().map_or((None, None), |raw| {
+                    parse_transcript_model_against(raw, base_opts)
+                });
                 Some(augment_config_options(
                     base_opts,
                     eff_mode,

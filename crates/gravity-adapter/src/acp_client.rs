@@ -17,11 +17,11 @@ use tokio::sync::{Mutex, mpsc, oneshot};
 use tracing::{debug, error, info, warn};
 use uuid::Uuid;
 
+pub use crate::acp_codec::parse_config_options;
 use crate::acp_codec::{
     extract_error_detail, parse_cli_models_tsv, parse_permission_request, parse_prompt_result,
     parse_session_handle_info, parse_session_list, parse_session_update,
 };
-pub use crate::acp_codec::parse_config_options;
 use crate::{AdapterError, AdapterEvent, AgentAdapter, SessionHandleInfo};
 
 const RPC_TIMEOUT: Duration = Duration::from_secs(30);
@@ -45,6 +45,7 @@ struct AcpProcessState {
 pub struct AntigravityAcpAdapter {
     binary_path: PathBuf,
     default_cwd: PathBuf,
+    app_data_dir: Option<String>,
     next_id: AtomicU64,
     event_tx: mpsc::Sender<AdapterEvent>,
     process: Mutex<Option<AcpProcessState>>,
@@ -59,10 +60,17 @@ impl AntigravityAcpAdapter {
         Self {
             binary_path,
             default_cwd,
+            app_data_dir: None,
             next_id: AtomicU64::new(1),
             event_tx,
             process: Mutex::new(None),
         }
+    }
+
+    pub fn with_app_data_dir(mut self, dir: impl Into<String>) -> Self {
+        let trimmed = dir.into().trim().to_string();
+        self.app_data_dir = (!trimmed.is_empty()).then_some(trimmed);
+        self
     }
 
     pub fn binary_path(&self) -> &Path {
@@ -84,13 +92,17 @@ impl AntigravityAcpAdapter {
         }
 
         info!(
-            "spawning multiplexed agy acp engine: {}",
+            "spawning multiplexed agy acp engine (app_data_dir={:?}): {}",
+            self.app_data_dir,
             self.binary_path.display()
         );
 
         let mut cmd = Command::new(&self.binary_path);
-        cmd.arg("acp")
-            .current_dir(&self.default_cwd)
+        cmd.arg("acp");
+        if let Some(ref dir) = self.app_data_dir {
+            cmd.arg("--app-data-dir").arg(dir);
+        }
+        cmd.current_dir(&self.default_cwd)
             .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

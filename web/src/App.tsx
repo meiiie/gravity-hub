@@ -4,6 +4,7 @@ import { api } from './api';
 import { Composer, type PendingImage } from './components/Composer';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { NewConversationView } from './components/NewConversationView';
+import type { InspectorTab } from './components/InspectorDrawer';
 import { ConnectingScreen, PairingGate } from './components/PairingGate';
 import type { SettingsSection } from './components/SettingsModal';
 import { type MainViewKind, Sidebar } from './components/Sidebar';
@@ -161,7 +162,9 @@ export default function App() {
     resetWidth: resetSidebarWidth,
   } = useSidebarResize(desktopSidebarOpen);
   const [inspectorOpen, setInspectorOpen] = useState(false);
-  const [inspectorTab, setInspectorTab] = useState<'info' | 'changes'>('info');
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('hub');
+  const [openFileTabs, setOpenFileTabs] = useState<string[]>([]);
+  const [activeFileTab, setActiveFileTab] = useState<string | null>(null);
   const [sessionSearchOpen, setSessionSearchOpen] = useState(false);
   const [savedPrompts, setSavedPrompts] = useState<SavedPrompt[]>([]);
   const [commandOpen, setCommandOpen] = useState(false);
@@ -237,14 +240,50 @@ export default function App() {
   });
 
   // Listen for local laptop file links clicked inside any MarkdownView (`.md`, `.mp4`, `.png`, code, etc.)
+  const handleOpenFileTab = useCallback((filePath: string) => {
+    setOpenFileTabs((prev) => {
+      if (prev.includes(filePath)) return prev;
+      return [...prev.slice(-9), filePath];
+    });
+    setActiveFileTab(filePath);
+    setInspectorOpen(true);
+  }, []);
+
+  const handleCloseFileTab = useCallback(
+    (filePath: string) => {
+      setOpenFileTabs((prev) => {
+        const idx = prev.indexOf(filePath);
+        if (idx === -1) return prev;
+        const next = prev.filter((p) => p !== filePath);
+        if (activeFileTab === filePath) {
+          const fallback = next[Math.min(idx, next.length - 1)] ?? null;
+          setActiveFileTab(fallback);
+          if (!fallback) setInspectorTab('hub');
+        }
+        return next;
+      });
+    },
+    [activeFileTab]
+  );
+
+  useEffect(() => {
+    setOpenFileTabs([]);
+    setActiveFileTab(null);
+  }, [activeSessionId]);
+
   useEffect(() => {
     const onOpenLocalFile = (ev: Event) => {
       const href = (ev as CustomEvent<{ href?: string }>).detail?.href;
-      if (href) setPreviewFilePath(href);
+      if (!href) return;
+      if (activeView === 'session') {
+        handleOpenFileTab(href);
+      } else {
+        setPreviewFilePath(href);
+      }
     };
     window.addEventListener('gh:open-local-file', onOpenLocalFile);
     return () => window.removeEventListener('gh:open-local-file', onOpenLocalFile);
-  }, []);
+  }, [activeView, handleOpenFileTab]);
 
   // Per-session draft isolation + sessionStorage backup so switching apps on iPhone never loses typed text
   const activeDraftKey = activeView === 'session' && activeSessionId ? activeSessionId : '__new__';
@@ -1296,18 +1335,20 @@ export default function App() {
   }, []);
   const handleToggleChangesPanel = useCallback(() => {
     setInspectorOpen((open) => {
-      if (open && inspectorTab === 'changes') return false;
+      if (open && !activeFileTab && inspectorTab === 'changes') return false;
+      setActiveFileTab(null);
       setInspectorTab('changes');
       return true;
     });
-  }, [inspectorTab]);
+  }, [inspectorTab, activeFileTab]);
   const handleToggleInspectorInfo = useCallback(() => {
     setInspectorOpen((open) => {
-      if (open && inspectorTab === 'info') return false;
-      setInspectorTab('info');
+      if (open && (activeFileTab !== null || inspectorTab !== 'changes')) return false;
+      setActiveFileTab(null);
+      setInspectorTab('hub');
       return true;
     });
-  }, [inspectorTab]);
+  }, [inspectorTab, activeFileTab]);
   const handleToggleThemeWithSave = useCallback(() => {
     const next = theme === 'dark' ? 'light' : 'dark';
     setTheme(next);
@@ -1762,7 +1803,12 @@ export default function App() {
               turns={turns}
               fileChanges={fileChanges}
               activeTab={inspectorTab}
+              openFileTabs={openFileTabs}
+              activeFileTab={activeFileTab}
               onChangeTab={setInspectorTab}
+              onOpenFileTab={handleOpenFileTab}
+              onSelectFileTab={setActiveFileTab}
+              onCloseFileTab={handleCloseFileTab}
               onJumpToTurn={handleJumpToTurn}
               onCommentFile={handleCommentFile}
               onClose={() => setInspectorOpen(false)}
@@ -1775,7 +1821,7 @@ export default function App() {
             <div onClick={() => setInspectorOpen(false)} className="fixed inset-0" />
             <div
               ref={sheetRef}
-              className="gh-sheet-in relative z-10 max-h-[78dvh] w-full overflow-hidden rounded-t-2xl bg-[var(--bg-sidebar)] shadow-[var(--shadow-modal)] will-change-transform"
+              className="gh-sheet-in relative z-10 max-h-[90dvh] w-full overflow-hidden rounded-t-2xl bg-[var(--bg-sidebar)] shadow-[var(--shadow-modal)] will-change-transform"
             >
               <div
                 {...sheetHandleTouchHandlers}
@@ -1783,13 +1829,18 @@ export default function App() {
               >
                 <div className="h-1 w-10 rounded-full bg-[var(--border-strong)]" />
               </div>
-              <div className="h-[72dvh] [&>aside]:w-full [&>aside]:border-l-0">
+              <div className="h-[85dvh] [&>aside]:w-full [&>aside]:border-l-0">
                 <InspectorDrawer
                   detail={detail}
                   turns={turns}
                   fileChanges={fileChanges}
                   activeTab={inspectorTab}
+                  openFileTabs={openFileTabs}
+                  activeFileTab={activeFileTab}
                   onChangeTab={setInspectorTab}
+                  onOpenFileTab={handleOpenFileTab}
+                  onSelectFileTab={setActiveFileTab}
+                  onCloseFileTab={handleCloseFileTab}
                   onJumpToTurn={(idx) => {
                     setInspectorOpen(false);
                     handleJumpToTurn(idx);

@@ -44,10 +44,9 @@ fn format_etag(sha256: &[u8; 32]) -> String {
 }
 
 fn etag_matches(if_none_match: &str, etag: &str) -> bool {
-    if_none_match
-        .split(',')
-        .map(str::trim)
-        .any(|candidate| candidate == "*" || candidate == etag || candidate.strip_prefix("W/") == Some(etag))
+    if_none_match.split(',').map(str::trim).any(|candidate| {
+        candidate == "*" || candidate == etag || candidate.strip_prefix("W/") == Some(etag)
+    })
 }
 
 fn asset_response(path: &str, content: EmbeddedFile, req_headers: &HeaderMap) -> Response {

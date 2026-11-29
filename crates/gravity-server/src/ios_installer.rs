@@ -18,7 +18,9 @@ use isideload::auth::apple_account::{
     AppleAccount, TrustedNumber, TwoFactorCallbackParams, TwoFactorCallbackResponse,
 };
 use isideload::dev::developer_session::DeveloperSession;
-use isideload::sideload::builder::{ExtensionsBehavior, ExtensionsBehaviorSelection, MaxCertsBehavior};
+use isideload::sideload::builder::{
+    ExtensionsBehavior, ExtensionsBehaviorSelection, MaxCertsBehavior,
+};
 use isideload::sideload::{SideloaderBuilder, TeamSelection};
 use isideload::util::callbacks::{ExtensionsBehaviorCallbackBox, MaxCertsCallbackBox};
 use isideload::util::keyring_storage::KeyringStorage;
@@ -202,7 +204,8 @@ pub struct IosInstallerState {
 
 impl IosInstallerState {
     pub fn new(data_dir: PathBuf) -> Self {
-        let initial_account = load_saved_account_meta(&data_dir.join("ios").join("apple-account.json"));
+        let initial_account =
+            load_saved_account_meta(&data_dir.join("ios").join("apple-account.json"));
         Self {
             data_dir,
             job: Arc::new(RwLock::new(IosInstallJobSnapshot::default())),
@@ -363,7 +366,11 @@ impl IosInstallerState {
     pub fn find_local_ipa(&self) -> Option<LocalIpaInfo> {
         let mut candidates = vec![self.ipa_storage_path()];
         if let Ok(cwd) = std::env::current_dir() {
-            candidates.push(cwd.join(".local").join("ios-release").join("GravityHub.ipa"));
+            candidates.push(
+                cwd.join(".local")
+                    .join("ios-release")
+                    .join("GravityHub.ipa"),
+            );
         }
         if let Some(dl) = dirs::download_dir() {
             candidates.push(dl.join("GravityHub.ipa"));
@@ -418,9 +425,11 @@ async fn query_developer_mode(provider: &impl IdeviceProvider) -> Option<bool> {
 }
 
 async fn query_installed_gravityhub_version(provider: &impl IdeviceProvider) -> Option<String> {
-    let Ok(Ok(mut proxy)) =
-        tokio::time::timeout(Duration::from_secs(2), InstallationProxyClient::connect(provider))
-            .await
+    let Ok(Ok(mut proxy)) = tokio::time::timeout(
+        Duration::from_secs(2),
+        InstallationProxyClient::connect(provider),
+    )
+    .await
     else {
         return None;
     };
@@ -524,7 +533,10 @@ async fn probe_connected_devices() -> (bool, Vec<ConnectedIosDevice>) {
         };
 
         // Deduplicate USB + Wi-Fi entries for the same UDID, preferring USB
-        if let Some(existing) = out.iter_mut().find(|d: &&mut ConnectedIosDevice| d.udid == dev.udid) {
+        if let Some(existing) = out
+            .iter_mut()
+            .find(|d: &&mut ConnectedIosDevice| d.udid == dev.udid)
+        {
             if conn_type == "usb" {
                 existing.connection_type = conn_type;
                 existing.paired = existing.paired || paired;
@@ -575,8 +587,7 @@ fn write_saved_account_meta(path: &Path, meta: &SavedAppleAccount) -> Result<(),
     }
     let json = serde_json::to_string_pretty(meta)
         .map_err(|e| format!("Không tuần tự hóa được thông tin tài khoản: {e}"))?;
-    std::fs::write(path, json)
-        .map_err(|e| format!("Không lưu được thông tin tài khoản iOS: {e}"))
+    std::fs::write(path, json).map_err(|e| format!("Không lưu được thông tin tài khoản iOS: {e}"))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -633,7 +644,8 @@ pub(crate) fn classify_ios_error(raw: &str, used_saved_account: bool) -> Friendl
     if lower.contains("saved_password_missing") {
         return FriendlyIosError {
             code: "saved_password_missing",
-            summary: "Không tìm thấy mật khẩu đã lưu trong trình quản lý khóa máy tính.".to_string(),
+            summary: "Không tìm thấy mật khẩu đã lưu trong trình quản lý khóa máy tính."
+                .to_string(),
             hint: Some("Hãy nhập lại mật khẩu Apple ID để lưu lại an toàn.".to_string()),
             step_detail: "Thiếu mật khẩu đã lưu".to_string(),
             technical,
@@ -928,7 +940,9 @@ pub(crate) async fn api_ios_account_login(
         if *active {
             return (
                 StatusCode::CONFLICT,
-                Json(json!({ "error": "Đang có một tiến trình Apple ID / cài đặt iOS đang chạy." })),
+                Json(
+                    json!({ "error": "Đang có một tiến trình Apple ID / cài đặt iOS đang chạy." }),
+                ),
             )
                 .into_response();
         }
@@ -964,7 +978,10 @@ pub(crate) async fn api_ios_account_login(
                     .set_job(
                         "done",
                         100,
-                        format!("Đã đăng nhập và lưu tài khoản {} an toàn trên máy này.", saved.email),
+                        format!(
+                            "Đã đăng nhập và lưu tài khoản {} an toàn trên máy này.",
+                            saved.email
+                        ),
                         None,
                         None,
                     )
@@ -983,7 +1000,13 @@ pub(crate) async fn api_ios_account_login(
                     }
                 }
                 installer
-                    .set_job("error", 0, "Đăng nhập Apple ID chưa thành công", None, Some(friendly))
+                    .set_job(
+                        "error",
+                        0,
+                        "Đăng nhập Apple ID chưa thành công",
+                        None,
+                        Some(friendly),
+                    )
                     .await;
             }
         }
@@ -1051,7 +1074,9 @@ async fn authenticate_apple_account(
 
 fn extract_apple_display_name(account: &AppleAccount) -> Option<String> {
     let (first, last) = account.get_name().ok()?;
-    let full = format!("{} {}", first.trim(), last.trim()).trim().to_string();
+    let full = format!("{} {}", first.trim(), last.trim())
+        .trim()
+        .to_string();
     if full.is_empty() { None } else { Some(full) }
 }
 
@@ -1061,7 +1086,11 @@ async fn run_apple_login_and_save(
     password: String,
 ) -> Result<SavedAppleAccount, String> {
     installer
-        .update_step("account", "running", Some("Đang xác thực với Apple...".into()))
+        .update_step(
+            "account",
+            "running",
+            Some("Đang xác thực với Apple...".into()),
+        )
         .await;
     let account = authenticate_apple_account(&installer, &apple_id, &password).await?;
     let display_name = extract_apple_display_name(&account);
@@ -1128,7 +1157,9 @@ pub(crate) async fn api_ios_reveal_devmode(Json(body): Json<RevealDevModeBody>) 
 
     let message = match AmfiClient::connect(&provider).await {
         Ok(mut amfi) => match amfi.enable_developer_mode().await {
-            Ok(()) => "iPhone đang khởi động lại để bật Chế độ nhà phát triển. Khi máy lên lại, bấm Bật và nhập mật khẩu máy.",
+            Ok(()) => {
+                "iPhone đang khởi động lại để bật Chế độ nhà phát triển. Khi máy lên lại, bấm Bật và nhập mật khẩu máy."
+            }
             Err(err) => {
                 let s = err.to_string().to_ascii_lowercase();
                 if s.contains("passcode") || s.contains("locked") {
@@ -1411,7 +1442,12 @@ pub(crate) async fn api_ios_install_start(
         .ipa_path
         .map(PathBuf::from)
         .filter(|p| p.is_file())
-        .or_else(|| state.ios_installer.find_local_ipa().map(|i| PathBuf::from(i.path)));
+        .or_else(|| {
+            state
+                .ios_installer
+                .find_local_ipa()
+                .map(|i| PathBuf::from(i.path))
+        });
     let Some(ipa_path) = ipa_path else {
         return (
             StatusCode::BAD_REQUEST,
@@ -1571,11 +1607,7 @@ async fn run_ios_install_job(
             }
             installer.job.write().await.devmode_needs_manual_toggle = true;
             installer
-                .update_step(
-                    "devmode",
-                    "done",
-                    Some("Đã mở mục bật trên iPhone".into()),
-                )
+                .update_step("devmode", "done", Some("Đã mở mục bật trên iPhone".into()))
                 .await;
         }
         None => {
@@ -1587,10 +1619,20 @@ async fn run_ios_install_job(
 
     // Step 3: Authenticate Apple ID with interactive 2FA bridge
     installer
-        .update_step("account", "running", Some("Đang đăng nhập Apple ID...".into()))
+        .update_step(
+            "account",
+            "running",
+            Some("Đang đăng nhập Apple ID...".into()),
+        )
         .await;
     installer
-        .set_job("authenticating", 16, "Đang đăng nhập Apple ID...", None, None)
+        .set_job(
+            "authenticating",
+            16,
+            "Đang đăng nhập Apple ID...",
+            None,
+            None,
+        )
         .await;
 
     let mut account = authenticate_apple_account(&installer, &apple_id, &password).await?;
@@ -1610,7 +1652,11 @@ async fn run_ios_install_job(
 
     // Step 4: Provision certificate & sign IPA
     installer
-        .update_step("sign", "running", Some("Đang lấy chứng chỉ & ký gói...".into()))
+        .update_step(
+            "sign",
+            "running",
+            Some("Đang lấy chứng chỉ & ký gói...".into()),
+        )
         .await;
     installer
         .set_job(
@@ -1658,13 +1704,23 @@ async fn run_ios_install_job(
             if p < 0.45 {
                 inst.update_step("sign", "running", Some(format!("Đang ký ({pct}%)")))
                     .await;
-                inst.set_job("signing", pct, format!("Đang ký gói ứng dụng... ({pct}%)"), None, None)
-                    .await;
+                inst.set_job(
+                    "signing",
+                    pct,
+                    format!("Đang ký gói ứng dụng... ({pct}%)"),
+                    None,
+                    None,
+                )
+                .await;
             } else {
                 inst.update_step("sign", "done", Some("Đã ký xong".into()))
                     .await;
-                inst.update_step("install", "running", Some(format!("Đang đẩy qua USB ({pct}%)")))
-                    .await;
+                inst.update_step(
+                    "install",
+                    "running",
+                    Some(format!("Đang đẩy qua USB ({pct}%)")),
+                )
+                .await;
                 inst.set_job(
                     "installing",
                     pct,
@@ -1693,11 +1749,10 @@ async fn run_ios_install_job(
         .update_step(
             "install",
             "done",
-            Some(
-                installed_version
-                    .as_deref()
-                    .map_or_else(|| "Đã cài lên iPhone".into(), |v| format!("Đã xác minh v{v}")),
-            ),
+            Some(installed_version.as_deref().map_or_else(
+                || "Đã cài lên iPhone".into(),
+                |v| format!("Đã xác minh v{v}"),
+            )),
         )
         .await;
 
@@ -1799,11 +1854,19 @@ mod tests {
     #[test]
     fn distinguishes_sideload_limits_and_scrubs_unknown_traces() {
         assert_eq!(
-            classify_ios_error("Error 36607: Maximum number of apps for free development profiles", false).code,
+            classify_ios_error(
+                "Error 36607: Maximum number of apps for free development profiles",
+                false
+            )
+            .code,
             "max_apps_limit"
         );
         assert_eq!(
-            classify_ios_error("Apple Developer error 7460: Maximum number of certificates generated", false).code,
+            classify_ios_error(
+                "Apple Developer error 7460: Maximum number of certificates generated",
+                false
+            )
+            .code,
             "max_certs_limit"
         );
         assert_eq!(

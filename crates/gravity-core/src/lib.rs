@@ -51,8 +51,13 @@ pub enum CoreError {
 }
 
 pub enum SessionDetailFetch {
-    NotModified { etag: String },
-    Modified { detail: Box<SessionDetail>, etag: String },
+    NotModified {
+        etag: String,
+    },
+    Modified {
+        detail: Box<SessionDetail>,
+        etag: String,
+    },
 }
 
 #[derive(Default)]
@@ -82,6 +87,7 @@ pub struct HubRuntime {
     started_at: Instant,
     pub(crate) vault_roots: Option<VaultRoots>,
     pub(crate) adapter: Option<Arc<dyn AgentAdapter>>,
+    pub(crate) cli_adapter: Option<Arc<dyn AgentAdapter>>,
     pub(crate) state_db: Mutex<StateDb>,
     pub(crate) settings: RwLock<HubSettings>,
     pub(crate) pinned_projects: RwLock<Vec<(String, String, String)>>,
@@ -105,6 +111,16 @@ impl HubRuntime {
         adapter: Option<Arc<dyn AgentAdapter>>,
         adapter_rx: Option<mpsc::Receiver<AdapterEvent>>,
     ) -> Result<Arc<Self>, CoreError> {
+        Self::start_with_cli_adapter(state_db_path, vault_roots, adapter, None, adapter_rx).await
+    }
+
+    pub async fn start_with_cli_adapter(
+        state_db_path: &Path,
+        vault_roots: Option<VaultRoots>,
+        adapter: Option<Arc<dyn AgentAdapter>>,
+        cli_adapter: Option<Arc<dyn AgentAdapter>>,
+        adapter_rx: Option<mpsc::Receiver<AdapterEvent>>,
+    ) -> Result<Arc<Self>, CoreError> {
         let state_db = StateDb::open(state_db_path)?;
         let initial_settings = state_db.get_settings();
         let initial_pinned = state_db.list_pinned_projects().unwrap_or_default();
@@ -113,6 +129,7 @@ impl HubRuntime {
             started_at: Instant::now(),
             vault_roots: vault_roots.clone(),
             adapter,
+            cli_adapter,
             state_db: Mutex::new(state_db),
             settings: RwLock::new(initial_settings),
             pinned_projects: RwLock::new(initial_pinned),
@@ -207,6 +224,71 @@ impl HubRuntime {
         self.state_db.lock().await.optimize();
     }
 
+    pub fn resolve_dir_for_exec(&self, cwd: &str) -> Result<PathBuf, CoreError> {
+        resolve_workspace_dir(cwd)
+    }
+
+    /// Selects the ACP engine that owns `session_id`: Desktop (`~/.gemini/antigravity`)
+    /// takes priority whenever a conversation `.db` exists there, while legacy CLI-only
+    /// conversations (`~/.gemini/antigravity-cli`) route to the lazy `cli_adapter`.
+    pub(crate) async fn adapter_for_session(
+        &self,
+        session_id: &str,
+    ) -> Result<Arc<dyn AgentAdapter>, CoreError> {
+        let primary = self
+            .adapter
+            .as_ref()
+            .ok_or_else(|| CoreError::AdapterUnavailable("agy CLI not found".into()))?;
+        let Some(ref cli) = self.cli_adapter else {
+            return Ok(Arc::clone(primary));
+        };
+
+        if let Some(ref roots) = self.vault_roots {
+            let db_name = format!("{session_id}.db");
+            let in_app = roots
+                .app_root
+                .join("conversations")
+                .join(&db_name)
+                .is_file();
+            if in_app {
+                return Ok(Arc::clone(primary));
+            }
+            let in_cli = roots
+                .cli_root
+                .join("conversations")
+                .join(&db_name)
+                .is_file();
+            if in_cli {
+                return Ok(Arc::clone(cli));
+            }
+        }
+
+        let is_cli_origin = self
+            .sessions
+            .read()
+            .await
+            .get(session_id)
+            .is_some_and(|s| s.origin == SessionOrigin::AntigravityCli);
+        if is_cli_origin {
+            Ok(Arc::clone(cli))
+        } else {
+            Ok(Arc::clone(primary))
+        }
+    }
+
+    pub(crate) async fn alternate_adapter_for_session(
+        &self,
+        current: &Arc<dyn AgentAdapter>,
+    ) -> Option<Arc<dyn AgentAdapter>> {
+        let primary = self.adapter.as_ref()?;
+        let cli = self.cli_adapter.as_ref()?;
+        if Arc::ptr_eq(current, primary) {
+            Some(Arc::clone(cli))
+        } else {
+            Some(Arc::clone(primary))
+        }
+    }
+
     pub async fn health(&self) -> HubHealthResponse {
         let sessions = self.sessions.read().await;
         let active_sessions = sessions
@@ -269,7 +351,10 @@ impl HubRuntime {
     }
 
     pub(crate) async fn record_live_catalog(&self, options: &[ConfigOption]) {
-        if options.iter().any(|o| o.id == "model" && !o.options.is_empty()) {
+        if options
+            .iter()
+            .any(|o| o.id == "model" && !o.options.is_empty())
+        {
             *self.default_config_options.write().await = options.to_vec();
         }
     }
@@ -286,7 +371,9 @@ impl HubRuntime {
         }
         if let Some(t) = tier {
             let mut guard = self.account_tier.write().await;
-            let changed = guard.as_ref().is_none_or(|old| old.id != t.id || old.name != t.name);
+            let changed = guard
+                .as_ref()
+                .is_none_or(|old| old.id != t.id || old.name != t.name);
             *guard = Some(t.clone());
             drop(guard);
             if changed {
@@ -305,7 +392,9 @@ impl HubRuntime {
         Ok(settings)
     }
 
-    pub async fn list_saved_prompts(&self) -> Result<Vec<gravity_protocol::SavedPrompt>, CoreError> {
+    pub async fn list_saved_prompts(
+        &self,
+    ) -> Result<Vec<gravity_protocol::SavedPrompt>, CoreError> {
         Ok(self.state_db.lock().await.list_saved_prompts()?)
     }
 
@@ -316,7 +405,9 @@ impl HubRuntime {
         pinned: bool,
     ) -> Result<gravity_protocol::SavedPrompt, CoreError> {
         if content.trim().is_empty() {
-            return Err(CoreError::InvalidPath("Prompt content cannot be empty".to_string()));
+            return Err(CoreError::InvalidPath(
+                "Prompt content cannot be empty".to_string(),
+            ));
         }
         Ok(self
             .state_db
@@ -541,19 +632,10 @@ impl HubRuntime {
             .ok_or_else(|| CoreError::InvalidPath(norm.display_path))
     }
 
-    pub(crate) async fn record_pinned_in_memory(
-        &self,
-        key: &str,
-        display_path: &str,
-        name: &str,
-    ) {
+    pub(crate) async fn record_pinned_in_memory(&self, key: &str, display_path: &str, name: &str) {
         let mut pinned = self.pinned_projects.write().await;
         pinned.retain(|(k, _, _)| k != key);
-        pinned.push((
-            key.to_string(),
-            display_path.to_string(),
-            name.to_string(),
-        ));
+        pinned.push((key.to_string(), display_path.to_string(), name.to_string()));
     }
 
     /// Refreshes disk cache only when the file grew and returns the live weak `ETag`
@@ -653,17 +735,15 @@ impl HubRuntime {
                 entry.cached_disk_items.extend(chunk.items);
             }
             entry.bg_tracker.apply_delta(&chunk.stats.bg_delta);
-            entry.cached_disk_items
-                .iter()
-                .for_each(|di| {
-                    if let Some(pos) = entry
-                        .live_items
-                        .iter()
-                        .position(|li| sync::timeline_items_represent_same_event(li, di))
-                    {
-                        entry.live_items.remove(pos);
-                    }
-                });
+            entry.cached_disk_items.iter().for_each(|di| {
+                if let Some(pos) = entry
+                    .live_items
+                    .iter()
+                    .position(|li| sync::timeline_items_represent_same_event(li, di))
+                {
+                    entry.live_items.remove(pos);
+                }
+            });
             entry.transcript_offset = chunk.stats.next_offset;
             entry.disk_cache_loaded = true;
             entry.next_step_index = entry
@@ -677,7 +757,10 @@ impl HubRuntime {
     }
 
     pub async fn get_session_detail(&self, session_id: &str) -> Result<SessionDetail, CoreError> {
-        match self.get_session_detail_conditional(session_id, None).await? {
+        match self
+            .get_session_detail_conditional(session_id, None)
+            .await?
+        {
             SessionDetailFetch::Modified { detail, .. } => Ok(*detail),
             SessionDetailFetch::NotModified { .. } => unreachable!("None etag always returns full"),
         }
@@ -711,7 +794,8 @@ impl HubRuntime {
         let live_guard = self.live.read().await;
         let state_ref = live_guard.get(session_id);
         self.apply_live_background_state(&mut summary, state_ref);
-        let etag = compute_live_session_etag(&summary, state_ref, &matching_approvals, &default_mode);
+        let etag =
+            compute_live_session_etag(&summary, state_ref, &matching_approvals, &default_mode);
         if if_none_match.is_some_and(|inm| inm.trim() == etag) {
             return Ok(SessionDetailFetch::NotModified { etag });
         }
@@ -735,31 +819,22 @@ impl HubRuntime {
                     }
                 }
             }
-            let eff_mode = entry
-                .custom_mode
-                .as_deref()
-                .or(Some(default_mode.as_str()));
+            let eff_mode = entry.custom_mode.as_deref().or(Some(default_mode.as_str()));
             let base_opts = if entry.config_options.is_empty() {
                 &catalog_fallback
             } else {
                 &entry.config_options
             };
-            let (parsed_model, parsed_tl) = entry
-                .cached_model
-                .as_deref()
-                .map_or((None, None), |raw| {
+            let (parsed_model, parsed_tl) =
+                entry.cached_model.as_deref().map_or((None, None), |raw| {
                     parse_transcript_model_against(raw, base_opts)
                 });
             let inferred_model = (!entry.user_set_model).then_some(parsed_model).flatten();
             let inferred_tl = (!entry.user_set_thought_level)
                 .then_some(parsed_tl)
                 .flatten();
-            let opts = augment_config_options(
-                base_opts,
-                eff_mode,
-                inferred_model.as_deref(),
-                inferred_tl,
-            );
+            let opts =
+                augment_config_options(base_opts, eff_mode, inferred_model.as_deref(), inferred_tl);
             (items, opts, entry.slash_commands.clone())
         } else {
             (Vec::new(), catalog_fallback, Vec::new())

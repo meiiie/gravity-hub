@@ -23,10 +23,7 @@ pub fn derive_prompt_title(content: &str) -> String {
         .map(str::trim)
         .find(|line| !line.is_empty())
         .unwrap_or("");
-    let compact: String = first_line
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+    let compact: String = first_line.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut chars = compact.chars();
     let taken: String = chars.by_ref().take(64).collect();
     if chars.next().is_some() {
@@ -289,7 +286,10 @@ impl StateDb {
         self.get_saved_prompt(id)
     }
 
-    pub fn increment_prompt_use(&mut self, id: &str) -> Result<Option<SavedPrompt>, rusqlite::Error> {
+    pub fn increment_prompt_use(
+        &mut self,
+        id: &str,
+    ) -> Result<Option<SavedPrompt>, rusqlite::Error> {
         let now = Utc::now().to_rfc3339();
         let tx = self
             .conn
@@ -327,7 +327,11 @@ mod tests {
         {
             let mut db = StateDb::open(&db_path).expect("open db");
             let first = db
-                .create_saved_prompt(None, "Review this PR for race conditions\nCheck locks.", false)
+                .create_saved_prompt(
+                    None,
+                    "Review this PR for race conditions\nCheck locks.",
+                    false,
+                )
                 .expect("create first");
             assert_eq!(first.title, "Review this PR for race conditions");
             assert!(!first.pinned);
@@ -335,7 +339,11 @@ mod tests {
 
             // Re-saving identical content deduplicates cleanly instead of inserting a copy.
             let dup = db
-                .create_saved_prompt(Some("PR Race Audit"), "Review this PR for race conditions\nCheck locks.", false)
+                .create_saved_prompt(
+                    Some("PR Race Audit"),
+                    "Review this PR for race conditions\nCheck locks.",
+                    false,
+                )
                 .expect("dedupe");
             assert_eq!(dup.id, first.id);
             assert_eq!(dup.title, "PR Race Audit");

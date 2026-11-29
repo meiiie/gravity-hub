@@ -178,22 +178,26 @@ pub(crate) fn parse_session_update(params: &Value) -> Option<AdapterEvent> {
 
     let sid = session_id.to_string();
     match kind {
-        "agent_message_chunk" => update
-            .pointer("/content/text")
-            .and_then(Value::as_str)
-            .map(|text| AdapterEvent::AssistantDelta {
-                session_id: sid,
-                text: text.to_string(),
-                is_thought: false,
-            }),
-        "agent_thought_chunk" => update
-            .pointer("/content/text")
-            .and_then(Value::as_str)
-            .map(|text| AdapterEvent::AssistantDelta {
-                session_id: sid,
-                text: text.to_string(),
-                is_thought: true,
-            }),
+        "agent_message_chunk" => {
+            update
+                .pointer("/content/text")
+                .and_then(Value::as_str)
+                .map(|text| AdapterEvent::AssistantDelta {
+                    session_id: sid,
+                    text: text.to_string(),
+                    is_thought: false,
+                })
+        }
+        "agent_thought_chunk" => {
+            update
+                .pointer("/content/text")
+                .and_then(Value::as_str)
+                .map(|text| AdapterEvent::AssistantDelta {
+                    session_id: sid,
+                    text: text.to_string(),
+                    is_thought: true,
+                })
+        }
         "tool_call" | "tool_call_update" => {
             let id = update
                 .get("toolCallId")
@@ -239,13 +243,15 @@ pub(crate) fn parse_session_update(params: &Value) -> Option<AdapterEvent> {
             used: update.get("used").and_then(Value::as_u64).unwrap_or(0),
             limit: update.get("size").and_then(Value::as_u64).unwrap_or(0),
         }),
-        "session_info_update" => update
-            .get("title")
-            .and_then(Value::as_str)
-            .map(|title| AdapterEvent::TitleUpdated {
-                session_id: sid,
-                title: title.to_string(),
-            }),
+        "session_info_update" => {
+            update
+                .get("title")
+                .and_then(Value::as_str)
+                .map(|title| AdapterEvent::TitleUpdated {
+                    session_id: sid,
+                    title: title.to_string(),
+                })
+        }
         "available_commands_update" => {
             let mut commands = Vec::new();
             if let Some(arr) = update.get("availableCommands").and_then(Value::as_array) {
@@ -462,7 +468,11 @@ mod tests {
         }));
         assert!(matches!(
             usage,
-            Some(AdapterEvent::UsageUpdated { used: 1200, limit: 100_000, .. })
+            Some(AdapterEvent::UsageUpdated {
+                used: 1200,
+                limit: 100_000,
+                ..
+            })
         ));
     }
 
@@ -487,7 +497,10 @@ mod tests {
         );
         assert!(!parsed.is_question);
         assert_eq!(parsed.approval.command.as_deref(), Some("cargo test"));
-        assert_eq!(parsed.approval.options[0].warning.as_deref(), Some("Runs locally"));
+        assert_eq!(
+            parsed.approval.options[0].warning.as_deref(),
+            Some("Runs locally")
+        );
         assert_eq!(parsed.valid_option_ids, vec!["allow_once"]);
     }
 

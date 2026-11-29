@@ -90,7 +90,13 @@ pub(crate) fn resolve_session_workspace(
 }
 
 fn strip_effort_display_suffix(name: &str) -> String {
-    for suffix in [" (XHigh)", " (Extra High)", " (High)", " (Medium)", " (Low)"] {
+    for suffix in [
+        " (XHigh)",
+        " (Extra High)",
+        " (High)",
+        " (Medium)",
+        " (Low)",
+    ] {
         if let Some(stripped) = name.strip_suffix(suffix) {
             return stripped.trim().to_string();
         }
@@ -119,7 +125,8 @@ pub(crate) fn build_config_options_from_available_models(
 
     // Count how many distinct effort variants share each stripped base ID.
     // A model with only 1 entry (e.g. `gpt-oss-120b-medium`) keeps its exact ID intact!
-    let mut base_counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut base_counts: std::collections::HashMap<String, usize> =
+        std::collections::HashMap::new();
     for m in available {
         let (base, effort) = strip_effort_id_suffix(&m.model_id);
         if effort.is_some() {
@@ -129,7 +136,8 @@ pub(crate) fn build_config_options_from_available_models(
 
     let mut model_choices: Vec<ConfigChoice> = Vec::new();
     let mut seen_models: std::collections::HashSet<String> = std::collections::HashSet::new();
-    let mut seen_efforts: std::collections::HashSet<&'static str> = std::collections::HashSet::new();
+    let mut seen_efforts: std::collections::HashSet<&'static str> =
+        std::collections::HashSet::new();
     let mut first_effort: Option<&'static str> = None;
 
     for m in available {
@@ -408,10 +416,22 @@ mod tests {
     #[test]
     fn builds_dynamic_config_options_from_live_available_models() {
         let sample = vec![
-            AvailableModelInfo { model_id: "gemini-5-nova-high".into(), name: "Gemini 5 Nova (High)".into() },
-            AvailableModelInfo { model_id: "gemini-5-nova-xhigh".into(), name: "Gemini 5 Nova (XHigh)".into() },
-            AvailableModelInfo { model_id: "gemini-5-nova-low".into(), name: "Gemini 5 Nova (Low)".into() },
-            AvailableModelInfo { model_id: "gpt-oss-120b-medium".into(), name: "GPT-OSS 120B (Medium)".into() },
+            AvailableModelInfo {
+                model_id: "gemini-5-nova-high".into(),
+                name: "Gemini 5 Nova (High)".into(),
+            },
+            AvailableModelInfo {
+                model_id: "gemini-5-nova-xhigh".into(),
+                name: "Gemini 5 Nova (XHigh)".into(),
+            },
+            AvailableModelInfo {
+                model_id: "gemini-5-nova-low".into(),
+                name: "Gemini 5 Nova (Low)".into(),
+            },
+            AvailableModelInfo {
+                model_id: "gpt-oss-120b-medium".into(),
+                name: "GPT-OSS 120B (Medium)".into(),
+            },
         ];
         let opts = build_config_options_from_available_models(&sample, "turbo");
         assert_eq!(opts.len(), 3);

@@ -131,14 +131,9 @@ impl HubRuntime {
             if let Some(state) = live_map.get(session_id)
                 && state.attached_in_acp
             {
-                let eff_mode = state
-                    .custom_mode
-                    .as_deref()
-                    .or(Some(default_mode.as_str()));
-                let (parsed_model, parsed_tl) = state
-                    .cached_model
-                    .as_deref()
-                    .map_or((None, None), |raw| {
+                let eff_mode = state.custom_mode.as_deref().or(Some(default_mode.as_str()));
+                let (parsed_model, parsed_tl) =
+                    state.cached_model.as_deref().map_or((None, None), |raw| {
                         parse_transcript_model_against(raw, &state.config_options)
                     });
                 let inferred_model = (!state.user_set_model).then_some(parsed_model).flatten();
@@ -154,10 +149,7 @@ impl HubRuntime {
             }
         }
 
-        let adapter = self
-            .adapter
-            .as_ref()
-            .ok_or_else(|| CoreError::AdapterUnavailable("agy CLI not found".into()))?;
+        let adapter = self.adapter_for_session(session_id).await?;
 
         let cwd_path = {
             let sessions = self.sessions.read().await;
@@ -173,7 +165,19 @@ impl HubRuntime {
                 .unwrap_or_else(|| PathBuf::from("."))
         };
 
-        let handle = adapter.resume_session(session_id, &cwd_path).await?;
+        let handle = match adapter.resume_session(session_id, &cwd_path).await {
+            Ok(h) => h,
+            Err(primary_err) => {
+                if let Some(alt) = self.alternate_adapter_for_session(&adapter).await {
+                    match alt.resume_session(session_id, &cwd_path).await {
+                        Ok(h) => h,
+                        Err(_) => return Err(primary_err.into()),
+                    }
+                } else {
+                    return Err(primary_err.into());
+                }
+            }
+        };
         self.record_live_session_metadata(
             &handle.config_options,
             &handle.available_models,
@@ -188,12 +192,9 @@ impl HubRuntime {
             if state.custom_mode.is_none() && !default_mode.trim().is_empty() {
                 state.custom_mode = Some(default_mode.clone());
             }
-            let (pm, pt) = state
-                .cached_model
-                .as_deref()
-                .map_or((None, None), |raw| {
-                    parse_transcript_model_against(raw, &handle.config_options)
-                });
+            let (pm, pt) = state.cached_model.as_deref().map_or((None, None), |raw| {
+                parse_transcript_model_against(raw, &handle.config_options)
+            });
             let m = (!state.user_set_model).then_some(pm).flatten();
             let tl = (!state.user_set_thought_level).then_some(pt).flatten();
             (state.custom_mode.clone(), m, tl)
@@ -227,11 +228,7 @@ impl HubRuntime {
         images: Vec<PromptImageAttachment>,
     ) -> Result<(), CoreError> {
         self.ensure_attached(session_id).await?;
-        let adapter = Arc::clone(
-            self.adapter
-                .as_ref()
-                .ok_or_else(|| CoreError::AdapterUnavailable("agy CLI not found".into()))?,
-        );
+        let adapter = self.adapter_for_session(session_id).await?;
 
         let user_item = {
             let mut live_map = self.live.write().await;
@@ -290,7 +287,7 @@ impl HubRuntime {
             if let Err(ref err) = result {
                 let err_lower = err.to_string().to_ascii_lowercase();
                 if err_lower.contains("trajectory not found") || err_lower.contains("not_found") {
-                    // Clear stale attach bit and try re-attaching once before failing
+                    // Clear stale attach bit and try re-attaching on current or alternate engine
                     if let Some(state) = rt.live.write().await.get_mut(&sid) {
                         state.attached_in_acp = false;
                     }
@@ -310,6 +307,13 @@ impl HubRuntime {
                             state.attached_in_acp = true;
                         }
                         result = adapter.send_prompt(&sid, &text, &images).await;
+                    } else if let Some(alt) = rt.alternate_adapter_for_session(&adapter).await
+                        && alt.resume_session(&sid, &cwd_path).await.is_ok()
+                    {
+                        if let Some(state) = rt.live.write().await.get_mut(&sid) {
+                            state.attached_in_acp = true;
+                        }
+                        result = alt.send_prompt(&sid, &text, &images).await;
                     }
                 }
             }
@@ -399,7 +403,7 @@ impl HubRuntime {
                     let friendly_msg = if lower_err.contains("trajectory not found")
                         || lower_err.contains("not_found")
                     {
-                        "Phiên này đang thuộc Antigravity Desktop nên không gửi tiếp từ xa được. Hãy mở Hội thoại mới trên GravityHub để điều khiển trực tiếp.".to_string()
+                        "Không tìm thấy dữ liệu hội thoại này trên máy chủ (có thể phiên đã bị xóa hoặc đang bị khóa). Hãy đồng bộ lại hoặc mở Hội thoại mới.".to_string()
                     } else {
                         raw_err
                     };
@@ -443,10 +447,7 @@ impl HubRuntime {
     }
 
     pub async fn cancel_turn(&self, session_id: &str) -> Result<(), CoreError> {
-        let adapter = self
-            .adapter
-            .as_ref()
-            .ok_or_else(|| CoreError::AdapterUnavailable("agy CLI not found".into()))?;
+        let adapter = self.adapter_for_session(session_id).await?;
         adapter.cancel_turn(session_id).await?;
         {
             let mut sessions = self.sessions.write().await;
@@ -473,10 +474,7 @@ impl HubRuntime {
         value: &str,
     ) -> Result<Vec<ConfigOption>, CoreError> {
         self.ensure_attached(session_id).await?;
-        let adapter = self
-            .adapter
-            .as_ref()
-            .ok_or_else(|| CoreError::AdapterUnavailable("agy CLI not found".into()))?;
+        let adapter = self.adapter_for_session(session_id).await?;
 
         let custom_mode_choice = if config_id == "mode" {
             match value {
@@ -509,12 +507,9 @@ impl HubRuntime {
                 state.user_set_thought_level = true;
             }
             state.config_options.clone_from(&options);
-            let (pm, pt) = state
-                .cached_model
-                .as_deref()
-                .map_or((None, None), |raw| {
-                    parse_transcript_model_against(raw, &options)
-                });
+            let (pm, pt) = state.cached_model.as_deref().map_or((None, None), |raw| {
+                parse_transcript_model_against(raw, &options)
+            });
             let m = (!state.user_set_model).then_some(pm).flatten();
             let tl = (!state.user_set_thought_level).then_some(pt).flatten();
             (state.custom_mode.clone(), m, tl)
@@ -545,11 +540,16 @@ impl HubRuntime {
         option_id: Option<&str>,
         cancelled: bool,
     ) -> Result<(), CoreError> {
-        let adapter = self
-            .adapter
-            .as_ref()
-            .ok_or_else(|| CoreError::AdapterUnavailable("agy CLI not found".into()))?;
         let approval = self.pending_approvals.write().await.remove(request_id);
+        let adapter = if let Some(ref req) = approval {
+            self.adapter_for_session(&req.session_id).await?
+        } else {
+            Arc::clone(
+                self.adapter
+                    .as_ref()
+                    .ok_or_else(|| CoreError::AdapterUnavailable("agy CLI not found".into()))?,
+            )
+        };
         adapter
             .respond_approval(request_id, option_id, cancelled)
             .await?;
@@ -694,12 +694,9 @@ impl HubRuntime {
                         let mut live_map = self.live.write().await;
                         let entry = live_map.entry(session_id.clone()).or_default();
                         entry.config_options.clone_from(&options);
-                        let (pm, pt) = entry
-                            .cached_model
-                            .as_deref()
-                            .map_or((None, None), |raw| {
-                                parse_transcript_model_against(raw, &options)
-                            });
+                        let (pm, pt) = entry.cached_model.as_deref().map_or((None, None), |raw| {
+                            parse_transcript_model_against(raw, &options)
+                        });
                         let m = (!entry.user_set_model).then_some(pm).flatten();
                         let tl = (!entry.user_set_thought_level).then_some(pt).flatten();
                         (entry.custom_mode.clone(), m, tl)

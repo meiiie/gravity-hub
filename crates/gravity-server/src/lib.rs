@@ -104,13 +104,13 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/prompts/{id}/use", post(handlers::api_use_prompt))
         .route("/api/workspace/files", get(handlers::api_workspace_files))
         .route("/api/workspace/git", get(handlers::api_workspace_git))
+        .route("/api/workspace/exec", post(handlers::api_workspace_exec))
         .route("/api/files/preview", get(handlers::api_file_preview))
         .route("/api/files/raw", get(handlers::api_file_raw))
         .route("/api/sync", post(handlers::api_sync))
         .route(
             "/api/sessions",
-            post(handlers::api_create_session)
-                .layer(DefaultBodyLimit::max(32 * 1024 * 1024)),
+            post(handlers::api_create_session).layer(DefaultBodyLimit::max(32 * 1024 * 1024)),
         )
         .route("/api/sessions/{id}", get(handlers::api_get_session))
         .route(
@@ -123,13 +123,9 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/sessions/{id}/prompt",
-            post(handlers::api_send_prompt)
-                .layer(DefaultBodyLimit::max(32 * 1024 * 1024)),
+            post(handlers::api_send_prompt).layer(DefaultBodyLimit::max(32 * 1024 * 1024)),
         )
-        .route(
-            "/api/sessions/{id}/cancel",
-            post(handlers::api_cancel_turn),
-        )
+        .route("/api/sessions/{id}/cancel", post(handlers::api_cancel_turn))
         .route("/api/sessions/{id}/config", post(handlers::api_set_config))
         .route(
             "/api/approvals/{request_id}",
@@ -150,8 +146,7 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/ios/upload-ipa",
-            post(ios_installer::api_ios_upload_ipa)
-                .layer(DefaultBodyLimit::max(125 * 1024 * 1024)),
+            post(ios_installer::api_ios_upload_ipa).layer(DefaultBodyLimit::max(125 * 1024 * 1024)),
         )
         .route(
             "/api/ios/fetch-github-ipa",

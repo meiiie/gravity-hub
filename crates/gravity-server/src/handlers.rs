@@ -2,11 +2,11 @@ use std::io::Write as _;
 use std::path::{Component, Path as StdPath, PathBuf};
 use std::sync::Arc;
 
+use axum::Json;
 use axum::body::Body;
 use axum::extract::{Extension, Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 use flate2::{Compression, write::GzEncoder};
 use futures_util::stream;
 use gravity_core::{CoreError, SessionDetailFetch};
@@ -123,6 +123,15 @@ pub(crate) struct WorkspaceGitQuery {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WorkspaceExecBody {
+    cwd: String,
+    command: String,
+    #[serde(default)]
+    timeout_secs: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
 pub(crate) struct LocalFileQuery {
     path: String,
 }
@@ -171,7 +180,10 @@ pub(crate) async fn healthz() -> impl IntoResponse {
     }))
 }
 
-pub(crate) async fn auth_status(State(state): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+pub(crate) async fn auth_status(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
     let authenticated = state.auth.authorize_headers(&headers, None);
     Json(json!({ "authenticated": authenticated }))
 }
@@ -381,6 +393,103 @@ pub(crate) async fn api_workspace_git(
     match state.runtime.workspace_git(&query.cwd).await {
         Ok(info) => Json(info).into_response(),
         Err(err) => map_core_error(&err),
+    }
+}
+
+const MAX_EXEC_OUTPUT_BYTES: usize = 128 * 1024;
+
+fn truncate_utf8_bytes(bytes: &[u8], limit: usize) -> (String, bool) {
+    if bytes.len() <= limit {
+        return (String::from_utf8_lossy(bytes).into_owned(), false);
+    }
+    let slice = &bytes[..limit];
+    (
+        format!(
+            "{}\n… [truncated at {} KB]",
+            String::from_utf8_lossy(slice),
+            limit / 1024
+        ),
+        true,
+    )
+}
+
+pub(crate) async fn api_workspace_exec(
+    State(state): State<AppState>,
+    Json(body): Json<WorkspaceExecBody>,
+) -> Response {
+    let command = body.command.trim();
+    if command.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Lệnh terminal không được để trống." })),
+        )
+            .into_response();
+    }
+    let dir = match state.runtime.resolve_dir_for_exec(&body.cwd) {
+        Ok(d) => d,
+        Err(err) => return map_core_error(&err),
+    };
+    let timeout_secs = body.timeout_secs.unwrap_or(20).clamp(1, 60);
+    let started = std::time::Instant::now();
+
+    #[cfg(windows)]
+    let mut cmd = {
+        let mut c = tokio::process::Command::new("powershell.exe");
+        c.args(["-NoProfile", "-NonInteractive", "-Command", command]);
+        c
+    };
+    #[cfg(not(windows))]
+    let mut cmd = {
+        let mut c = tokio::process::Command::new("sh");
+        c.args(["-c", command]);
+        c
+    };
+
+    cmd.current_dir(&dir)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
+
+    let result =
+        tokio::time::timeout(std::time::Duration::from_secs(timeout_secs), cmd.output()).await;
+
+    let duration_ms = started.elapsed().as_millis() as u64;
+    match result {
+        Ok(Ok(output)) => {
+            let (stdout, stdout_truncated) =
+                truncate_utf8_bytes(&output.stdout, MAX_EXEC_OUTPUT_BYTES);
+            let (stderr, stderr_truncated) =
+                truncate_utf8_bytes(&output.stderr, MAX_EXEC_OUTPUT_BYTES);
+            let exit_code = output.status.code().unwrap_or(-1);
+            Json(json!({
+                "ok": output.status.success(),
+                "exitCode": exit_code,
+                "stdout": stdout,
+                "stderr": stderr,
+                "truncated": stdout_truncated || stderr_truncated,
+                "timedOut": false,
+                "durationMs": duration_ms,
+                "cwd": dir.to_string_lossy(),
+            }))
+            .into_response()
+        }
+        Ok(Err(err)) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("Không thể chạy lệnh: {err}") })),
+        )
+            .into_response(),
+        Err(_) => Json(json!({
+            "ok": false,
+            "exitCode": -1,
+            "stdout": "",
+            "stderr": format!("Lệnh vượt quá giới hạn thời gian ({timeout_secs}s) và đã tự dừng."),
+            "truncated": false,
+            "timedOut": true,
+            "durationMs": duration_ms,
+            "cwd": dir.to_string_lossy(),
+        }))
+        .into_response(),
     }
 }
 
@@ -612,7 +721,10 @@ async fn resolve_authorized_file(
     let canonical = std::fs::canonicalize(&parsed)
         .map_err(|_| (StatusCode::NOT_FOUND, "Không tìm thấy tệp trên máy tính."))?;
     if !canonical.is_file() {
-        return Err((StatusCode::BAD_REQUEST, "Đường dẫn không trỏ tới một tệp hợp lệ."));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Đường dẫn không trỏ tới một tệp hợp lệ.",
+        ));
     }
     if is_sensitive_path(&canonical) {
         return Err((
@@ -634,7 +746,8 @@ pub(crate) async fn api_file_preview(
     State(state): State<AppState>,
     Query(query): Query<LocalFileQuery>,
 ) -> Response {
-    let (canonical, start_line, end_line) = match resolve_authorized_file(&state, &query.path).await {
+    let (canonical, start_line, end_line) = match resolve_authorized_file(&state, &query.path).await
+    {
         Ok(v) => v,
         Err((status, msg)) => return (status, Json(json!({ "error": msg }))).into_response(),
     };
@@ -663,7 +776,10 @@ pub(crate) async fn api_file_preview(
         .to_string_lossy()
         .trim_start_matches(r"\\?\")
         .replace('\\', "/");
-    let stream_url = format!("/api/files/raw?path={}", percent_encode_query_value(&display_path));
+    let stream_url = format!(
+        "/api/files/raw?path={}",
+        percent_encode_query_value(&display_path)
+    );
 
     let mut text: Option<String> = None;
     let mut truncated = false;
@@ -734,9 +850,7 @@ pub(crate) async fn api_file_raw(
         .unwrap_or_default();
     let (_, _, mime) = classify_file_kind_and_mime(&ext);
 
-    let range_header = headers
-        .get(header::RANGE)
-        .and_then(|v| v.to_str().ok());
+    let range_header = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
 
     let (status, start, end) = if let Some(rh) = range_header {
         match parse_single_byte_range(rh, total_len) {
@@ -780,7 +894,10 @@ pub(crate) async fn api_file_raw(
             Ok(n) => {
                 buf.truncate(n);
                 remaining -= n as u64;
-                Some((Ok::<axum::body::Bytes, std::io::Error>(axum::body::Bytes::from(buf)), (f, remaining)))
+                Some((
+                    Ok::<axum::body::Bytes, std::io::Error>(axum::body::Bytes::from(buf)),
+                    (f, remaining),
+                ))
             }
             Err(err) => Some((Err(err), (f, 0))),
         }
@@ -1061,15 +1178,22 @@ mod tests {
     fn detects_gzip_in_accept_encoding_header() {
         let mut h = HeaderMap::new();
         assert!(!accepts_gzip(&h));
-        h.insert(header::ACCEPT_ENCODING, HeaderValue::from_static("br, gzip, deflate"));
+        h.insert(
+            header::ACCEPT_ENCODING,
+            HeaderValue::from_static("br, gzip, deflate"),
+        );
         assert!(accepts_gzip(&h));
-        h.insert(header::ACCEPT_ENCODING, HeaderValue::from_static("identity"));
+        h.insert(
+            header::ACCEPT_ENCODING,
+            HeaderValue::from_static("identity"),
+        );
         assert!(!accepts_gzip(&h));
     }
 
     #[test]
     fn precompresses_large_json_payloads_losslessly() {
-        let payload = "{\"items\":[".to_string() + &"{\"text\":\"hello world\"},".repeat(120) + "]}";
+        let payload =
+            "{\"items\":[".to_string() + &"{\"text\":\"hello world\"},".repeat(120) + "]}";
         let gz = compress_gzip_fast(payload.as_bytes()).expect("expected gzip output");
         assert!(gz.len() < payload.len());
         let mut dec = GzDecoder::new(&gz[..]);
@@ -1080,7 +1204,8 @@ mod tests {
 
     #[test]
     fn parses_file_uris_line_ranges_and_blocks_sensitive_files() {
-        let (p, s, e) = parse_local_file_reference("file:///C:/Users/Admin/My%20Docs/report.md#L12-L34");
+        let (p, s, e) =
+            parse_local_file_reference("file:///C:/Users/Admin/My%20Docs/report.md#L12-L34");
         assert_eq!(p, PathBuf::from("C:/Users/Admin/My Docs/report.md"));
         assert_eq!(s, Some(12));
         assert_eq!(e, Some(34));
@@ -1092,8 +1217,12 @@ mod tests {
 
         assert!(is_sensitive_path(StdPath::new("C:/project/.env")));
         assert!(is_sensitive_path(StdPath::new("C:/project/.env.local")));
-        assert!(is_sensitive_path(StdPath::new("C:/Users/Admin/.ssh/id_rsa")));
-        assert!(is_sensitive_path(StdPath::new("C:/Users/Admin/.gravity-hub/auth.token")));
+        assert!(is_sensitive_path(StdPath::new(
+            "C:/Users/Admin/.ssh/id_rsa"
+        )));
+        assert!(is_sensitive_path(StdPath::new(
+            "C:/Users/Admin/.gravity-hub/auth.token"
+        )));
         assert!(!is_sensitive_path(StdPath::new("C:/Users/Admin/report.md")));
         assert!(!is_sensitive_path(StdPath::new("E:/Sach/Test/demo.mp4")));
     }
@@ -1101,9 +1230,18 @@ mod tests {
     #[test]
     fn parses_http_byte_ranges_for_ios_video_streaming() {
         assert_eq!(parse_single_byte_range("bytes=0-1", 1000), Some((0, 1)));
-        assert_eq!(parse_single_byte_range("bytes=500-", 1000), Some((500, 999)));
-        assert_eq!(parse_single_byte_range("bytes=-100", 1000), Some((900, 999)));
-        assert_eq!(parse_single_byte_range("bytes=0-99999", 1000), Some((0, 999)));
+        assert_eq!(
+            parse_single_byte_range("bytes=500-", 1000),
+            Some((500, 999))
+        );
+        assert_eq!(
+            parse_single_byte_range("bytes=-100", 1000),
+            Some((900, 999))
+        );
+        assert_eq!(
+            parse_single_byte_range("bytes=0-99999", 1000),
+            Some((0, 999))
+        );
         assert_eq!(parse_single_byte_range("bytes=1000-1005", 1000), None);
     }
 }

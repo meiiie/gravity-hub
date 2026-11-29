@@ -134,6 +134,17 @@ export interface LocalFilePreviewResponse {
   endLine: number | null;
 }
 
+export interface WorkspaceExecResponse {
+  ok: boolean;
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+  truncated: boolean;
+  timedOut: boolean;
+  durationMs: number;
+  cwd: string;
+}
+
 export interface IosInstallerStatusResponse {
   usbmuxdAvailable: boolean;
   devices: ConnectedIosDevice[];
@@ -259,6 +270,11 @@ export const api = {
     ),
   workspaceGit: (cwd: string) =>
     apiFetch<WorkspaceGitInfo>(`/api/workspace/git?cwd=${encodeURIComponent(cwd)}`),
+  workspaceExec: (cwd: string, command: string, timeoutSecs = 20) =>
+    apiFetch<WorkspaceExecResponse>('/api/workspace/exec', {
+      method: 'POST',
+      body: JSON.stringify({ cwd, command, timeoutSecs }),
+    }),
   filePreview: (path: string) =>
     apiFetch<LocalFilePreviewResponse>(`/api/files/preview?path=${encodeURIComponent(path)}`),
   sync: () => apiFetch<{ projects: ProjectGroup[] }>('/api/sync', { method: 'POST' }),

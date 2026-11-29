@@ -5,9 +5,7 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, Utc};
-use gravity_protocol::{
-    AccountTierInfo, ModelUsageBucket, UsagePoolSummary, UsageSummaryResponse,
-};
+use gravity_protocol::{AccountTierInfo, ModelUsageBucket, UsagePoolSummary, UsageSummaryResponse};
 use memchr::memmem;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
@@ -192,7 +190,10 @@ fn scan_brain_transcripts(
                 .get("cache_read_tokens")
                 .and_then(Value::as_u64)
                 .unwrap_or(0);
-            let out_tok = val.get("output_tokens").and_then(Value::as_u64).unwrap_or(0);
+            let out_tok = val
+                .get("output_tokens")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
 
             let (key, display, pool_id) = classify_model_family(model_raw);
             let bucket = buckets
@@ -489,12 +490,8 @@ fn parse_pb_fields(data: &[u8]) -> Vec<(u32, PbVal<'_>)> {
                 if pos + 4 > data.len() {
                     break;
                 }
-                let raw = u32::from_le_bytes([
-                    data[pos],
-                    data[pos + 1],
-                    data[pos + 2],
-                    data[pos + 3],
-                ]);
+                let raw =
+                    u32::from_le_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]);
                 pos += 4;
                 out.push((field, PbVal::Fixed32(raw)));
             }
@@ -581,7 +578,11 @@ mod tests {
         );
         assert_eq!(
             classify_model_family("gemini-5-quantum-tiered-high"),
-            ("gemini-5-quantum".into(), "Gemini 5 Quantum".into(), "gemini")
+            (
+                "gemini-5-quantum".into(),
+                "Gemini 5 Quantum".into(),
+                "gemini"
+            )
         );
         assert_eq!(
             classify_model_family("claude-opus-4-6-thinking"),
