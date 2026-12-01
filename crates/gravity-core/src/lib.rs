@@ -235,6 +235,18 @@ impl HubRuntime {
         runtime.ensure_default_provider_accounts().await;
         runtime.ensure_default_butler_recipes().await;
 
+        // Ensure the active Butler thread (including Antigravity Vault threads) stays tagged
+        // `is_butler = true` across server restarts so it never leaks into Sidebar Projects.
+        let butler_cfg = runtime.state_db.lock().await.get_butler_config();
+        if let Some(ref bsid) = butler_cfg.butler_session_id
+            && let Some(s) = runtime.sessions.write().await.get_mut(bsid)
+        {
+            s.is_butler = true;
+            if s.role_label.is_none() {
+                s.role_label = Some("Quản gia".to_string());
+            }
+        }
+
         // Spawn lightweight Poke-style proactive watchdog & recipe scheduler (zero LLM burn when idle)
         {
             let rt = Arc::clone(&runtime);
@@ -859,6 +871,11 @@ impl HubRuntime {
         }
 
         for s in sessions.values() {
+            // Butler's dedicated Chief-of-Staff thread lives in the top "Quản gia" tab,
+            // never cluttering the user's project conversation tree.
+            if s.is_butler {
+                continue;
+            }
             let entry = grouped
                 .entry(s.project_key.clone())
                 .or_insert_with(|| ProjectGroup {

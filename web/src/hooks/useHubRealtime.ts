@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
+import { stripInternalButlerBrief } from '../domain/turn-grouping';
 import { sendNativeNotification, triggerNativeHaptic } from '../lib/nativeBridge';
 import type {
   ApprovalRequest,
@@ -10,6 +11,27 @@ import type {
   TimelineItem,
   ToolCallInfo,
 } from '../types';
+
+function isSameLiveOrDiskItem(a: TimelineItem, b: TimelineItem): boolean {
+  if (a.id === b.id) return true;
+  const pa = a.payload;
+  const pb = b.payload;
+  if (pa.kind !== pb.kind) return false;
+  if (pa.kind === 'user_message' && pb.kind === 'user_message') {
+    const ta = stripInternalButlerBrief(pa.text).trim();
+    const tb = stripInternalButlerBrief(pb.text).trim();
+    return ta.length > 0 && ta === tb;
+  }
+  if (pa.kind === 'assistant_message' && pb.kind === 'assistant_message') {
+    const ta = pa.text.trim();
+    return ta.length > 0 && ta === pb.text.trim();
+  }
+  if (pa.kind === 'thinking' && pb.kind === 'thinking') {
+    const ta = pa.text.trim();
+    return ta.length > 0 && ta === pb.text.trim();
+  }
+  return false;
+}
 
 function sameBackgroundTasks(a?: BackgroundTaskInfo[], b?: BackgroundTaskInfo[]): boolean {
   const la = a?.length ?? 0;
@@ -118,10 +140,21 @@ export function useHubRealtime({
         pendingItemsRef.current = { sessionId: pending.sessionId, items: [] };
         setDetail((cur) => {
           if (!cur || cur.summary.id !== pending.sessionId) return cur;
+          const tailWindow = cur.items.slice(-16);
           const existingIds = new Set(cur.items.slice(-64).map((i) => i.id));
-          const novel = batch.filter(
-            (item) => !existingIds.has(item.id) && !cur.items.some((i) => i.id === item.id)
-          );
+          const novel: TimelineItem[] = [];
+          for (const item of batch) {
+            if (existingIds.has(item.id) || cur.items.some((i) => i.id === item.id)) {
+              continue;
+            }
+            if (
+              tailWindow.some((i) => isSameLiveOrDiskItem(i, item)) ||
+              novel.some((i) => isSameLiveOrDiskItem(i, item))
+            ) {
+              continue;
+            }
+            novel.push(item);
+          }
           if (novel.length === 0) return cur;
           const next = { ...cur, items: [...cur.items, ...novel] };
           storeCached(next);

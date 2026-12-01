@@ -55,6 +55,25 @@ impl HubRuntime {
 
                 if let Some(existing) = sessions.get(&incoming.id) {
                     incoming.is_live_attached = existing.is_live_attached;
+                    incoming.is_butler = existing.is_butler;
+                    if incoming.role_label.is_none() {
+                        incoming.role_label.clone_from(&existing.role_label);
+                    }
+                    if incoming.worktree_path.is_none() {
+                        incoming.worktree_path.clone_from(&existing.worktree_path);
+                    }
+                    if incoming.worktree_branch.is_none() {
+                        incoming.worktree_branch.clone_from(&existing.worktree_branch);
+                    }
+                    if incoming.parent_session_id.is_none() {
+                        incoming.parent_session_id.clone_from(&existing.parent_session_id);
+                    }
+                    if incoming.account_id.is_none() {
+                        incoming.account_id.clone_from(&existing.account_id);
+                    }
+                    if incoming.account_label.is_none() {
+                        incoming.account_label.clone_from(&existing.account_label);
+                    }
                     if title_quality_score_str(&existing.title, &existing.preview)
                         > title_quality_score_str(&incoming.title, &incoming.preview)
                     {
@@ -494,6 +513,33 @@ impl HubRuntime {
     }
 }
 
+/// Extracts the clean human prompt if a persisted UserMessage contains an internal
+/// `[GRAVITYHUB CHIEF-OF-STAFF BRIEF]` or `[LIVE FLEET SNAPSHOT]` wrapper.
+fn strip_internal_butler_wrapper(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    if !trimmed.starts_with("[GRAVITYHUB CHIEF-OF-STAFF BRIEF]")
+        && !trimmed.starts_with("[LIVE FLEET SNAPSHOT")
+    {
+        return trimmed;
+    }
+    const MARKERS: [&str; 5] = [
+        "Tin nhắn của chủ nhân:",
+        "[/GRAVITYHUB CHIEF-OF-STAFF BRIEF]",
+        "[/LIVE FLEET SNAPSHOT]",
+        "[USER REQUEST]",
+        "[YÊU CẦU NGƯỜI DÙNG]",
+    ];
+    for marker in MARKERS {
+        if let Some(idx) = trimmed.rfind(marker) {
+            let after = trimmed[idx + marker.len()..].trim();
+            if !after.is_empty() {
+                return after;
+            }
+        }
+    }
+    trimmed
+}
+
 /// Returns `true` when an in-memory ACP live item and a Vault disk transcript item
 /// represent the exact same conversation event (different IDs: `live-0-user` vs `step-0`).
 pub(crate) fn timeline_items_represent_same_event(
@@ -507,8 +553,12 @@ pub(crate) fn timeline_items_represent_same_event(
         (
             TimelineItemKind::UserMessage { text: a, .. },
             TimelineItemKind::UserMessage { text: b, .. },
-        )
-        | (
+        ) => {
+            let ca = strip_internal_butler_wrapper(a);
+            let cb = strip_internal_butler_wrapper(b);
+            !ca.is_empty() && ca == cb
+        }
+        (
             TimelineItemKind::AssistantMessage { text: a, .. },
             TimelineItemKind::AssistantMessage { text: b, .. },
         )
@@ -580,5 +630,16 @@ mod tests {
         assert!(live_items.is_empty(), "matched live items should be pruned");
         assert_eq!(novel.len(), 1, "only genuine new disk item should emit");
         assert_eq!(novel[0].id, "step-2");
+    }
+
+    #[test]
+    fn reconciles_clean_butler_live_prompt_with_wrapped_disk_prompt() {
+        let live = mk_user("live-0-user", 0, "Tóm tắt 5 công cụ AI");
+        let disk = mk_user(
+            "step-0",
+            0,
+            "[GRAVITYHUB CHIEF-OF-STAFF BRIEF]\nYou are Butler.\n[/GRAVITYHUB CHIEF-OF-STAFF BRIEF]\n\nTin nhắn của chủ nhân:\nTóm tắt 5 công cụ AI",
+        );
+        assert!(timeline_items_represent_same_event(&live, &disk));
     }
 }

@@ -49,6 +49,10 @@ impl CodexAdapter {
     pub fn default_models() -> Vec<AvailableModelInfo> {
         vec![
             AvailableModelInfo {
+                model_id: "default".into(),
+                name: "Mặc định Codex".into(),
+            },
+            AvailableModelInfo {
                 model_id: "gpt-5.4".into(),
                 name: "GPT-5.4".into(),
             },
@@ -59,10 +63,6 @@ impl CodexAdapter {
             AvailableModelInfo {
                 model_id: "o3".into(),
                 name: "o3".into(),
-            },
-            AvailableModelInfo {
-                model_id: "gpt-5.4-mini".into(),
-                name: "GPT-5.4 Mini".into(),
             },
         ]
     }
@@ -174,9 +174,9 @@ impl AgentAdapter for CodexAdapter {
 
     async fn create_session(&self, cwd: &Path) -> Result<SessionHandleInfo, AdapterError> {
         let session_id = Uuid::new_v4().to_string();
-        let model = "gpt-5.4".to_string();
+        let model = "default".to_string();
         let effort = "high".to_string();
-        let mode = "auto".to_string();
+        let mode = "turbo".to_string();
         self.sessions.lock().await.insert(
             session_id.clone(),
             CodexSessionState {
@@ -283,33 +283,51 @@ impl AgentAdapter for CodexAdapter {
         }
         cmd.arg("exec");
         if let Some(ref tid) = thread_id {
-            cmd.arg("resume").arg(tid);
-        } else {
-            cmd.arg("-C").arg(&cwd);
-        }
-        cmd.arg("--json").arg("--skip-git-repo-check");
-        if !model.trim().is_empty() {
-            cmd.arg("-m").arg(&model);
-        }
-        if !effort.trim().is_empty() {
-            cmd.arg("-c")
-                .arg(format!("model_reasoning_effort=\"{effort}\""));
-        }
-        match mode.as_str() {
-            "turbo" => {
+            // `codex exec resume [OPTIONS] [SESSION_ID] [PROMPT]`
+            cmd.arg("resume").arg("--json").arg("--skip-git-repo-check");
+            if !model.trim().is_empty() && model.trim() != "default" {
+                cmd.arg("-m").arg(&model);
+            }
+            if !effort.trim().is_empty() {
+                cmd.arg("-c")
+                    .arg(format!("model_reasoning_effort=\"{effort}\""));
+            }
+            if mode == "turbo" || mode == "auto" {
                 cmd.arg("--dangerously-bypass-approvals-and-sandbox");
             }
-            "plan" => {
-                cmd.arg("-s").arg("read-only");
+            for p in &image_paths {
+                cmd.arg("-i").arg(p);
             }
-            _ => {
-                cmd.arg("--full-auto");
+            cmd.arg(tid).arg("-");
+        } else {
+            // `codex exec [OPTIONS] [PROMPT]`
+            cmd.arg("-C")
+                .arg(&cwd)
+                .arg("--json")
+                .arg("--skip-git-repo-check");
+            if !model.trim().is_empty() && model.trim() != "default" {
+                cmd.arg("-m").arg(&model);
             }
+            if !effort.trim().is_empty() {
+                cmd.arg("-c")
+                    .arg(format!("model_reasoning_effort=\"{effort}\""));
+            }
+            match mode.as_str() {
+                "turbo" => {
+                    cmd.arg("--dangerously-bypass-approvals-and-sandbox");
+                }
+                "plan" => {
+                    cmd.arg("-s").arg("read-only");
+                }
+                _ => {
+                    cmd.arg("--approve-for-me");
+                }
+            }
+            for p in &image_paths {
+                cmd.arg("-i").arg(p);
+            }
+            cmd.arg("-");
         }
-        for p in &image_paths {
-            cmd.arg("-i").arg(p);
-        }
-        cmd.arg("-");
 
         cmd.current_dir(&cwd)
             .stdin(Stdio::piped())

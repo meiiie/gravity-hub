@@ -743,5 +743,10 @@ export interface Messages {
     chipBriefing: string;
     chipWorktrees: string;
     chipRemember: string;
+    readyTitle: string;
+    readySubtitle: (harnesses: number, devices: number, running: number) => string;
+    quickActionsBtn: string;
+    modelLabel: string;
+    replyingLive: string;
   };
 }

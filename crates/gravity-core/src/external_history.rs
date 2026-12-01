@@ -250,7 +250,18 @@ fn scan_codex_history(
                 && let Some(msg) = v.pointer("/payload/message").and_then(Value::as_str)
             {
                 let trimmed = msg.trim();
-                if !trimmed.is_empty() {
+                if trimmed.contains("[GRAVITYHUB CHIEF-OF-STAFF BRIEF]") {
+                    first_prompt = None;
+                    session_id = None;
+                    break;
+                }
+                if !trimmed.is_empty()
+                    && !trimmed.starts_with("<environment_context>")
+                    && !trimmed.starts_with("# AGENTS.md instructions")
+                    && !trimmed.starts_with("<INSTRUCTIONS>")
+                    && !trimmed.starts_with("<permissions instructions>")
+                    && !trimmed.starts_with("<collaboration_mode>")
+                {
                     first_prompt = Some(trimmed.to_string());
                 }
             } else if first_prompt.is_none()
@@ -258,14 +269,30 @@ fn scan_codex_history(
                 && v.pointer("/payload/role").and_then(Value::as_str) == Some("user")
                 && let Some(arr) = v.pointer("/payload/content").and_then(Value::as_array)
             {
+                let mut skip_butler_file = false;
                 for item in arr {
                     if let Some(t) = item.get("text").and_then(Value::as_str) {
                         let trimmed = t.trim();
-                        if !trimmed.is_empty() && !trimmed.starts_with("<environment_context>") {
+                        if trimmed.contains("[GRAVITYHUB CHIEF-OF-STAFF BRIEF]") {
+                            skip_butler_file = true;
+                            break;
+                        }
+                        if !trimmed.is_empty()
+                            && !trimmed.starts_with("<environment_context>")
+                            && !trimmed.starts_with("# AGENTS.md instructions")
+                            && !trimmed.starts_with("<INSTRUCTIONS>")
+                            && !trimmed.starts_with("<permissions instructions>")
+                            && !trimmed.starts_with("<collaboration_mode>")
+                        {
                             first_prompt = Some(trimmed.to_string());
                             break;
                         }
                     }
+                }
+                if skip_butler_file {
+                    first_prompt = None;
+                    session_id = None;
+                    break;
                 }
             }
             if session_id.is_some() && cwd.is_some() && first_prompt.is_some() {

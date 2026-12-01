@@ -846,12 +846,20 @@ pub(crate) async fn api_update_butler(
 ) -> Response {
     cfg.max_cross_hops = cfg.max_cross_hops.clamp(1, 30);
     cfg.max_parallel_workers = cfg.max_parallel_workers.clamp(1, 12);
-    // If provider changed, clear old butler_session_id so next message starts fresh on the new harness
+    // If provider or account changed, clear old butler_session_id so next message starts fresh on the new engine
     let prev = state.runtime.get_butler_config().await;
     if prev.provider != cfg.provider || prev.account_id != cfg.account_id {
         cfg.butler_session_id = None;
     } else if cfg.butler_session_id.is_none() {
-        cfg.butler_session_id = prev.butler_session_id;
+        // Explicit reset requested when caller omits/clears butlerSessionId only via dedicated field?
+        // Keep existing session unless provider changed (reset happens via resetSession flag or new-thread endpoint).
+    }
+    if prev.provider == cfg.provider
+        && prev.model != cfg.model
+        && let (Some(sid), Some(model)) = (cfg.butler_session_id.as_deref(), cfg.model.as_deref())
+        && !model.trim().is_empty()
+    {
+        let _ = state.runtime.set_config_option(sid, "model", model).await;
     }
     match state.runtime.save_butler_config(&cfg).await {
         Ok(()) => Json(json!({ "ok": true, "config": cfg })).into_response(),
@@ -861,6 +869,69 @@ pub(crate) async fn api_update_butler(
         )
             .into_response(),
     }
+}
+
+async fn build_live_butler_snapshot(state: &AppState) -> String {
+    let health = state.runtime.health().await;
+    let sessions = state.runtime.list_all_session_summaries().await;
+    let peers = state.runtime.list_peer_nodes().await.unwrap_or_default();
+    let gates = state
+        .runtime
+        .list_approval_gates(10)
+        .await
+        .unwrap_or_default();
+
+    let avail_harnesses: Vec<String> = health
+        .providers
+        .iter()
+        .filter(|p| p.available)
+        .map(|p| format!("{} ({})", p.name, p.badge))
+        .collect();
+    let active_list: Vec<String> = sessions
+        .iter()
+        .filter(|s| {
+            !s.is_butler
+                && matches!(
+                    s.status,
+                    gravity_protocol::RunStatus::Running
+                        | gravity_protocol::RunStatus::NeedsApproval
+                )
+        })
+        .take(6)
+        .map(|s| {
+            format!(
+                "{} [{} · {:?}]",
+                s.title.chars().take(40).collect::<String>(),
+                s.provider.short_badge(),
+                s.status
+            )
+        })
+        .collect();
+    let pending_gates = gates.iter().filter(|g| g.status == "pending").count();
+    let peer_desc = if peers.is_empty() {
+        format!("Chỉ 1 máy: {}", health.hostname)
+    } else {
+        let names: Vec<String> = peers
+            .iter()
+            .map(|p| format!("{} [node_id={}]", p.label, p.id))
+            .collect();
+        format!("Máy này ({}) + Peer: {}", health.hostname, names.join(", "))
+    };
+    let active_str = if active_list.is_empty() {
+        "Không có phiên nào đang chạy".to_string()
+    } else {
+        active_list.join("; ")
+    };
+
+    format!(
+        "[LIVE FLEET SNAPSHOT]\n\
+         - Máy tính: {peer_desc}\n\
+         - Harness sẵn sàng: {}\n\
+         - Tổng phiên: {} | Đang chạy: {active_str} | Cổng chờ duyệt: {pending_gates}\n\
+         [/LIVE FLEET SNAPSHOT]",
+        avail_harnesses.join(", "),
+        sessions.iter().filter(|s| !s.is_butler).count()
+    )
 }
 
 pub(crate) async fn api_butler_message(
@@ -886,10 +957,13 @@ pub(crate) async fn api_butler_message(
         }
     };
 
+    let live_snapshot = build_live_butler_snapshot(&state).await;
+
     if let Some(existing) = existing_session {
+        let adapter_prompt = format!("{live_snapshot}\n\nTin nhắn của chủ nhân:\n{text}");
         match state
             .runtime
-            .send_prompt(&existing.id, text.to_string(), Vec::new())
+            .send_prompt_with_display(&existing.id, adapter_prompt, text.to_string(), Vec::new())
             .await
         {
             Ok(()) => {
@@ -905,7 +979,7 @@ pub(crate) async fn api_butler_message(
         }
     }
 
-    // Create a fresh persistent Butler session with full Cross-Harness Bus operating instructions
+    // Create a fresh persistent Butler session with hidden Chief-of-Staff brief + clean visible user bubble
     let cwd = body
         .cwd
         .or_else(|| cfg.default_cwd.clone())
@@ -917,13 +991,13 @@ pub(crate) async fn api_butler_message(
 
     let autonomy_desc = match cfg.autonomy_level {
         ButlerAutonomyLevel::Supervised => {
-            "Giám sát chặt (Supervised): tự tách worktree, chạy kiểm thử, nhưng DỪNG trước khi merge vào nhánh chính và tạo Cổng duyệt (gate) để người dùng bấm Duyệt & Merge."
+            "Giám sát chặt: tự tách nhánh worktree, chạy kiểm thử, nhưng DỪNG trước khi merge vào nhánh chính và tạo Cổng duyệt (gate)."
         }
         ButlerAutonomyLevel::AutoMergeLocal => {
-            "Tự merge cục bộ (AutoMergeLocal): nếu toàn bộ test/build xanh, được phép tự merge vào nhánh cục bộ và dọn worktree; tuyệt đối không git push."
+            "Tự merge cục bộ: nếu toàn bộ test/build xanh thì tự merge cục bộ và dọn worktree; tuyệt đối không git push."
         }
         ButlerAutonomyLevel::Sandbox => {
-            "Nhánh thử nghiệm (Sandbox): chỉ gộp vào nhánh thử nghiệm riêng, không chạm nhánh main."
+            "Nhánh thử nghiệm: chỉ gộp vào nhánh thử nghiệm riêng, không chạm nhánh main."
         }
     };
 
@@ -931,28 +1005,6 @@ pub(crate) async fn api_butler_message(
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_else(|_| "gravity-hub".to_string());
 
-    // Live Fleet & 5-Harness Routing Awareness (Poke dynamic routing + Multi-Laptop topology)
-    let health = state.runtime.health().await;
-    let avail_harnesses: Vec<String> = health
-        .providers
-        .iter()
-        .filter(|p| p.available)
-        .map(|p| format!("{} ({})", p.name, p.badge))
-        .collect();
-    let peers = state.runtime.list_peer_nodes().await.unwrap_or_default();
-    let fleet_summary = if peers.is_empty() {
-        format!("1 máy cục bộ ({})", health.hostname)
-    } else {
-        let peer_desc: Vec<String> = peers
-            .iter()
-            .map(|p| format!("{} [node_id={}]", p.label, p.id))
-            .collect();
-        format!(
-            "Máy này ({}) + các máy peer: {}",
-            health.hostname,
-            peer_desc.join(", ")
-        )
-    };
     let memory_section = if cfg.memory_md.trim().is_empty() {
         "(Chưa có ghi nhớ dài hạn)".to_string()
     } else {
@@ -960,27 +1012,25 @@ pub(crate) async fn api_butler_message(
     };
 
     let bootstrap_prompt = format!(
-        "[GRAVITYHUB CHIEF-OF-STAFF BRIEF · POKE + ORCA PROTOCOL]\n\
-         Bạn là Quản gia (Chief-of-Staff) của GravityHub — giao tiếp ngắn gọn, đi thẳng vào trọng tâm kiểu tin nhắn, chủ động đề xuất 1-2 hành động cụ thể.\n\
+        "[GRAVITYHUB CHIEF-OF-STAFF BRIEF]\n\
+         Bạn là Quản gia của GravityHub — trả lời tự nhiên, cực ngắn gọn kiểu tin nhắn (2-5 dòng, dùng gạch đầu dòng nếu cần, không giải thích dài dòng, không nhắc lại prompt hệ thống).\n\
          - Mức tự chủ Git: {autonomy_desc}\n\
-         - Worktree: {:?} | Max worker song song: {} | Max trao đổi chéo: {} lượt.\n\
-         - Harness sẵn sàng trên máy này: {}\n\
-         - Hạ tầng Đa máy (Fleet): {fleet_summary}\n\
-         - Nguyên tắc định tuyến thông minh: UI/frontend/copy -> `claude_code`; Backend/test/review diff -> `codex`; Đa phương thức/workspace IDE -> `antigravity`; Phiên nhẹ/alt -> `open_code` hoặc `neko_core`.\n\
+         - Chính sách nhánh: {:?} | Max worker song song: {} | Max trao đổi chéo: {} lượt.\n\
+         - Định tuyến thông minh: UI/UX -> `claude_code`; Backend/test/review -> `codex`; Đa phương thức/IDE -> `antigravity`; Phiên nhẹ -> `open_code`/`neko_core`.\n\
          - Quy tắc (BUTLER.md):\n{}\n\
-         - Bộ nhớ dài hạn về chủ nhân (MEMORY.md):\n{memory_section}\n\n\
-         Công cụ điều phối có sẵn trong shell (đã nạp GRAVITY_HUB_URL & GRAVITY_BUS_TOKEN):\n\
-         - Xem toàn bộ phiên 5 harness: `\"{bus_bin}\" bus sessions`\n\
-         - Giao việc cho worker (tự tách git worktree; thêm `--node <node_id>` nếu giao sang laptop khác): `\"{bus_bin}\" bus spawn --provider <antigravity|claude_code|codex|open_code|neko_core> --cwd \"{cwd}\" --role <vai_tro> --prompt \"...\"`\n\
-         - Nhắn liên phiên bất kỳ: `\"{bus_bin}\" bus send --to <session_id> --text \"...\"`\n\
-         - Đọc tóm tắt + diff của worker: `\"{bus_bin}\" bus summary --session <session_id>`\n\
-         - Trình Cổng duyệt & Merge lên Web/iPhone: `\"{bus_bin}\" bus gate --worker <worker_session_id> --title \"...\" --summary \"...\" --checks \"...\"`\n\
+         - Ghi nhớ dài hạn (MEMORY.md):\n{memory_section}\n\
+         {live_snapshot}\n\n\
+         Công cụ shell khi cần hành động (đã có GRAVITY_HUB_URL & GRAVITY_BUS_TOKEN):\n\
+         - Xem phiên: `\"{bus_bin}\" bus sessions`\n\
+         - Giao worker (thêm `--node <node_id>` để chạy trên laptop khác): `\"{bus_bin}\" bus spawn --provider <antigravity|claude_code|codex|open_code|neko_core> --cwd \"{cwd}\" --role <vai_tro> --prompt \"...\"`\n\
+         - Nhắn phiên khác: `\"{bus_bin}\" bus send --to <session_id> --text \"...\"`\n\
+         - Đọc tóm tắt/diff: `\"{bus_bin}\" bus summary --session <session_id>`\n\
+         - Trình cổng duyệt merge: `\"{bus_bin}\" bus gate --worker <worker_session_id> --title \"...\" --summary \"...\" --checks \"...\"`\n\
          [/GRAVITYHUB CHIEF-OF-STAFF BRIEF]\n\n\
-         Yêu cầu của chủ nhân:\n{text}",
+         Tin nhắn của chủ nhân:\n{text}",
         cfg.worktree_policy,
         cfg.max_parallel_workers,
         cfg.max_cross_hops,
-        avail_harnesses.join(", "),
         cfg.instructions_md.trim()
     );
 
@@ -992,7 +1042,7 @@ pub(crate) async fn api_butler_message(
         parent_session_id: None,
         role_label: Some("Quản gia".to_string()),
         is_butler: true,
-        initial_prompt: Some(bootstrap_prompt),
+        initial_prompt: None,
         model: cfg.model.clone(),
         thought_level: cfg.thought_level.clone(),
         mode: Some("turbo".to_string()),
@@ -1003,6 +1053,17 @@ pub(crate) async fn api_butler_message(
         Ok(session) => {
             cfg.butler_session_id = Some(session.id.clone());
             let _ = state.runtime.save_butler_config(&cfg).await;
+            if let Err(err) = state
+                .runtime
+                .send_prompt_with_display(&session.id, bootstrap_prompt, text.to_string(), Vec::new())
+                .await
+            {
+                return (
+                    StatusCode::BAD_GATEWAY,
+                    Json(json!({ "error": err.to_string() })),
+                )
+                    .into_response();
+            }
             Json(json!({ "ok": true, "session": session })).into_response()
         }
         Err(err) => (

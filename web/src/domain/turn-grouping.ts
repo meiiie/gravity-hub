@@ -201,6 +201,25 @@ interface IncrementalGroupSnapshot {
 
 let lastGroupedSnapshot: IncrementalGroupSnapshot | null = null;
 
+/** Strips hidden Chief-of-Staff system briefs / live snapshots so user bubbles only show clean human text. */
+export function stripInternalButlerBrief(raw: string): string {
+  if (!raw) return raw;
+  let cleaned = raw;
+  const briefEnd = cleaned.indexOf('[/GRAVITYHUB');
+  if (briefEnd !== -1) {
+    const closeBracket = cleaned.indexOf(']', briefEnd);
+    if (closeBracket !== -1) {
+      cleaned = cleaned.slice(closeBracket + 1);
+    }
+  }
+  const snapEnd = cleaned.indexOf('[/LIVE FLEET SNAPSHOT]');
+  if (snapEnd !== -1) {
+    cleaned = cleaned.slice(snapEnd + '[/LIVE FLEET SNAPSHOT]'.length);
+  }
+  cleaned = cleaned.replace(/^\s*(?:Yêu cầu của chủ nhân|Tin nhắn của chủ nhân):\s*/i, '').trim();
+  return cleaned || raw;
+}
+
 function groupTurnSlice(
   items: TimelineItem[],
   startIdx: number,
@@ -286,7 +305,7 @@ function groupTurnSlice(
         index: turnNum + 1,
         userMessage: {
           id: item.id,
-          text: payload.text,
+          text: stripInternalButlerBrief(payload.text),
           images: payload.images,
           timestamp: item.timestamp,
         },

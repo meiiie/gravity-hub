@@ -227,11 +227,12 @@ impl HubRuntime {
             .await;
 
         if provider != ProviderKind::Antigravity {
-            if let Some(prompt_title) = req
-                .initial_prompt
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
+            if !req.is_butler
+                && let Some(prompt_title) = req
+                    .initial_prompt
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
             {
                 let derived = prompt_title
                     .lines()
@@ -370,6 +371,19 @@ impl HubRuntime {
         text: String,
         images: Vec<PromptImageAttachment>,
     ) -> Result<(), CoreError> {
+        self.send_prompt_with_display(session_id, text.clone(), text, images)
+            .await
+    }
+
+    /// Sends `adapter_text` (which may include hidden Chief-of-Staff system brief / live state)
+    /// to the underlying harness while recording only clean `display_text` in the user's visible timeline.
+    pub async fn send_prompt_with_display(
+        self: &Arc<Self>,
+        session_id: &str,
+        adapter_text: String,
+        display_text: String,
+        images: Vec<PromptImageAttachment>,
+    ) -> Result<(), CoreError> {
         self.ensure_attached(session_id).await?;
         let adapter = self.adapter_for_session(session_id).await?;
 
@@ -390,7 +404,7 @@ impl HubRuntime {
                 step_index: step,
                 timestamp: Utc::now().to_rfc3339(),
                 payload: TimelineItemKind::UserMessage {
-                    text: text.clone(),
+                    text: display_text.clone(),
                     images: image_urls,
                 },
             };
@@ -403,7 +417,7 @@ impl HubRuntime {
             if let Some(s) = sessions.get_mut(session_id) {
                 s.status = RunStatus::Running;
                 s.updated_at = Utc::now().to_rfc3339();
-                s.preview = text.chars().take(140).collect();
+                s.preview = display_text.chars().take(140).collect();
             }
         }
 
@@ -425,11 +439,15 @@ impl HubRuntime {
 
         let rt = Arc::clone(self);
         let sid = session_id.to_string();
+        let text = adapter_text;
         tokio::spawn(async move {
             let mut result = adapter.send_prompt(&sid, &text, &images).await;
             if let Err(ref err) = result {
                 let err_lower = err.to_string().to_ascii_lowercase();
-                if err_lower.contains("trajectory not found") || err_lower.contains("not_found") {
+                let is_missing_session = err_lower.contains("trajectory not found")
+                    || err_lower.contains("session not found")
+                    || err_lower.contains("conversation not found");
+                if is_missing_session {
                     // Clear stale attach bit and try re-attaching on current or alternate engine
                     if let Some(state) = rt.live.write().await.get_mut(&sid) {
                         state.attached_in_acp = false;
@@ -478,8 +496,13 @@ impl HubRuntime {
                                     text: std::mem::take(&mut state.stream_thought_buf),
                                 },
                             };
-                            state.live_items.push(item.clone());
-                            produced.push(item);
+                            let already_on_disk = state.cached_disk_items.iter().any(|di| {
+                                crate::sync::timeline_items_represent_same_event(&item, di)
+                            });
+                            if !already_on_disk {
+                                state.live_items.push(item.clone());
+                                produced.push(item);
+                            }
                         }
                         if !state.stream_text_buf.trim().is_empty() {
                             let step = state.next_step_index;
@@ -500,8 +523,13 @@ impl HubRuntime {
                                     usage: usage.clone(),
                                 },
                             };
-                            state.live_items.push(item.clone());
-                            produced.push(item);
+                            let already_on_disk = state.cached_disk_items.iter().any(|di| {
+                                crate::sync::timeline_items_represent_same_event(&item, di)
+                            });
+                            if !already_on_disk {
+                                state.live_items.push(item.clone());
+                                produced.push(item);
+                            }
                         }
                         produced
                     };
@@ -557,28 +585,60 @@ impl HubRuntime {
                     warn!("prompt failed for {sid}: {err}");
                     let raw_err = err.to_string();
                     let lower_err = raw_err.to_ascii_lowercase();
-                    let friendly_msg = if lower_err.contains("trajectory not found")
-                        || lower_err.contains("not_found")
-                    {
+                    let is_missing_session = lower_err.contains("trajectory not found")
+                        || lower_err.contains("session not found")
+                        || lower_err.contains("conversation not found");
+                    let friendly_msg = if is_missing_session {
                         "Không tìm thấy dữ liệu hội thoại này trên máy chủ (có thể phiên đã bị xóa hoặc đang bị khóa). Hãy đồng bộ lại hoặc mở Hội thoại mới.".to_string()
                     } else {
-                        raw_err
+                        extract_clean_error_message(&raw_err)
                     };
-                    {
+                    let err_notice = {
                         let mut live_map = rt.live.write().await;
-                        if let Some(state) = live_map.get_mut(&sid) {
-                            state.in_flight_acp_turn = false;
-                            if lower_err.contains("trajectory not found") {
-                                state.attached_in_acp = false;
-                            }
+                        let state = live_map.entry(sid.clone()).or_default();
+                        state.in_flight_acp_turn = false;
+                        if is_missing_session {
+                            state.attached_in_acp = false;
                         }
-                    }
+                        let step = state.next_step_index;
+                        state.next_step_index += 1;
+                        let item = TimelineItem {
+                            id: format!("live-{step}-err"),
+                            step_index: step,
+                            timestamp: Utc::now().to_rfc3339(),
+                            payload: TimelineItemKind::Notice {
+                                level: gravity_protocol::NoticeLevel::Error,
+                                text: friendly_msg.clone(),
+                            },
+                        };
+                        state.live_items.push(item.clone());
+                        item
+                    };
                     {
                         let mut sessions = rt.sessions.write().await;
                         if let Some(s) = sessions.get_mut(&sid) {
                             s.status = RunStatus::Error;
+                            s.updated_at = Utc::now().to_rfc3339();
                         }
                     }
+                    if let Some(s) = rt.sessions.read().await.get(&sid).cloned()
+                        && s.provider != ProviderKind::Antigravity
+                    {
+                        let items = rt
+                            .live
+                            .read()
+                            .await
+                            .get(&sid)
+                            .map(|st| st.live_items.clone())
+                            .unwrap_or_default();
+                        let _ = rt.state_db.lock().await.save_harness_session(&s, &items);
+                    }
+                    rt.event_bus
+                        .emit(
+                            Some(sid.clone()),
+                            HubEventPayload::TimelineAppended { item: err_notice },
+                        )
+                        .await;
                     rt.event_bus
                         .emit(
                             Some(sid.clone()),
@@ -952,5 +1012,77 @@ impl HubRuntime {
                 s.thought_level = thought_level;
             }
         }
+    }
+}
+
+/// Cleans raw adapter/CLI error strings into concise, human-readable text.
+/// Strips nested `adapter error:` / `protocol error:` wrappers and extracts
+/// JSON `{"detail": ...}` or `{"error": {"message": ...}}` payloads when present.
+pub(crate) fn extract_clean_error_message(raw: &str) -> String {
+    let mut s = raw.trim();
+    for _ in 0..4 {
+        let lower = s.to_ascii_lowercase();
+        if let Some(rest) = lower
+            .strip_prefix("adapter error:")
+            .or_else(|| lower.strip_prefix("protocol error:"))
+            .or_else(|| lower.strip_prefix("acp error:"))
+            .or_else(|| lower.strip_prefix("codex error:"))
+            .or_else(|| lower.strip_prefix("error:"))
+        {
+            let prefix_len = s.len() - rest.len();
+            s = s[prefix_len..].trim();
+        } else {
+            break;
+        }
+    }
+
+    // Attempt to pull a clean message out of an embedded JSON payload if present.
+    if let Some(start) = s.find('{')
+        && let Some(end) = s.rfind('}')
+        && end > start
+        && let Ok(val) = serde_json::from_str::<serde_json::Value>(&s[start..=end])
+    {
+        if let Some(msg) = val
+            .get("error")
+            .and_then(|e| e.get("message"))
+            .and_then(|m| m.as_str())
+            .or_else(|| val.get("detail").and_then(|m| m.as_str()))
+            .or_else(|| val.get("message").and_then(|m| m.as_str()))
+            && !msg.trim().is_empty()
+        {
+            return msg.trim().to_string();
+        }
+    }
+
+    if s.is_empty() {
+        "Yêu cầu thất bại không rõ nguyên nhân.".to_string()
+    } else {
+        s.to_string()
+    }
+}
+
+#[cfg(test)]
+mod acp_error_tests {
+    use super::extract_clean_error_message;
+
+    #[test]
+    fn extracts_json_error_message_from_codex_model_not_found() {
+        let raw = r#"adapter error: protocol error: {"detail":"The 'gpt-5.4' model is not supported when using Codex with a ChatGPT account."}"#;
+        assert_eq!(
+            extract_clean_error_message(raw),
+            "The 'gpt-5.4' model is not supported when using Codex with a ChatGPT account."
+        );
+    }
+
+    #[test]
+    fn extracts_nested_openai_error_message() {
+        let raw = r#"adapter error: {"error":{"message":"Model not found","type":"invalid_request_error"}}"#;
+        assert_eq!(extract_clean_error_message(raw), "Model not found");
+    }
+
+    #[test]
+    fn strips_prefixes_for_plain_errors() {
+        let raw = "adapter error: protocol error: CLI exited with status 1";
+        assert_eq!(extract_clean_error_message(raw), "CLI exited with status 1");
     }
 }

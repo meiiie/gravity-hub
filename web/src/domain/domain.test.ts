@@ -16,6 +16,7 @@ import {
   extractThoughtHeadline,
   groupTimelineIntoTurns,
   searchSessionTurns,
+  stripInternalButlerBrief,
 } from './turn-grouping.ts';
 import type { AvailableModelInfo, ConfigOption, TimelineItem } from '../types.ts';
 
@@ -373,4 +374,16 @@ test('groupTimelineIntoTurns preserves structural sharing on completed prefix tu
   assert.strictEqual(turnsAfter[0], turnsBefore[0]);
   assert.ok(turnsAfter[1] !== turnsBefore[1]);
   assert.equal(turnsAfter[1].segments.length, 1);
+});
+
+test('stripInternalButlerBrief hides internal Chief-of-Staff preamble and live snapshot from user bubbles', () => {
+  const legacy =
+    '[GRAVITYHUB CHIEF-OF-STAFF BRIEF]\nInternal rules...\n[/GRAVITYHUB CHIEF-OF-STAFF BRIEF]\n\nYêu cầu của chủ nhân:\nTóm tắt giúp tôi';
+  assert.equal(stripInternalButlerBrief(legacy), 'Tóm tắt giúp tôi');
+
+  const followUp =
+    '[LIVE FLEET SNAPSHOT]\n- Máy tính: PC1\n[/LIVE FLEET SNAPSHOT]\n\nTin nhắn của chủ nhân:\nKiểm tra nhánh';
+  assert.equal(stripInternalButlerBrief(followUp), 'Kiểm tra nhánh');
+
+  assert.equal(stripInternalButlerBrief('Normal user message'), 'Normal user message');
 });
