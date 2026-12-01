@@ -1,5 +1,12 @@
-export type ProviderKind = 'antigravity';
-export type SessionOrigin = 'antigravity_app' | 'antigravity_cli' | 'antigravity_acp';
+export type ProviderKind = 'antigravity' | 'claude_code' | 'codex' | 'open_code' | 'neko_core';
+export type SessionOrigin =
+  | 'antigravity_app'
+  | 'antigravity_cli'
+  | 'antigravity_acp'
+  | 'claude_code'
+  | 'codex'
+  | 'open_code'
+  | 'neko_core';
 export type RunStatus = 'idle' | 'running' | 'needs_approval' | 'cancelling' | 'error';
 
 export type BackgroundTaskKind = 'timer' | 'command' | 'daemon';
@@ -13,6 +20,9 @@ export interface BackgroundTaskInfo {
   expiresAt?: string;
   timerCondition?: string;
 }
+
+export type WorktreeMode = 'auto' | 'isolated' | 'shared' | 'read_only';
+export type ButlerAutonomyLevel = 'supervised' | 'auto_merge_local' | 'sandbox';
 
 export interface SessionSummary {
   id: string;
@@ -35,6 +45,16 @@ export interface SessionSummary {
   isLiveAttached: boolean;
   hasBackgroundTasks?: boolean;
   backgroundTasks?: BackgroundTaskInfo[];
+  accountId?: string;
+  accountLabel?: string;
+  worktreePath?: string;
+  worktreeBranch?: string;
+  parentSessionId?: string;
+  roleLabel?: string;
+  isButler?: boolean;
+  /** Client-enriched owning Fleet node ('self' or peer node_...) for unified multi-device view */
+  nodeId?: string;
+  nodeLabel?: string;
 }
 
 export interface ProjectGroup {
@@ -44,6 +64,11 @@ export interface ProjectGroup {
   activeCount: number;
   sessionCount: number;
   sessions: SessionSummary[];
+  /** Client-enriched owning Fleet node ('self' or peer node_...) */
+  nodeId?: string;
+  nodeLabel?: string;
+  /** Original unprefixed project key on its owning node */
+  rawKey?: string;
 }
 
 export interface TokenUsage {
@@ -142,10 +167,177 @@ export interface AccountTierInfo {
   upgradeUri?: string;
 }
 
+export interface ProviderStatusInfo {
+  provider: ProviderKind;
+  name: string;
+  badge: string;
+  available: boolean;
+  version?: string;
+  binaryPath?: string;
+  supportsImages?: boolean;
+  defaultModel?: string;
+  models?: AvailableModelInfo[];
+}
+
+export interface PeerNodeConfig {
+  id: string;
+  label: string;
+  origin: string;
+  machineGroup?: string;
+  accountEmail?: string;
+  accentHex?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PeerNodeStatus {
+  id: string;
+  isSelf: boolean;
+  label: string;
+  origin: string;
+  machineGroup?: string;
+  accountEmail?: string;
+  tierName?: string;
+  accentHex?: string;
+  online: boolean;
+  latencyMs?: number;
+  activeSessions: number;
+  totalSessions: number;
+  providers?: ProviderStatusInfo[];
+  calls5h?: number;
+  quota5hPct?: number;
+  quota7dPct?: number;
+  error?: string;
+}
+
+export interface FleetStatusResponse {
+  selfNode: PeerNodeStatus;
+  peers: PeerNodeStatus[];
+}
+
+export interface FleetNodeProjects {
+  nodeId: string;
+  label: string;
+  isSelf: boolean;
+  online: boolean;
+  origin: string;
+  hostname?: string;
+  latencyMs?: number;
+  error?: string;
+  projects: ProjectGroup[];
+  providers?: ProviderStatusInfo[];
+  defaultConfigOptions?: ConfigOption[];
+  availableModels?: AvailableModelInfo[];
+}
+
+export interface FleetProjectsResponse {
+  nodes: FleetNodeProjects[];
+}
+
+export interface FleetPeerTestResponse {
+  ok: boolean;
+  origin: string;
+  hostname: string;
+  label: string;
+  latencyMs: number;
+  activeSessions: number;
+  totalSessions: number;
+  providers?: ProviderStatusInfo[];
+}
+
+export interface SavedAntigravityAccount {
+  id: string;
+  label: string;
+  email?: string;
+  tierName?: string;
+  active: boolean;
+  savedAt: string;
+}
+
+export interface ProviderAccount {
+  id: string;
+  provider: ProviderKind;
+  label: string;
+  email?: string;
+  profileDir?: string;
+  profileName?: string;
+  active: boolean;
+  isDefault: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BusMessage {
+  id: string;
+  fromSessionId: string;
+  fromLabel: string;
+  fromProvider: ProviderKind;
+  toSessionId: string;
+  toLabel: string;
+  toProvider: ProviderKind;
+  kind: string;
+  text: string;
+  hopCount: number;
+  status: string;
+  createdAt: string;
+  replyText?: string;
+  answeredAt?: string;
+}
+
+export interface GateDiffSummary {
+  filesChanged: number;
+  insertions: number;
+  deletions: number;
+  files?: string[];
+}
+
+export interface ApprovalGate {
+  id: string;
+  sessionId: string;
+  workerSessionId?: string;
+  title: string;
+  summary: string;
+  worktreePath?: string;
+  branchName?: string;
+  baseRepoPath?: string;
+  diffSummary?: GateDiffSummary;
+  checksSummary?: string;
+  status: 'pending' | 'approved' | 'merged' | 'rejected' | 'discarded' | string;
+  createdAt: string;
+  resolvedAt?: string;
+  resolutionNote?: string;
+}
+
+export interface ButlerConfig {
+  enabled: boolean;
+  provider: ProviderKind;
+  accountId?: string;
+  model?: string;
+  thoughtLevel?: string;
+  autonomyLevel: ButlerAutonomyLevel;
+  worktreePolicy: WorktreeMode;
+  maxCrossHops: number;
+  maxParallelWorkers: number;
+  instructionsMd: string;
+  butlerSessionId?: string;
+  defaultCwd?: string;
+}
+
+export interface ButlerStatusResponse {
+  config: ButlerConfig;
+  butlerSession?: SessionSummary;
+  workers: SessionSummary[];
+  pendingGates: ApprovalGate[];
+  recentGates: ApprovalGate[];
+  recentMessages: BusMessage[];
+}
+
 export interface HubHealthResponse {
   status: string;
   version: string;
   hostname: string;
+  nodeLabel?: string;
+  accountEmail?: string;
   agyAvailable: boolean;
   agyVersion: string | null;
   activeSessions: number;
@@ -156,6 +348,7 @@ export interface HubHealthResponse {
   accountTier?: AccountTierInfo;
   availableModels?: AvailableModelInfo[];
   defaultConfigOptions?: ConfigOption[];
+  providers?: ProviderStatusInfo[];
 }
 
 export interface WorkspaceFileEntry {
@@ -285,6 +478,12 @@ export interface SavedPrompt {
 
 export interface CreateSessionPayload {
   cwd: string;
+  provider?: ProviderKind;
+  accountId?: string;
+  worktreeMode?: WorktreeMode;
+  parentSessionId?: string;
+  roleLabel?: string;
+  isButler?: boolean;
   initialPrompt?: string;
   model?: string;
   thoughtLevel?: string;

@@ -1,7 +1,9 @@
 pub mod assets;
 pub mod auth;
+pub mod fleet;
 mod handlers;
 pub mod ios_installer;
+pub mod orchestration;
 mod ws;
 
 use std::net::{IpAddr, SocketAddr, UdpSocket};
@@ -105,6 +107,66 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/workspace/files", get(handlers::api_workspace_files))
         .route("/api/workspace/git", get(handlers::api_workspace_git))
         .route("/api/workspace/exec", post(handlers::api_workspace_exec))
+        .route("/api/fleet/status", get(fleet::api_fleet_status))
+        .route("/api/fleet/projects", get(fleet::api_fleet_projects))
+        .route("/api/fleet/peers", post(fleet::api_fleet_add_peer))
+        .route("/api/fleet/peers/test", post(fleet::api_fleet_test_peer))
+        .route(
+            "/api/fleet/peers/{id}",
+            delete(fleet::api_fleet_delete_peer),
+        )
+        .route(
+            "/api/nodes/{node_id}/{*rest}",
+            axum::routing::any(fleet::api_node_proxy),
+        )
+        .route("/api/accounts", get(fleet::api_list_accounts))
+        .route("/api/accounts/snapshot", post(fleet::api_snapshot_account))
+        .route(
+            "/api/accounts/{id}/activate",
+            post(fleet::api_activate_account),
+        )
+        .route("/api/accounts/{id}", delete(fleet::api_delete_account))
+        .route(
+            "/api/provider-accounts",
+            get(orchestration::api_list_provider_accounts)
+                .post(orchestration::api_create_provider_account),
+        )
+        .route(
+            "/api/provider-accounts/{id}/activate",
+            post(orchestration::api_activate_provider_account),
+        )
+        .route(
+            "/api/provider-accounts/{id}",
+            delete(orchestration::api_delete_provider_account),
+        )
+        .route("/api/bus/sessions", get(orchestration::api_bus_sessions))
+        .route("/api/bus/messages", get(orchestration::api_bus_messages))
+        .route("/api/bus/spawn", post(orchestration::api_bus_spawn))
+        .route("/api/bus/send", post(orchestration::api_bus_send))
+        .route(
+            "/api/bus/summary/{session_id}",
+            get(orchestration::api_bus_summary),
+        )
+        .route(
+            "/api/gates",
+            get(orchestration::api_list_gates).post(orchestration::api_create_gate),
+        )
+        .route(
+            "/api/gates/{id}/approve",
+            post(orchestration::api_approve_gate),
+        )
+        .route(
+            "/api/gates/{id}/reject",
+            post(orchestration::api_reject_gate),
+        )
+        .route(
+            "/api/butler",
+            get(orchestration::api_get_butler).put(orchestration::api_update_butler),
+        )
+        .route(
+            "/api/butler/message",
+            post(orchestration::api_butler_message),
+        )
         .route("/api/files/preview", get(handlers::api_file_preview))
         .route("/api/files/raw", get(handlers::api_file_raw))
         .route("/api/sync", post(handlers::api_sync))

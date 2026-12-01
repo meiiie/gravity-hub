@@ -1,10 +1,15 @@
+use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use clap::{Parser, Subcommand};
-use gravity_adapter::{AgentAdapter, AntigravityAcpAdapter, discover_agy_binary};
-use gravity_core::HubRuntime;
+use gravity_adapter::{
+    AgentAdapter, AntigravityAcpAdapter, ClaudeCodeAdapter, CodexAdapter, discover_agy_binary,
+    discover_harness_binary,
+};
+use gravity_core::{ExtraRuntimeConfig, HubRuntime};
+use gravity_protocol::{ProviderKind, ProviderStatusInfo};
 use gravity_server::{AppState, AuthConfig, IosInstallerState, NetworkInfo, build_router};
 use gravity_vault::VaultRoots;
 use tokio::sync::mpsc;
@@ -41,11 +46,70 @@ enum Commands {
         /// Optional external HTTPS origin (e.g. Cloudflare Tunnel or Tailscale URL) for QR pairing
         #[arg(long, env = "GRAVITY_HUB_PUBLIC_URL")]
         public_url: Option<String>,
+        /// Optional friendly node/account label shown in Fleet Switcher (e.g. "PC Nha · Pro")
+        #[arg(long, env = "GRAVITY_HUB_PROFILE_LABEL")]
+        profile_label: Option<String>,
+        /// Optional account email shown alongside this node in Fleet Switcher
+        #[arg(long, env = "GRAVITY_HUB_ACCOUNT_EMAIL")]
+        account_email: Option<String>,
     },
     /// Print the current pairing token path & discovered binaries
     Status {
         #[arg(long, env = "GRAVITY_HUB_AGY_BIN")]
         agy_bin: Option<PathBuf>,
+    },
+    /// Cross-Harness Orchestration Bus CLI (called by Butler or any worker harness)
+    Bus {
+        #[command(subcommand)]
+        action: BusAction,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum BusAction {
+    /// List active and recent sessions across all 5 harnesses
+    Sessions,
+    /// Spawn a worker session on any harness + account with isolated git worktree
+    Spawn {
+        #[arg(long, default_value = "claude_code")]
+        provider: String,
+        #[arg(long)]
+        cwd: String,
+        #[arg(long)]
+        prompt: String,
+        #[arg(long)]
+        role: Option<String>,
+        #[arg(long)]
+        account_id: Option<String>,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long, default_value = "isolated")]
+        worktree: String,
+    },
+    /// Send a cross-harness message to another session by ID
+    Send {
+        #[arg(long)]
+        to: String,
+        #[arg(long)]
+        text: String,
+        #[arg(long)]
+        from: Option<String>,
+    },
+    /// Fetch a concise summary + worktree diff of a worker session
+    Summary {
+        #[arg(long)]
+        session: String,
+    },
+    /// Submit a Human Decision / Merge Gate to Web & iPhone
+    Gate {
+        #[arg(long)]
+        worker: String,
+        #[arg(long)]
+        title: String,
+        #[arg(long)]
+        summary: String,
+        #[arg(long)]
+        checks: Option<String>,
     },
 }
 
@@ -70,21 +134,34 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .ok()
             .map(PathBuf::from),
         public_url: std::env::var("GRAVITY_HUB_PUBLIC_URL").ok(),
+        profile_label: std::env::var("GRAVITY_HUB_PROFILE_LABEL").ok(),
+        account_email: std::env::var("GRAVITY_HUB_ACCOUNT_EMAIL").ok(),
     });
 
     match command {
         Commands::Status { agy_bin } => {
             let agy = discover_agy_binary(agy_bin.as_deref());
+            let claude = discover_harness_binary(ProviderKind::ClaudeCode, None);
+            let codex = discover_harness_binary(ProviderKind::Codex, None);
+            let opencode = discover_harness_binary(ProviderKind::OpenCode, None);
+            let neko = discover_harness_binary(ProviderKind::NekoCore, None);
             let vault = VaultRoots::discover_default();
             println!(
                 "{}",
                 serde_json::to_string_pretty(&serde_json::json!({
                     "version": env!("CARGO_PKG_VERSION"),
                     "agyBinary": agy,
+                    "claudeBinary": claude,
+                    "codexBinary": codex,
+                    "opencodeBinary": opencode,
+                    "nekoBinary": neko,
                     "appVault": vault.as_ref().map(|v| &v.app_root),
                     "cliVault": vault.as_ref().map(|v| &v.cli_root),
                 }))?
             );
+        }
+        Commands::Bus { action } => {
+            run_bus_cli(action).await?;
         }
         Commands::Serve {
             bind,
@@ -92,6 +169,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             agy_bin,
             data_dir,
             public_url,
+            profile_label,
+            account_email,
         } => {
             let data_root = data_dir.unwrap_or_else(|| {
                 dirs::home_dir()
@@ -103,37 +182,150 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let auth = AuthConfig::load_or_generate(&token_path, token)?;
 
             let vault_roots = VaultRoots::discover_default();
-            let (adapter, cli_adapter, adapter_rx): (
+            let default_cwd = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
+            let (tx, rx) = mpsc::channel(512);
+
+            let local_bus_url = if bind.ip().is_unspecified() {
+                format!("http://127.0.0.1:{}", bind.port())
+            } else {
+                format!("http://{bind}")
+            };
+            let mut bus_env: HashMap<String, String> = HashMap::new();
+            bus_env.insert("GRAVITY_HUB_URL".to_string(), local_bus_url);
+            bus_env.insert("GRAVITY_BUS_TOKEN".to_string(), auth.token().to_string());
+            if let Ok(exe) = std::env::current_exe() {
+                bus_env.insert(
+                    "GRAVITY_BUS_BIN".to_string(),
+                    exe.to_string_lossy().to_string(),
+                );
+            }
+
+            let (adapter, cli_adapter): (
                 Option<Arc<dyn AgentAdapter>>,
                 Option<Arc<dyn AgentAdapter>>,
-                Option<_>,
             ) = if let Some(bin) = discover_agy_binary(agy_bin.as_deref()) {
                 info!("discovered agy binary at {}", bin.display());
-                let (tx, rx) = mpsc::channel(512);
-                let default_cwd = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
                 // Primary ACP engine targets ~/.gemini/antigravity so all Antigravity Desktop
                 // conversations can be resumed/replied to directly from mobile AND new mobile
                 // conversations sync 2-way with Antigravity Desktop.
                 let primary: Arc<dyn AgentAdapter> = Arc::new(
                     AntigravityAcpAdapter::new(bin.clone(), default_cwd.clone(), tx.clone())
-                        .with_app_data_dir("antigravity"),
+                        .with_app_data_dir("antigravity")
+                        .with_env(bus_env.clone()),
                 );
                 // Lazy fallback engine for legacy ~/.gemini/antigravity-cli conversations.
                 let cli_fallback: Arc<dyn AgentAdapter> = Arc::new(
-                    AntigravityAcpAdapter::new(bin, default_cwd, tx)
-                        .with_app_data_dir("antigravity-cli"),
+                    AntigravityAcpAdapter::new(bin, default_cwd.clone(), tx.clone())
+                        .with_app_data_dir("antigravity-cli")
+                        .with_env(bus_env.clone()),
                 );
-                (Some(primary), Some(cli_fallback), Some(rx))
+                (Some(primary), Some(cli_fallback))
             } else {
-                warn!("agy binary not found; running in Vault read-only mode");
-                (None, None, None)
+                warn!("agy binary not found; running Antigravity in Vault read-only mode");
+                (None, None)
             };
 
-            let runtime = HubRuntime::start_with_cli_adapter(
+            let mut extra_adapters: HashMap<ProviderKind, Arc<dyn AgentAdapter>> = HashMap::new();
+            let mut harness_binaries: HashMap<ProviderKind, PathBuf> = HashMap::new();
+            let mut provider_infos: Vec<ProviderStatusInfo> = Vec::new();
+
+            for kind in [
+                ProviderKind::ClaudeCode,
+                ProviderKind::Codex,
+                ProviderKind::OpenCode,
+                ProviderKind::NekoCore,
+            ] {
+                if let Some(bin) = discover_harness_binary(kind, None) {
+                    info!("discovered {:?} harness at {}", kind, bin.display());
+                    harness_binaries.insert(kind, bin.clone());
+                    let (adp, models, supports_images): (Arc<dyn AgentAdapter>, _, bool) =
+                        match kind {
+                            ProviderKind::ClaudeCode => (
+                                Arc::new(ClaudeCodeAdapter::new(bin.clone(), tx.clone())),
+                                ClaudeCodeAdapter::default_models(),
+                                false,
+                            ),
+                            ProviderKind::Codex => (
+                                Arc::new(CodexAdapter::new(bin.clone(), tx.clone())),
+                                CodexAdapter::default_models(),
+                                true,
+                            ),
+                            ProviderKind::OpenCode => (
+                                Arc::new(
+                                    AntigravityAcpAdapter::for_provider(
+                                        ProviderKind::OpenCode,
+                                        bin.clone(),
+                                        default_cwd.clone(),
+                                        tx.clone(),
+                                    )
+                                    .with_env(bus_env.clone()),
+                                ),
+                                Vec::new(),
+                                true,
+                            ),
+                            ProviderKind::NekoCore => (
+                                Arc::new(
+                                    AntigravityAcpAdapter::for_provider(
+                                        ProviderKind::NekoCore,
+                                        bin.clone(),
+                                        default_cwd.clone(),
+                                        tx.clone(),
+                                    )
+                                    .with_env(bus_env.clone()),
+                                ),
+                                Vec::new(),
+                                false,
+                            ),
+                            ProviderKind::Antigravity => unreachable!(),
+                        };
+                    provider_infos.push(ProviderStatusInfo {
+                        provider: kind,
+                        name: kind.display_name().to_string(),
+                        badge: kind.short_badge().to_string(),
+                        available: true,
+                        version: None,
+                        binary_path: Some(bin.to_string_lossy().to_string()),
+                        supports_images,
+                        default_model: models.first().map(|m| m.model_id.clone()),
+                        models,
+                    });
+                    extra_adapters.insert(kind, adp);
+                } else {
+                    provider_infos.push(ProviderStatusInfo {
+                        provider: kind,
+                        name: kind.display_name().to_string(),
+                        badge: kind.short_badge().to_string(),
+                        available: false,
+                        version: None,
+                        binary_path: None,
+                        supports_images: false,
+                        default_model: None,
+                        models: Vec::new(),
+                    });
+                }
+            }
+
+            let adapter_rx = if adapter.is_some() || !extra_adapters.is_empty() {
+                Some(rx)
+            } else {
+                None
+            };
+
+            let runtime = HubRuntime::start_with_extras(
                 &state_db_path,
                 vault_roots,
                 adapter,
-                cli_adapter,
+                ExtraRuntimeConfig {
+                    cli_adapter,
+                    extra_adapters,
+                    harness_binaries,
+                    default_cwd: Some(default_cwd),
+                    adapter_event_tx: Some(tx),
+                    provider_infos,
+                    node_label: profile_label,
+                    account_email,
+                    bus_env,
+                },
                 adapter_rx,
             )
             .await?;
@@ -179,6 +371,110 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    Ok(())
+}
+
+async fn run_bus_cli(action: BusAction) -> Result<(), Box<dyn std::error::Error>> {
+    let base_url = std::env::var("GRAVITY_HUB_URL")
+        .unwrap_or_else(|_| "http://127.0.0.1:7420".to_string())
+        .trim_end_matches('/')
+        .to_string();
+    let token = std::env::var("GRAVITY_BUS_TOKEN")
+        .or_else(|_| std::env::var("GRAVITY_HUB_TOKEN"))
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            let p = dirs::home_dir()?.join(".gravity-hub").join("auth.token");
+            std::fs::read_to_string(p)
+                .ok()
+                .map(|s| s.trim().to_string())
+        })
+        .ok_or("Missing GRAVITY_BUS_TOKEN and ~/.gravity-hub/auth.token")?;
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()?;
+    let self_session = std::env::var("GRAVITY_SESSION_ID").ok();
+
+    let resp = match action {
+        BusAction::Sessions => {
+            client
+                .get(format!("{base_url}/api/bus/sessions"))
+                .bearer_auth(&token)
+                .send()
+                .await?
+        }
+        BusAction::Spawn {
+            provider,
+            cwd,
+            prompt,
+            role,
+            account_id,
+            model,
+            worktree,
+        } => {
+            client
+                .post(format!("{base_url}/api/bus/spawn"))
+                .bearer_auth(&token)
+                .json(&serde_json::json!({
+                    "provider": provider,
+                    "cwd": cwd,
+                    "prompt": prompt,
+                    "roleLabel": role,
+                    "accountId": account_id,
+                    "model": model,
+                    "worktreeMode": worktree,
+                    "parentSessionId": self_session,
+                }))
+                .send()
+                .await?
+        }
+        BusAction::Send { to, text, from } => {
+            client
+                .post(format!("{base_url}/api/bus/send"))
+                .bearer_auth(&token)
+                .json(&serde_json::json!({
+                    "fromSessionId": from.or(self_session),
+                    "toSessionId": to,
+                    "text": text,
+                }))
+                .send()
+                .await?
+        }
+        BusAction::Summary { session } => {
+            client
+                .get(format!("{base_url}/api/bus/summary/{session}"))
+                .bearer_auth(&token)
+                .send()
+                .await?
+        }
+        BusAction::Gate {
+            worker,
+            title,
+            summary,
+            checks,
+        } => {
+            client
+                .post(format!("{base_url}/api/gates"))
+                .bearer_auth(&token)
+                .json(&serde_json::json!({
+                    "sessionId": self_session.unwrap_or_else(|| worker.clone()),
+                    "workerSessionId": worker,
+                    "title": title,
+                    "summary": summary,
+                    "checksSummary": checks,
+                }))
+                .send()
+                .await?
+        }
+    };
+
+    let status = resp.status();
+    let body = resp.text().await?;
+    println!("{body}");
+    if !status.is_success() {
+        return Err(format!("Bus CLI request failed with HTTP {}", status.as_u16()).into());
+    }
     Ok(())
 }
 

@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -5,11 +6,11 @@ use chrono::Utc;
 use gravity_adapter::AdapterEvent;
 use gravity_protocol::{
     ConfigOption, CreateSessionRequest, HubEventPayload, PromptImageAttachment, ProviderKind,
-    RunStatus, SessionOrigin, SessionSummary, TimelineItem, TimelineItemKind,
+    RunStatus, SessionSummary, TimelineItem, TimelineItemKind, WorktreeMode,
 };
 use gravity_vault::title_quality_score_str;
 use tokio::sync::mpsc;
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
 use crate::config::{
     augment_config_options, extract_selected_options, parse_transcript_model_against,
@@ -22,13 +23,109 @@ impl HubRuntime {
         self: &Arc<Self>,
         req: CreateSessionRequest,
     ) -> Result<SessionSummary, CoreError> {
+        let provider = req.provider.unwrap_or(ProviderKind::Antigravity);
+        let resolved_account = self
+            .resolve_account_for_session(provider, req.account_id.as_deref())
+            .await;
         let adapter = self
-            .adapter
-            .as_ref()
-            .ok_or_else(|| CoreError::AdapterUnavailable("agy CLI not found".into()))?;
+            .adapter_for_provider_account(provider, resolved_account.as_ref())
+            .await?;
 
-        let (cwd_path, norm) = resolve_session_workspace(&req.cwd)?;
-        let handle = adapter.create_session(&cwd_path).await?;
+        let (base_cwd_path, norm) = resolve_session_workspace(&req.cwd)?;
+
+        // Smart 3-Mode Workspace Policy (Method B):
+        // - Isolated: allocate dedicated git worktree (gracefully falls back to shared if non-Git)
+        // - Auto: allocate isolated worktree when spawned as a sub-worker on a Git repo
+        // - Shared / ReadOnly: run directly on base workspace
+        let requested_wt_mode = req.worktree_mode.unwrap_or(WorktreeMode::Auto);
+        let should_isolate = matches!(requested_wt_mode, WorktreeMode::Isolated)
+            || (matches!(requested_wt_mode, WorktreeMode::Auto) && req.parent_session_id.is_some());
+
+        let mut wt_alloc = None;
+        let effective_cwd = if should_isolate {
+            let role_hint = req
+                .role_label
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(provider.short_badge());
+            match crate::worktree::create_isolated_worktree(&base_cwd_path, role_hint) {
+                Ok(alloc) => {
+                    info!(
+                        "allocated isolated worktree {} (branch {}) for {:?}",
+                        alloc.worktree_path.display(),
+                        alloc.branch_name,
+                        provider
+                    );
+                    let path = alloc.worktree_path.clone();
+                    wt_alloc = Some(alloc);
+                    path
+                }
+                Err(reason) => {
+                    debug!("worktree fallback to shared workspace: {reason}");
+                    base_cwd_path.clone()
+                }
+            }
+        } else {
+            base_cwd_path.clone()
+        };
+
+        let handle = adapter.create_session(&effective_cwd).await?;
+
+        // Inject per-harness account isolation env + Cross-Harness Bus env + CARGO_TARGET_DIR
+        let mut launch_env: HashMap<String, String> = self.bus_env.clone();
+        launch_env.insert("GRAVITY_SESSION_ID".to_string(), handle.session_id.clone());
+        if let Some(ref alloc) = wt_alloc
+            && let Some(ref target_dir) = alloc.cargo_target_dir
+        {
+            launch_env.insert(
+                "CARGO_TARGET_DIR".to_string(),
+                target_dir.to_string_lossy().to_string(),
+            );
+        }
+        if let Some(ref acc) = resolved_account
+            && !acc.is_default
+        {
+            match provider {
+                ProviderKind::ClaudeCode => {
+                    if let Some(ref dir) = acc.profile_dir {
+                        let _ = std::fs::create_dir_all(dir);
+                        launch_env.insert("CLAUDE_CONFIG_DIR".to_string(), dir.clone());
+                    }
+                }
+                ProviderKind::Codex => {
+                    if let Some(ref dir) = acc.profile_dir {
+                        let _ = std::fs::create_dir_all(dir);
+                        launch_env.insert("CODEX_HOME".to_string(), dir.clone());
+                    }
+                }
+                ProviderKind::OpenCode => {
+                    if let Some(ref dir) = acc.profile_dir {
+                        let data_d = PathBuf::from(dir).join("data");
+                        let cfg_d = PathBuf::from(dir).join("config");
+                        let _ = std::fs::create_dir_all(&data_d);
+                        let _ = std::fs::create_dir_all(&cfg_d);
+                        launch_env.insert(
+                            "XDG_DATA_HOME".to_string(),
+                            data_d.to_string_lossy().to_string(),
+                        );
+                        launch_env.insert(
+                            "XDG_CONFIG_HOME".to_string(),
+                            cfg_d.to_string_lossy().to_string(),
+                        );
+                    }
+                }
+                ProviderKind::NekoCore => {
+                    if let Some(ref prof) = acc.profile_name {
+                        launch_env.insert("NEKO_PROFILE".to_string(), prof.clone());
+                    }
+                }
+                ProviderKind::Antigravity => {}
+            }
+        }
+        let _ = adapter
+            .configure_session_env(&handle.session_id, launch_env)
+            .await;
+
         let now = Utc::now().to_rfc3339();
         let default_mode = self.settings.read().await.default_mode.clone();
         let requested_mode = req.mode.as_deref().unwrap_or(default_mode.as_str());
@@ -37,9 +134,15 @@ impl HubRuntime {
 
         let mut summary = SessionSummary {
             id: handle.session_id.clone(),
-            provider: ProviderKind::Antigravity,
-            origin: SessionOrigin::AntigravityAcp,
-            title: "New Conversation".to_string(),
+            provider,
+            origin: provider.default_origin(),
+            title: if req.is_butler {
+                "Quản gia GravityHub".to_string()
+            } else if let Some(ref role) = req.role_label {
+                format!("{role} · {}", provider.display_name())
+            } else {
+                "New Conversation".to_string()
+            },
             preview: req.initial_prompt.clone().unwrap_or_default(),
             project_path: Some(norm.display_path.clone()),
             project_key: norm.group_key.clone(),
@@ -56,6 +159,15 @@ impl HubRuntime {
             is_live_attached: true,
             has_background_tasks: false,
             background_tasks: Vec::new(),
+            account_id: resolved_account.as_ref().map(|a| a.id.clone()),
+            account_label: resolved_account.as_ref().map(|a| a.label.clone()),
+            worktree_path: wt_alloc
+                .as_ref()
+                .map(|w| w.worktree_path.to_string_lossy().to_string()),
+            worktree_branch: wt_alloc.as_ref().map(|w| w.branch_name.clone()),
+            parent_session_id: req.parent_session_id.clone(),
+            role_label: req.role_label.clone(),
+            is_butler: req.is_butler,
         };
 
         self.sessions
@@ -63,16 +175,19 @@ impl HubRuntime {
             .await
             .insert(summary.id.clone(), summary.clone());
 
-        self.record_live_session_metadata(
-            &handle.config_options,
-            &handle.available_models,
-            handle.account_tier.as_ref(),
-        )
-        .await;
+        if provider == ProviderKind::Antigravity {
+            self.record_live_session_metadata(
+                &handle.config_options,
+                &handle.available_models,
+                handle.account_tier.as_ref(),
+            )
+            .await;
+        }
         {
             let mut live_map = self.live.write().await;
             let state = live_map.entry(summary.id.clone()).or_default();
             state.attached_in_acp = true;
+            state.disk_cache_loaded = provider != ProviderKind::Antigravity;
             state.config_options.clone_from(&handle.config_options);
         }
 
@@ -110,6 +225,34 @@ impl HubRuntime {
         self.event_bus
             .emit(None, HubEventPayload::SessionsUpdated { projects })
             .await;
+
+        if provider != ProviderKind::Antigravity {
+            if let Some(prompt_title) = req
+                .initial_prompt
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                let derived = prompt_title
+                    .lines()
+                    .next()
+                    .unwrap_or(prompt_title)
+                    .chars()
+                    .take(64)
+                    .collect::<String>();
+                if !derived.is_empty() {
+                    summary.title = derived;
+                    if let Some(s) = self.sessions.write().await.get_mut(&summary.id) {
+                        s.title.clone_from(&summary.title);
+                    }
+                }
+            }
+            let _ = self
+                .state_db
+                .lock()
+                .await
+                .save_harness_session(&summary, &[]);
+        }
 
         let has_prompt = req
             .initial_prompt
@@ -378,6 +521,20 @@ impl HubRuntime {
                             s.status = RunStatus::Idle;
                             s.updated_at = Utc::now().to_rfc3339();
                         }
+                    }
+
+                    // Persist non-Antigravity harness sessions (Claude Code, Codex, OpenCode, NekoCore)
+                    if let Some(s) = rt.sessions.read().await.get(&sid).cloned()
+                        && s.provider != ProviderKind::Antigravity
+                    {
+                        let items = rt
+                            .live
+                            .read()
+                            .await
+                            .get(&sid)
+                            .map(|st| st.live_items.clone())
+                            .unwrap_or_default();
+                        let _ = rt.state_db.lock().await.save_harness_session(&s, &items);
                     }
 
                     rt.event_bus

@@ -31,9 +31,12 @@ import type {
   ApprovalRequest,
   ConfigOption,
   CustomizationsResponse,
+  FleetNodeProjects,
   HubHealthResponse,
   HubSettings,
   ProjectGroup,
+  ProviderAccount,
+  ProviderKind,
   SavedPrompt,
   SessionDetail,
   SlashCommandInfo,
@@ -63,10 +66,17 @@ const SessionSearchBar = lazy(() =>
 const FilePreviewModal = lazy(() =>
   import('./components/FilePreviewModal').then((m) => ({ default: m.FilePreviewModal }))
 );
+const FleetModal = lazy(() =>
+  import('./components/FleetModal').then((m) => ({ default: m.FleetModal }))
+);
+const ButlerView = lazy(() =>
+  import('./components/ButlerView').then((m) => ({ default: m.ButlerView }))
+);
 
 interface NavEntry {
   view: MainViewKind;
   sessionId: string | null;
+  nodeId?: string;
   projectKey?: string | null;
 }
 
@@ -93,6 +103,10 @@ export default function App() {
   const [health, setHealth] = useState<HubHealthResponse | null>(null);
   const [settings, setSettings] = useState<HubSettings>(DEFAULT_SETTINGS);
   const [projects, setProjects] = useState<ProjectGroup[]>([]);
+  const [fleetNodes, setFleetNodes] = useState<FleetNodeProjects[]>([]);
+  const [sidebarNodeFilter, setSidebarNodeFilter] = useState<string>('all');
+  const [draftTargetNodeId, setDraftTargetNodeId] = useState<string>('self');
+  const [activeNodeId, setActiveNodeId] = useState<string>('self');
   const [customizations, setCustomizations] = useState<CustomizationsResponse | null>(null);
   const [loadingCust, setLoadingCust] = useState(false);
 
@@ -112,6 +126,10 @@ export default function App() {
   const [images, setImages] = useState<PendingImage[]>([]);
   const [sending, setSending] = useState(false);
   const [promptHistory, setPromptHistory] = useState<string[]>([]);
+  const [draftProvider, setDraftProvider] = useState<ProviderKind>('antigravity');
+  const [draftAccountId, setDraftAccountId] = useState<string>('');
+  const [providerAccounts, setProviderAccounts] = useState<ProviderAccount[]>([]);
+  const [pendingGatesCount, setPendingGatesCount] = useState<number>(0);
   const [draftConfig, setDraftConfig] = useState<{
     model: string;
     thoughtLevel: string;
@@ -169,6 +187,7 @@ export default function App() {
   const [savedPrompts, setSavedPrompts] = useState<SavedPrompt[]>([]);
   const [commandOpen, setCommandOpen] = useState(false);
   const [pairModalOpen, setPairModalOpen] = useState(false);
+  const [fleetModalOpen, setFleetModalOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general');
 
@@ -178,6 +197,7 @@ export default function App() {
   }, []);
 
   const activeIdRef = useRef<string | null>(null);
+  const activeNodeIdRef = useRef<string>('self');
   const draftsByKeyRef = useRef<Record<string, string>>(
     (() => {
       try {
@@ -192,6 +212,7 @@ export default function App() {
   const progressBarRef = useRef<HTMLDivElement | null>(null);
 
   activeIdRef.current = activeSessionId;
+  activeNodeIdRef.current = activeNodeId;
 
   const applyProgressBar = useCallback((scrollTop: number, scrollHeight: number, clientHeight: number) => {
     const bar = progressBarRef.current;
@@ -425,17 +446,27 @@ export default function App() {
     };
   }, []);
 
+  const refreshFleetNodes = useCallback(async () => {
+    try {
+      const res = await api.fleetProjects();
+      setFleetNodes(res.nodes);
+    } catch {
+      // keep existing fleet snapshot if a peer is offline
+    }
+  }, []);
+
   const refreshProjects = useCallback(async () => {
     try {
       const [p, h] = await Promise.all([api.listProjects(), api.health()]);
       setProjects(p.projects);
       setHealth(h);
+      void refreshFleetNodes();
     } catch (err) {
       if (err instanceof Error && err.message === 'UNAUTHORIZED') {
         setAuthenticated(false);
       }
     }
-  }, []);
+  }, [refreshFleetNodes]);
 
   const refreshCustomizations = useCallback(async () => {
     setLoadingCust(true);
@@ -457,11 +488,25 @@ export default function App() {
     }
   }, []);
 
+  const refreshProviderAccountsAndGates = useCallback(async () => {
+    try {
+      const [accRes, gatesRes] = await Promise.all([
+        api.listProviderAccounts(),
+        api.listGates(),
+      ]);
+      setProviderAccounts(accRes.accounts);
+      setPendingGatesCount(gatesRes.gates.filter((g) => g.status === 'pending').length);
+    } catch {
+      // ignore offline read errors
+    }
+  }, []);
+
   useEffect(() => {
     if (!authenticated) return;
     void refreshProjects();
     void refreshCustomizations();
     void refreshSavedPrompts();
+    void refreshProviderAccountsAndGates();
     api
       .getSettings()
       .then((s) => {
@@ -471,7 +516,15 @@ export default function App() {
         if (s.locale === 'vi' || s.locale === 'en') setLocale(s.locale);
       })
       .catch(() => undefined);
-  }, [authenticated, refreshProjects, refreshCustomizations, refreshSavedPrompts, setTheme, setLocale]);
+  }, [
+    authenticated,
+    refreshProjects,
+    refreshCustomizations,
+    refreshSavedPrompts,
+    refreshProviderAccountsAndGates,
+    setTheme,
+    setLocale,
+  ]);
 
   // If the daemon just started and is finishing its background ACP account catalog probe,
   // re-poll `/api/health` cleanly until live account models & tier are populated.
@@ -563,19 +616,73 @@ export default function App() {
     showToast,
   });
 
+  // Unified Multi-Device projects list (local live WS projects + all connected peer laptops)
+  const mergedProjects = useMemo<ProjectGroup[]>(() => {
+    const selfLabel = health?.nodeLabel || health?.hostname || m.fleet.thisDevice;
+    const localTagged: ProjectGroup[] = projects.map((g) => ({
+      ...g,
+      nodeId: 'self',
+      nodeLabel: selfLabel,
+      rawKey: g.key,
+      sessions: g.sessions.map((s) => ({
+        ...s,
+        nodeId: 'self',
+        nodeLabel: selfLabel,
+      })),
+    }));
+    const remoteTagged: ProjectGroup[] = [];
+    for (const node of fleetNodes) {
+      if (node.isSelf || !node.online) continue;
+      for (const g of node.projects) {
+        remoteTagged.push({
+          ...g,
+          key: `${node.nodeId}::${g.key}`,
+          rawKey: g.key,
+          nodeId: node.nodeId,
+          nodeLabel: node.label,
+          sessions: g.sessions.map((s) => ({
+            ...s,
+            nodeId: node.nodeId,
+            nodeLabel: node.label,
+          })),
+        });
+      }
+    }
+    return [...localTagged, ...remoteTagged];
+  }, [projects, fleetNodes, health?.nodeLabel, health?.hostname, m.fleet.thisDevice]);
+
+  const sessionNodeMap = useMemo(() => {
+    const map = new Map<string, { nodeId: string; nodeLabel: string }>();
+    for (const g of mergedProjects) {
+      const nodeId = g.nodeId ?? 'self';
+      const nodeLabel = g.nodeLabel ?? m.fleet.thisDevice;
+      for (const s of g.sessions) {
+        map.set(s.id, { nodeId, nodeLabel });
+      }
+    }
+    return map;
+  }, [mergedProjects, m.fleet.thisDevice]);
+
   const openSession = useCallback(
-    async (sessionId: string, recordHistory = true) => {
+    async (sessionId: string, recordHistory = true, explicitNodeId?: string) => {
+      const targetNodeId = explicitNodeId ?? sessionNodeMap.get(sessionId)?.nodeId ?? 'self';
+      const isRemote = targetNodeId !== 'self';
       const prevId = activeIdRef.current;
-      if (prevId && prevId !== sessionId) {
+      const prevNode = activeNodeIdRef.current;
+      if (prevId && (prevId !== sessionId || prevNode !== targetNodeId)) {
         scrollPosBySessionRef.current.set(prevId, getScrollSnapshot());
-        sendWs({ type: 'unsubscribe', session_id: prevId });
+        if (prevNode === 'self') {
+          sendWs({ type: 'unsubscribe', session_id: prevId });
+        }
       }
       setActiveView('session');
       setMobileSidebarOpen(false);
       setActiveSessionId(sessionId);
+      setActiveNodeId(targetNodeId);
+      activeNodeIdRef.current = targetNodeId;
       setSessionSearchOpen(false);
       resetStreamState();
-      if (recordHistory) pushNav({ view: 'session', sessionId });
+      if (recordHistory) pushNav({ view: 'session', sessionId, nodeId: targetNodeId });
 
       const cachedEntry = getCached(sessionId);
       const cached = cachedEntry?.detail;
@@ -584,13 +691,15 @@ export default function App() {
         setApprovals(cached.pendingApprovals);
         setLoadingSession(false);
         setLastSeq(cached.latestSeq);
-        sendWs({ type: 'subscribe', session_id: sessionId, after_seq: cached.latestSeq });
+        if (!isRemote) {
+          sendWs({ type: 'subscribe', session_id: sessionId, after_seq: cached.latestSeq });
+        }
       } else {
         setLoadingSession(true);
       }
 
       try {
-        const res = await api.getSession(sessionId, cachedEntry?.etag ?? null);
+        const res = await api.getSession(sessionId, cachedEntry?.etag ?? null, targetNodeId);
         if (!res.notModified) {
           const d = res.detail;
           storeCached(d, res.etag);
@@ -616,12 +725,12 @@ export default function App() {
           });
           setApprovals(d.pendingApprovals);
           setLastSeq(d.latestSeq);
-          if (!cached) {
+          if (!cached && !isRemote) {
             sendWs({ type: 'subscribe', session_id: sessionId, after_seq: d.latestSeq });
           }
         }
         api
-          .attachSession(sessionId)
+          .attachSession(sessionId, targetNodeId)
           .then((att) => {
             if (att.configOptions.length > 0) {
               setDetail((cur) => {
@@ -641,8 +750,71 @@ export default function App() {
         setLoadingSession(false);
       }
     },
-    [showToast, resetStreamState, pushNav, getCached, storeCached, getScrollSnapshot, sendWs, setLastSeq, m.errors.cannotOpenSession]
+    [
+      sessionNodeMap,
+      showToast,
+      resetStreamState,
+      pushNav,
+      getCached,
+      storeCached,
+      getScrollSnapshot,
+      sendWs,
+      setLastSeq,
+      m.errors.cannotOpenSession,
+    ]
   );
+
+  // Adaptive conditional-ETag live refresh when viewing/chatting in a remote peer laptop's session
+  useEffect(() => {
+    if (!authenticated || activeView !== 'session' || !activeSessionId || activeNodeId === 'self') {
+      return;
+    }
+    let cancelled = false;
+    const isRemoteActive =
+      detail?.summary.status === 'running' ||
+      detail?.summary.status === 'cancelling' ||
+      detail?.summary.status === 'needs_approval' ||
+      sending;
+    const intervalMs = isRemoteActive ? 1300 : 4500;
+
+    const timer = window.setInterval(async () => {
+      if (cancelled || activeIdRef.current !== activeSessionId) return;
+      try {
+        const cached = getCached(activeSessionId);
+        const res = await api.getSession(activeSessionId, cached?.etag ?? null, activeNodeId);
+        if (cancelled || activeIdRef.current !== activeSessionId) return;
+        if (!res.notModified) {
+          storeCached(res.detail, res.etag);
+          setDetail(res.detail);
+          setApprovals(res.detail.pendingApprovals);
+          if (
+            res.detail.summary.status !== 'running' &&
+            res.detail.summary.status !== 'cancelling'
+          ) {
+            setSending(false);
+          }
+          followIfPinned();
+        }
+      } catch {
+        // transient peer hiccup; next tick retries cleanly
+      }
+    }, intervalMs);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [
+    authenticated,
+    activeView,
+    activeSessionId,
+    activeNodeId,
+    detail?.summary.status,
+    sending,
+    getCached,
+    storeCached,
+    followIfPinned,
+  ]);
 
   // Restore saved mid-history scroll offset OR snap to bottom + immediately sync progress bar
   useLayoutEffect(() => {
@@ -686,16 +858,26 @@ export default function App() {
       if (activeIdRef.current) {
         scrollPosBySessionRef.current.set(activeIdRef.current, getScrollSnapshot());
       }
-      if (projectKey) setSelectedNewProjectKey(projectKey);
+      if (projectKey) {
+        const remoteMatch = mergedProjects.find((p) => p.key === projectKey);
+        if (remoteMatch?.nodeId && remoteMatch.nodeId !== 'self') {
+          setDraftTargetNodeId(remoteMatch.nodeId);
+          setSelectedNewProjectKey(remoteMatch.rawKey ?? projectKey);
+        } else {
+          setDraftTargetNodeId('self');
+          setSelectedNewProjectKey(projectKey);
+        }
+      }
       setActiveView('new');
       setMobileSidebarOpen(false);
       setActiveSessionId(null);
+      setActiveNodeId('self');
       setInspectorOpen(false);
       if (recordHistory) {
         pushNav({ view: 'new', sessionId: null, projectKey: projectKey ?? null });
       }
     },
-    [pushNav, getScrollSnapshot]
+    [mergedProjects, pushNav, getScrollSnapshot]
   );
 
   const openPromptVault = useCallback(
@@ -732,18 +914,81 @@ export default function App() {
     [pushNav, refreshCustomizations, getScrollSnapshot]
   );
 
+  const openButler = useCallback(
+    (recordHistory = true) => {
+      if (activeIdRef.current) {
+        scrollPosBySessionRef.current.set(activeIdRef.current, getScrollSnapshot());
+      }
+      setActiveView('butler');
+      setMobileSidebarOpen(false);
+      setInspectorOpen(false);
+      setSessionSearchOpen(false);
+      void refreshProviderAccountsAndGates();
+      if (recordHistory) {
+        pushNav({ view: 'butler', sessionId: activeIdRef.current });
+      }
+    },
+    [pushNav, refreshProviderAccountsAndGates, getScrollSnapshot]
+  );
+
+  const attachButlerSession = useCallback(
+    async (sessionId: string) => {
+      const prevId = activeIdRef.current;
+      if (prevId && prevId !== sessionId) {
+        sendWs({ type: 'unsubscribe', session_id: prevId });
+      }
+      setActiveSessionId(sessionId);
+      const cachedEntry = getCached(sessionId);
+      const cached = cachedEntry?.detail;
+      if (cached) {
+        setDetail(cached);
+        setApprovals(cached.pendingApprovals);
+        setLastSeq(cached.latestSeq);
+        sendWs({ type: 'subscribe', session_id: sessionId, after_seq: cached.latestSeq });
+      }
+      try {
+        const res = await api.getSession(sessionId, cachedEntry?.etag ?? null);
+        if (!res.notModified) {
+          storeCached(res.detail, res.etag);
+          if (activeIdRef.current !== sessionId) return;
+          setDetail(res.detail);
+          setApprovals(res.detail.pendingApprovals);
+          setLastSeq(res.detail.latestSeq);
+          if (!cached) {
+            sendWs({ type: 'subscribe', session_id: sessionId, after_seq: res.detail.latestSeq });
+          }
+        }
+        void api.attachSession(sessionId).catch(() => undefined);
+      } catch {
+        // ignore if butler session was reset
+      }
+    },
+    [getCached, storeCached, sendWs, setLastSeq]
+  );
+
   const navigateHistory = useCallback(
     (delta: -1 | 1) => {
       const targetIdx = navIdx + delta;
       if (targetIdx < 0 || targetIdx >= navHistory.length) return;
       const entry = navHistory[targetIdx];
       setNavIdx(targetIdx);
-      if (entry.view === 'session' && entry.sessionId) void openSession(entry.sessionId, false);
+      if (entry.view === 'session' && entry.sessionId) {
+        void openSession(entry.sessionId, false, entry.nodeId);
+      }
+      else if (entry.view === 'butler') openButler(false);
       else if (entry.view === 'prompts') openPromptVault(false);
       else if (entry.view === 'customizations') openCustomizations(false);
       else openNewConversation(entry.projectKey ?? undefined, false);
     },
-    [navIdx, navHistory, openSession, openPromptVault, openCustomizations, openNewConversation]
+    [
+      navIdx,
+      navHistory,
+      openSession,
+      openButler,
+      openPromptVault,
+      openCustomizations,
+      openNewConversation,
+    ]
   );
 
   useKeyboardNavigation({
@@ -808,13 +1053,21 @@ export default function App() {
 
   const handleSubmitNewConversation = async () => {
     if ((!prompt.trim() && images.length === 0) || sending) return;
-    const selectable = projects.filter((p) => Boolean(p.path));
+    const targetNodeId = draftTargetNodeId || 'self';
+    const isRemote = targetNodeId !== 'self';
+    const targetNode = isRemote
+      ? fleetNodes.find((n) => n.nodeId === targetNodeId) ?? null
+      : null;
+    const targetProjects = isRemote && targetNode ? targetNode.projects : projects;
+    const selectable = targetProjects.filter((p) => Boolean(p.path));
     const chosen =
-      selectable.find((p) => p.key === selectedNewProjectKey) ??
+      selectable.find(
+        (p) => p.key === selectedNewProjectKey || p.rawKey === selectedNewProjectKey
+      ) ??
       selectable.find((p) => p.name !== 'CLI Project' && p.sessions.length > 0) ??
       selectable.find((p) => p.name !== 'CLI Project') ??
       selectable[0];
-    const cwd = chosen?.path || health?.cliProjectPath || 'default-cli-project';
+    const cwd = chosen?.path || (!isRemote ? health?.cliProjectPath : undefined) || 'default-cli-project';
     if (images.some((img) => img.status === 'processing')) return;
     const text = prompt.trim();
     const prevPrompt = prompt;
@@ -830,23 +1083,44 @@ export default function App() {
     setImages([]);
     setSending(true);
     try {
-      const liveModelOpt = health?.defaultConfigOptions?.find((o) => o.id === 'model');
+      const targetConfigOpts = isRemote
+        ? targetNode?.defaultConfigOptions
+        : health?.defaultConfigOptions;
+      const targetProviders = isRemote ? targetNode?.providers : health?.providers;
+      const targetAvailModels = isRemote ? targetNode?.availableModels : health?.availableModels;
+      const liveModelOpt = targetConfigOpts?.find((o) => o.id === 'model');
+      const selectedProvInfo = targetProviders?.find((p) => p.provider === draftProvider);
       const resolvedModel =
-        draftConfig.model || liveModelOpt?.currentValue || liveModelOpt?.options[0]?.value || undefined;
-      const { session } = await api.createSession({
-        cwd,
-        initialPrompt: text,
-        model: resolvedModel,
-        thoughtLevel:
-          resolvedModel &&
-          modelSupportsThinkingEffort(resolvedModel, health?.availableModels, liveModelOpt)
+        draftProvider === 'antigravity'
+          ? draftConfig.model || liveModelOpt?.currentValue || liveModelOpt?.options[0]?.value || undefined
+          : draftConfig.model ||
+            selectedProvInfo?.defaultModel ||
+            selectedProvInfo?.models?.[0]?.modelId ||
+            undefined;
+      const resolvedThought =
+        draftProvider === 'antigravity'
+          ? resolvedModel &&
+            modelSupportsThinkingEffort(resolvedModel, targetAvailModels, liveModelOpt)
             ? draftConfig.thoughtLevel || undefined
-            : undefined,
-        mode: draftConfig.mode,
-        images: attached,
-      });
+            : undefined
+          : draftProvider === 'claude_code' || draftProvider === 'codex'
+            ? draftConfig.thoughtLevel || undefined
+            : undefined;
+      const { session } = await api.createSession(
+        {
+          cwd,
+          provider: draftProvider,
+          accountId: !isRemote ? draftAccountId || undefined : undefined,
+          initialPrompt: text,
+          model: resolvedModel,
+          thoughtLevel: resolvedThought,
+          mode: draftConfig.mode,
+          images: attached,
+        },
+        targetNodeId
+      );
       void refreshProjects();
-      await openSession(session.id);
+      await openSession(session.id, true, targetNodeId);
     } catch (err) {
       setSending(false);
       // Never lose user's prompt or attached photos on network/403/413 failure
@@ -897,11 +1171,12 @@ export default function App() {
         .health()
         .then((h) => setHealth(h))
         .catch(() => undefined);
+      void refreshFleetNodes();
       showToast(m.errors.syncedAll, 'info');
     } catch (err) {
       showToast(err instanceof Error ? err.message : m.errors.syncFailed);
     }
-  }, [showToast, m.errors.syncedAll, m.errors.syncFailed]);
+  }, [refreshFleetNodes, showToast, m.errors.syncedAll, m.errors.syncFailed]);
 
   const handleSaveSettings = useCallback(
     async (next: HubSettings) => {
@@ -1009,7 +1284,16 @@ export default function App() {
     setSending(true);
     jumpToBottomInstant();
     try {
-      await api.sendPrompt(targetSessionId, text, attached);
+      await api.sendPrompt(targetSessionId, text, attached, activeNodeIdRef.current);
+      if (activeNodeIdRef.current !== 'self') {
+        const latest = await api
+          .getSession(targetSessionId, null, activeNodeIdRef.current)
+          .catch(() => null);
+        if (latest && !latest.notModified && activeIdRef.current === targetSessionId) {
+          storeCached(latest.detail, latest.etag);
+          setDetail(latest.detail);
+        }
+      }
       for (const img of prevImages) {
         if (img.previewUrl) {
           try {
@@ -1043,7 +1327,7 @@ export default function App() {
     if (!activeSessionId) return;
     triggerNativeHaptic('medium');
     try {
-      await api.cancelTurn(activeSessionId);
+      await api.cancelTurn(activeSessionId, activeNodeIdRef.current);
     } catch (err) {
       showToast(err instanceof Error ? err.message : m.errors.stopFailed);
     }
@@ -1064,7 +1348,7 @@ export default function App() {
         : cur
     );
     try {
-      const res = await api.setConfig(activeSessionId, opt.id, value);
+      const res = await api.setConfig(activeSessionId, opt.id, value, activeNodeIdRef.current);
       setDetail((cur) => (cur ? { ...cur, configOptions: res.configOptions } : cur));
     } catch (err) {
       if (prevOpts) {
@@ -1102,11 +1386,16 @@ export default function App() {
     try {
       let latest = prevOpts;
       if (modelChanged) {
-        const res = await api.setConfig(activeSessionId, 'model', modelValue);
+        const res = await api.setConfig(activeSessionId, 'model', modelValue, activeNodeIdRef.current);
         latest = res.configOptions;
       }
       if (effortChanged && effortValue) {
-        const res = await api.setConfig(activeSessionId, 'thought_level', effortValue);
+        const res = await api.setConfig(
+          activeSessionId,
+          'thought_level',
+          effortValue,
+          activeNodeIdRef.current
+        );
         latest = res.configOptions;
       }
       setDetail((cur) => (cur ? { ...cur, configOptions: latest } : cur));
@@ -1119,7 +1408,7 @@ export default function App() {
   const handleApproval = useCallback(
     async (requestId: string, optionId: string | null, cancelled: boolean) => {
       try {
-        await api.respondApproval(requestId, optionId, cancelled);
+        await api.respondApproval(requestId, optionId, cancelled, activeNodeIdRef.current);
         setApprovals((prev) => prev.filter((a) => a.requestId !== requestId));
       } catch (err) {
         showToast(err instanceof Error ? err.message : m.errors.approvalFailed);
@@ -1324,11 +1613,19 @@ export default function App() {
     setMobileSidebarOpen(false);
     setPairModalOpen(true);
   }, []);
+  const handleOpenFleetModal = useCallback(() => {
+    setMobileSidebarOpen(false);
+    setFleetModalOpen(true);
+  }, []);
   const handleCopyPathToast = useCallback(
     () => showToast(m.errors.copiedProjectPath, 'info'),
     [showToast, m.errors.copiedProjectPath]
   );
   const handleSelectSessionCb = useCallback((id: string) => void openSession(id), [openSession]);
+  const handlePrefetchSessionCb = useCallback(
+    (id: string) => prefetchSession(id, sessionNodeMap.get(id)?.nodeId),
+    [prefetchSession, sessionNodeMap]
+  );
   const handleOpenMobileSidebar = useCallback(() => {
     triggerNativeHaptic('light');
     setMobileSidebarOpen(true);
@@ -1455,20 +1752,30 @@ export default function App() {
       ? Math.min(100, Math.round((detail.summary.contextUsed / detail.summary.contextLimit) * 100))
       : null;
 
+  const activeRemoteNodeLabel =
+    activeNodeId !== 'self'
+      ? fleetNodes.find((n) => n.nodeId === activeNodeId)?.label ?? activeNodeId
+      : null;
+
   const sidebarNode = (
     <Sidebar
-      projects={projects}
+      projects={mergedProjects}
       health={health}
+      fleetNodes={fleetNodes}
+      selectedNodeFilter={sidebarNodeFilter}
+      onSelectNodeFilter={setSidebarNodeFilter}
       activeView={activeView}
       activeSessionId={activeSessionId}
       savedPromptsCount={savedPrompts.length}
+      pendingGatesCount={pendingGatesCount}
       wsConnected={wsConnected}
       onToggleDesktopSidebar={handleToggleDesktopSidebar}
       onOpenNewConversation={openNewConversation}
+      onOpenButler={openButler}
       onOpenPromptVault={openPromptVault}
       onOpenCustomizations={openCustomizations}
       onSelectSession={handleSelectSessionCb}
-      onPrefetchSession={prefetchSession}
+      onPrefetchSession={handlePrefetchSessionCb}
       onPinProject={handlePinProject}
       onUnpinProject={handleUnpinProject}
       onCopyPath={handleCopyPathToast}
@@ -1476,6 +1783,7 @@ export default function App() {
       onOpenCommandPalette={handleOpenCommandPalette}
       onOpenSettings={handleOpenSettingsGeneral}
       onOpenPairModal={handleOpenPairModal}
+      onOpenFleetModal={handleOpenFleetModal}
     />
   );
 
@@ -1561,6 +1869,7 @@ export default function App() {
         <TopBar
           activeView={activeView}
           summary={detail?.summary ?? null}
+          activeNodeLabel={activeRemoteNodeLabel}
           userDisplayName={health?.userDisplayName}
           changedFilesCount={fileChanges.length}
           scrolled={activeView === 'session' && scrolledFromTop}
@@ -1643,6 +1952,13 @@ export default function App() {
               <NewConversationView
                 projects={projects}
                 health={health}
+                fleetNodes={fleetNodes}
+                selectedNodeId={draftTargetNodeId}
+                onSelectNodeId={(nid) => {
+                  setDraftTargetNodeId(nid);
+                  setSelectedNewProjectKey(null);
+                }}
+                onOpenFleetModal={handleOpenFleetModal}
                 selectedProjectKey={selectedNewProjectKey}
                 onSelectProjectKey={setSelectedNewProjectKey}
                 prompt={prompt}
@@ -1655,6 +1971,11 @@ export default function App() {
                 savedPrompts={savedPrompts}
                 defaultMode={settings.defaultMode}
                 enterToSend={settings.enterToSend}
+                selectedProvider={draftProvider}
+                onSelectProvider={setDraftProvider}
+                providerAccounts={providerAccounts}
+                selectedAccountId={draftAccountId}
+                onSelectAccountId={setDraftAccountId}
                 draftConfig={draftConfig}
                 onDraftConfigChange={updateDraftConfig}
                 creating={sending}
@@ -1664,6 +1985,41 @@ export default function App() {
                 onOpenPromptVault={openPromptVault}
                 onOpenUsage={() => openSettings('models')}
               />
+            ) : activeView === 'butler' ? (
+              <Suspense
+                fallback={
+                  <div className="flex h-full items-center justify-center text-[13px] text-[var(--ink-muted)]">
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    {m.butler.title}
+                  </div>
+                }
+              >
+                <ButlerView
+                  health={health}
+                  projects={projects}
+                  fleetNodes={fleetNodes}
+                  providerAccounts={providerAccounts}
+                  butlerDetail={detail}
+                  butlerTurns={turns}
+                  butlerLiveTools={liveToolsList}
+                  butlerStreamThought={streamThought}
+                  butlerStreamText={streamText}
+                  butlerIsRunning={isRunning}
+                  butlerApprovals={approvals}
+                  scrollContainerRef={scrollContainerRef}
+                  autoExpandActive={settings.autoExpandActive}
+                  showThoughtsByDefault={settings.showThoughtsByDefault}
+                  onAttachButlerSession={(sid) => void attachButlerSession(sid)}
+                  onSelectSession={handleSelectSessionCb}
+                  onRespondApproval={handleApproval}
+                  onCancelButler={() => void handleCancel()}
+                  onRefreshProjects={async () => {
+                    await refreshProjects();
+                    await refreshProviderAccountsAndGates();
+                  }}
+                  onToast={showToast}
+                />
+              </Suspense>
             ) : activeView === 'prompts' ? (
               <Suspense
                 fallback={
@@ -1861,7 +2217,7 @@ export default function App() {
         {commandOpen && (
           <CommandPalette
             open={commandOpen}
-            projects={projects}
+            projects={mergedProjects}
             skills={mergedSlashCommands}
             savedPrompts={savedPrompts}
             theme={theme}
@@ -1908,6 +2264,17 @@ export default function App() {
 
         {pairModalOpen && (
           <MobilePairModal open={pairModalOpen} onClose={() => setPairModalOpen(false)} />
+        )}
+
+        {fleetModalOpen && (
+          <FleetModal
+            open={fleetModalOpen}
+            health={health}
+            onClose={() => setFleetModalOpen(false)}
+            onToast={showToast}
+            onAccountsChanged={() => void refreshProviderAccountsAndGates()}
+            onFleetChanged={() => void refreshFleetNodes()}
+          />
         )}
 
         {previewFilePath && (

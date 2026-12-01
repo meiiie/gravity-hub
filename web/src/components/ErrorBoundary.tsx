@@ -13,6 +13,18 @@ interface State {
   message: string;
 }
 
+const STALE_CHUNK_RELOAD_KEY = 'gh-stale-chunk-reload-at';
+
+function isDynamicImportError(message: string): boolean {
+  const lower = message.toLowerCase();
+  return (
+    lower.includes('failed to fetch dynamically imported module') ||
+    lower.includes('importing a module script failed') ||
+    lower.includes('error loading dynamically imported module') ||
+    lower.includes('loading chunk')
+  );
+}
+
 /**
  * Granular React 19 Error Boundary that isolates render failures without crashing GravityHub.
  */
@@ -33,6 +45,13 @@ export class ErrorBoundary extends Component<Props, State> {
       error,
       info.componentStack
     );
+    if (isDynamicImportError(error.message || '')) {
+      const last = Number(sessionStorage.getItem(STALE_CHUNK_RELOAD_KEY) || '0');
+      if (Date.now() - last > 15_000) {
+        sessionStorage.setItem(STALE_CHUNK_RELOAD_KEY, String(Date.now()));
+        window.location.reload();
+      }
+    }
   }
 
   componentDidUpdate(prevProps: Props): void {
@@ -57,7 +76,13 @@ export class ErrorBoundary extends Component<Props, State> {
         </p>
         <button
           type="button"
-          onClick={() => this.setState({ hasError: false, message: '' })}
+          onClick={() => {
+            if (isDynamicImportError(this.state.message)) {
+              window.location.reload();
+              return;
+            }
+            this.setState({ hasError: false, message: '' });
+          }}
           className="gh-pressable inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[12px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
         >
           <RotateCcw className="h-3.5 w-3.5" />

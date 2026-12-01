@@ -1108,7 +1108,15 @@ export const InspectorDrawer = memo(function InspectorDrawer({
                     ? m.inspector.originApp
                     : summary.origin === 'antigravity_cli'
                       ? m.inspector.originCli
-                      : m.inspector.originAcp}
+                      : summary.origin === 'claude_code'
+                        ? 'Claude Code'
+                        : summary.origin === 'codex'
+                          ? 'Codex'
+                          : summary.origin === 'open_code'
+                            ? 'OpenCode'
+                            : summary.origin === 'neko_core'
+                              ? 'Neko Core'
+                              : m.inspector.originAcp}
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-2">

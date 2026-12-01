@@ -4,10 +4,47 @@ pub use path::{NormalizedWorkspace, normalize_workspace_path};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum ProviderKind {
+    #[default]
     Antigravity,
+    ClaudeCode,
+    Codex,
+    OpenCode,
+    NekoCore,
+}
+
+impl ProviderKind {
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::Antigravity => "Antigravity",
+            Self::ClaudeCode => "Claude Code",
+            Self::Codex => "Codex",
+            Self::OpenCode => "OpenCode",
+            Self::NekoCore => "Neko Core",
+        }
+    }
+
+    pub fn short_badge(self) -> &'static str {
+        match self {
+            Self::Antigravity => "AGY",
+            Self::ClaudeCode => "CC",
+            Self::Codex => "CX",
+            Self::OpenCode => "OC",
+            Self::NekoCore => "NK",
+        }
+    }
+
+    pub fn default_origin(self) -> SessionOrigin {
+        match self {
+            Self::Antigravity => SessionOrigin::AntigravityAcp,
+            Self::ClaudeCode => SessionOrigin::ClaudeCode,
+            Self::Codex => SessionOrigin::Codex,
+            Self::OpenCode => SessionOrigin::OpenCode,
+            Self::NekoCore => SessionOrigin::NekoCore,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -16,6 +53,10 @@ pub enum SessionOrigin {
     AntigravityApp,
     AntigravityCli,
     AntigravityAcp,
+    ClaudeCode,
+    Codex,
+    OpenCode,
+    NekoCore,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -81,6 +122,20 @@ pub struct SessionSummary {
     pub has_background_tasks: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub background_tasks: Vec<BackgroundTaskInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role_label: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_butler: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -349,12 +404,41 @@ pub struct PromptImageAttachment {
     pub data_base64: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorktreeMode {
+    #[default]
+    Auto,
+    Isolated,
+    Shared,
+    ReadOnly,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ButlerAutonomyLevel {
+    #[default]
+    Supervised,
+    AutoMergeLocal,
+    Sandbox,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateSessionRequest {
     pub cwd: String,
     #[serde(default)]
     pub provider: Option<ProviderKind>,
+    #[serde(default)]
+    pub account_id: Option<String>,
+    #[serde(default)]
+    pub worktree_mode: Option<WorktreeMode>,
+    #[serde(default)]
+    pub parent_session_id: Option<String>,
+    #[serde(default)]
+    pub role_label: Option<String>,
+    #[serde(default)]
+    pub is_butler: bool,
     #[serde(default)]
     pub initial_prompt: Option<String>,
     #[serde(default)]
@@ -383,12 +467,262 @@ pub struct AccountTierInfo {
     pub upgrade_uri: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderStatusInfo {
+    pub provider: ProviderKind,
+    pub name: String,
+    pub badge: String,
+    pub available: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binary_path: Option<String>,
+    #[serde(default)]
+    pub supports_images: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub models: Vec<AvailableModelInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PeerNodeConfig {
+    pub id: String,
+    pub label: String,
+    pub origin: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine_group: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_email: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accent_hex: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PeerNodeStatus {
+    pub id: String,
+    pub is_self: bool,
+    pub label: String,
+    pub origin: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine_group: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_email: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tier_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accent_hex: Option<String>,
+    pub online: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latency_ms: Option<u64>,
+    pub active_sessions: usize,
+    pub total_sessions: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub providers: Vec<ProviderStatusInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calls_5h: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_5h_pct: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_7d_pct: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FleetStatusResponse {
+    pub self_node: PeerNodeStatus,
+    pub peers: Vec<PeerNodeStatus>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FleetNodeProjects {
+    pub node_id: String,
+    pub label: String,
+    pub is_self: bool,
+    pub online: bool,
+    pub origin: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hostname: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latency_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub projects: Vec<ProjectGroup>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub providers: Vec<ProviderStatusInfo>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub default_config_options: Vec<ConfigOption>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub available_models: Vec<AvailableModelInfo>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FleetProjectsResponse {
+    pub nodes: Vec<FleetNodeProjects>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedAntigravityAccount {
+    pub id: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tier_name: Option<String>,
+    pub active: bool,
+    pub saved_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderAccount {
+    pub id: String,
+    pub provider: ProviderKind,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_dir: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_name: Option<String>,
+    pub active: bool,
+    pub is_default: bool,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BusMessage {
+    pub id: String,
+    pub from_session_id: String,
+    pub from_label: String,
+    pub from_provider: ProviderKind,
+    pub to_session_id: String,
+    pub to_label: String,
+    pub to_provider: ProviderKind,
+    pub kind: String,
+    pub text: String,
+    pub hop_count: u32,
+    pub status: String,
+    pub created_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GateDiffSummary {
+    pub files_changed: usize,
+    pub insertions: usize,
+    pub deletions: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalGate {
+    pub id: String,
+    pub session_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worker_session_id: Option<String>,
+    pub title: String,
+    pub summary: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_repo_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diff_summary: Option<GateDiffSummary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checks_summary: Option<String>,
+    pub status: String,
+    pub created_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution_note: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ButlerConfig {
+    pub enabled: bool,
+    pub provider: ProviderKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thought_level: Option<String>,
+    pub autonomy_level: ButlerAutonomyLevel,
+    pub worktree_policy: WorktreeMode,
+    pub max_cross_hops: u32,
+    pub max_parallel_workers: u32,
+    pub instructions_md: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub butler_session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_cwd: Option<String>,
+}
+
+impl Default for ButlerConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            provider: ProviderKind::Antigravity,
+            account_id: None,
+            model: None,
+            thought_level: Some("high".to_string()),
+            autonomy_level: ButlerAutonomyLevel::Supervised,
+            worktree_policy: WorktreeMode::Isolated,
+            max_cross_hops: 6,
+            max_parallel_workers: 3,
+            instructions_md: "Vai trò Quản gia (Butler):\n- Điều phối các worker trên Antigravity, Claude Code, Codex, OpenCode, Neko Core.\n- Khi có từ 2 worker cùng sửa code trên Git repo, bắt buộc tách git worktree độc lập.\n- Luôn chạy kiểm thử trên nhánh tích hợp và gửi cổng duyệt (Gate) kèm tóm tắt diff + kết quả test trước khi merge vào nhánh chính.".to_string(),
+            butler_session_id: None,
+            default_cwd: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ButlerStatusResponse {
+    pub config: ButlerConfig,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub butler_session: Option<SessionSummary>,
+    pub workers: Vec<SessionSummary>,
+    pub pending_gates: Vec<ApprovalGate>,
+    pub recent_gates: Vec<ApprovalGate>,
+    pub recent_messages: Vec<BusMessage>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HubHealthResponse {
     pub status: String,
     pub version: String,
     pub hostname: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_email: Option<String>,
     pub agy_available: bool,
     pub agy_version: Option<String>,
     pub active_sessions: usize,
@@ -404,6 +738,8 @@ pub struct HubHealthResponse {
     pub available_models: Vec<AvailableModelInfo>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub default_config_options: Vec<ConfigOption>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub providers: Vec<ProviderStatusInfo>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

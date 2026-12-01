@@ -3,8 +3,15 @@ import { ChevronRight, Copy, Folder, MoreVertical, Plus, Terminal, Trash2 } from
 import { formatRelativeTime } from '../../domain/turn-grouping';
 import { useI18n } from '../../i18n';
 import { copyTextUniversal } from '../../lib/nativeBridge';
-import type { ProjectGroup } from '../../types';
+import type { ProjectGroup, ProviderKind } from '../../types';
 import { StatusGlyph } from '../StatusGlyph';
+
+const PROVIDER_BADGE: Partial<Record<ProviderKind, { code: string; label: string }>> = {
+  claude_code: { code: 'CC', label: 'Claude Code' },
+  codex: { code: 'CX', label: 'Codex' },
+  open_code: { code: 'OC', label: 'OpenCode' },
+  neko_core: { code: 'NK', label: 'Neko Core' },
+};
 
 export const ProjectGroupRow = memo(function ProjectGroupRow({
   group,
@@ -63,6 +70,14 @@ export const ProjectGroupRow = memo(function ProjectGroupRow({
           <span className="truncate font-normal text-[var(--ink-muted)] transition-colors duration-150 group-hover:text-[var(--ink-primary)]">
             {group.name}
           </span>
+          {group.nodeId && group.nodeId !== 'self' && group.nodeLabel && (
+            <span
+              title={group.nodeLabel}
+              className="shrink-0 max-w-[74px] truncate rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-1 py-[1px] text-[9.5px] font-medium text-[var(--ink-muted)]"
+            >
+              {group.nodeLabel}
+            </span>
+          )}
           {isCollapsed && (
             <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-[11px] tabular-nums text-[var(--ink-muted)]/80">
               {group.sessions.length > 0 && <span>{group.sessions.length}</span>}
@@ -200,6 +215,14 @@ export const ProjectGroupRow = memo(function ProjectGroupRow({
                     }`}
                   >
                     <span className="min-w-0 flex-1 truncate">{s.title}</span>
+                    {PROVIDER_BADGE[s.provider] && (
+                      <span
+                        title={PROVIDER_BADGE[s.provider]?.label}
+                        className="shrink-0 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-1 py-[1px] font-mono text-[9.5px] font-semibold tracking-tight text-[var(--ink-muted)]"
+                      >
+                        {PROVIDER_BADGE[s.provider]?.code}
+                      </span>
+                    )}
                     {isActive ? (
                       <StatusGlyph status={s.status} />
                     ) : s.hasBackgroundTasks ? (

@@ -105,6 +105,11 @@ export const Composer = memo(function Composer({
   const [historyIdx, setHistoryIdx] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
   const [formFocused, setFormFocused] = useState(false);
+  const [openPopovers, setOpenPopovers] = useState({ model: false, mode: false, prompts: false });
+  const anyPopoverOpen = openPopovers.model || openPopovers.mode || openPopovers.prompts;
+  const anyPopoverOpenRef = useRef(false);
+  anyPopoverOpenRef.current = anyPopoverOpen;
+  const toolbarPressGuardRef = useRef(0);
   const [isCompactViewport, setIsCompactViewport] = useState(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
       ? window.matchMedia('(max-width: 639px)').matches
@@ -214,6 +219,7 @@ export const Composer = memo(function Composer({
     isCompactViewport &&
     !embedded &&
     !formFocused &&
+    !anyPopoverOpen &&
     prompt.length === 0 &&
     images.length === 0 &&
     !listening;
@@ -332,13 +338,15 @@ export const Composer = memo(function Composer({
           const formEl = e.currentTarget;
           const nextTarget = e.relatedTarget as Node | null;
           if (nextTarget && formEl.contains(nextTarget)) return;
+          if (anyPopoverOpenRef.current || Date.now() < toolbarPressGuardRef.current) return;
           if (blurTimerRef.current !== null) window.clearTimeout(blurTimerRef.current);
           blurTimerRef.current = window.setTimeout(() => {
             blurTimerRef.current = null;
+            if (anyPopoverOpenRef.current || Date.now() < toolbarPressGuardRef.current) return;
             if (!formEl.contains(document.activeElement)) {
               setFormFocused(false);
             }
-          }, isCompactViewport ? 45 : 120);
+          }, isCompactViewport ? 160 : 120);
         }}
         onSubmit={(e) => {
           e.preventDefault();
@@ -599,6 +607,16 @@ export const Composer = memo(function Composer({
         <div
           className="gh-composer-toolbar-collapse sm:block"
           data-expanded={mobileCollapsed ? 'false' : 'true'}
+          onPointerDownCapture={() => {
+            // On iOS Safari/WKWebView, tapping a toolbar button blurs <textarea> with relatedTarget=null.
+            // Guard against premature collapse so Model / Permissions / Prompts taps always register.
+            toolbarPressGuardRef.current = Date.now() + 650;
+            if (blurTimerRef.current !== null) {
+              window.clearTimeout(blurTimerRef.current);
+              blurTimerRef.current = null;
+            }
+            setFormFocused(true);
+          }}
         >
           <div>
             <div className="flex min-w-0 items-center justify-between gap-1.5 px-2.5 pb-2.5 pt-1 sm:px-2 sm:pb-2 sm:pt-0.5">
@@ -621,6 +639,9 @@ export const Composer = memo(function Composer({
                     window.requestAnimationFrame(() => textareaRef.current?.focus());
                   }}
                   onOpenVault={onOpenPromptVault}
+                  onOpenChange={(isOpen) =>
+                    setOpenPopovers((prev) => (prev.prompts === isOpen ? prev : { ...prev, prompts: isOpen }))
+                  }
                 />
               )}
 
@@ -636,6 +657,9 @@ export const Composer = memo(function Composer({
                   }
                   onSelectModelAndEffort={onSelectModelAndEffort}
                   onOpenUsageInspector={onOpenUsageInspector}
+                  onOpenChange={(isOpen) =>
+                    setOpenPopovers((prev) => (prev.model === isOpen ? prev : { ...prev, model: isOpen }))
+                  }
                 />
               ) : (
                 <span className="inline-flex min-h-[32px] sm:min-h-[28px] items-center rounded-full px-2.5 text-[12.5px] sm:text-[12px] text-[var(--ink-muted)] animate-pulse">
@@ -650,6 +674,9 @@ export const Composer = memo(function Composer({
                   option={modeOption}
                   defaultMode={defaultMode}
                   onSelect={(val) => onConfigChange(modeOption, val)}
+                  onOpenChange={(isOpen) =>
+                    setOpenPopovers((prev) => (prev.mode === isOpen ? prev : { ...prev, mode: isOpen }))
+                  }
                 />
               )}
 

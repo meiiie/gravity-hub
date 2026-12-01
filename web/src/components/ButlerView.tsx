@@ -1,0 +1,1066 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Bot,
+  Check,
+  ChevronDown,
+  Folder,
+  GitBranch,
+  Layers,
+  Loader2,
+  MessageSquare,
+  Plus,
+  RotateCcw,
+  Send,
+  Settings2,
+  ShieldCheck,
+  Square,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { api } from '../api';
+import type { ConversationTurn } from '../domain/turn-grouping';
+import { useDismissible } from '../hooks/useDismissible';
+import { useI18n } from '../i18n';
+import type {
+  ApprovalGate,
+  ApprovalRequest,
+  ButlerAutonomyLevel,
+  ButlerConfig,
+  ButlerStatusResponse,
+  FleetNodeProjects,
+  HubHealthResponse,
+  ProjectGroup,
+  ProviderAccount,
+  ProviderKind,
+  SessionDetail,
+  ToolCallInfo,
+  WorktreeMode,
+} from '../types';
+import { StatusGlyph } from './StatusGlyph';
+import { TurnTimeline } from './TurnTimeline';
+
+const PROVIDER_SHORT: Record<ProviderKind, string> = {
+  antigravity: 'AGY',
+  claude_code: 'CC',
+  codex: 'CX',
+  open_code: 'OC',
+  neko_core: 'NK',
+};
+
+const PROVIDER_LABEL: Record<ProviderKind, string> = {
+  antigravity: 'Antigravity',
+  claude_code: 'Claude Code',
+  codex: 'Codex',
+  open_code: 'OpenCode',
+  neko_core: 'Neko Core',
+};
+
+const QUICK_INTENTS_VI = [
+  'Kiểm tra tất cả phiên đang chạy trên 5 harness và tóm tắt tiến độ giúp tôi.',
+  'Chia nhỏ tính năng mới cho Claude Code và Codex làm song song trên 2 git worktree riêng, test xanh rồi báo tôi duyệt.',
+  'Rà soát dự án hiện tại, liệt kê các điểm cần sửa ưu tiên cao nhất và đề xuất phân công harness.',
+];
+
+const QUICK_INTENTS_EN = [
+  'Inspect all active sessions across the 5 harnesses and summarize current progress.',
+  'Split this task between Claude Code and Codex in isolated git worktrees, run checks, then request my approval.',
+  'Audit the active project, list top-priority issues, and propose a multi-harness plan.',
+];
+
+export function ButlerView({
+  health,
+  projects,
+  fleetNodes,
+  providerAccounts,
+  butlerDetail,
+  butlerTurns,
+  butlerLiveTools,
+  butlerStreamThought,
+  butlerStreamText,
+  butlerIsRunning,
+  butlerApprovals,
+  scrollContainerRef,
+  autoExpandActive,
+  showThoughtsByDefault,
+  onAttachButlerSession,
+  onSelectSession,
+  onRespondApproval,
+  onCancelButler,
+  onRefreshProjects,
+  onToast,
+}: {
+  health: HubHealthResponse | null;
+  projects: ProjectGroup[];
+  fleetNodes?: FleetNodeProjects[];
+  providerAccounts: ProviderAccount[];
+  butlerDetail: SessionDetail | null;
+  butlerTurns: ConversationTurn[];
+  butlerLiveTools: ToolCallInfo[];
+  butlerStreamThought: string;
+  butlerStreamText: string;
+  butlerIsRunning: boolean;
+  butlerApprovals: ApprovalRequest[];
+  scrollContainerRef: React.RefObject<HTMLDivElement | null>;
+  autoExpandActive: boolean;
+  showThoughtsByDefault: boolean;
+  onAttachButlerSession: (sessionId: string) => void;
+  onSelectSession: (sessionId: string) => void;
+  onRespondApproval: (requestId: string, optionId: string | null, cancelled: boolean) => void;
+  onCancelButler: () => void;
+  onRefreshProjects: () => Promise<void>;
+  onToast: (msg: string, kind?: 'info' | 'error') => void;
+}) {
+  const { locale, m } = useI18n();
+  const [status, setStatus] = useState<ButlerStatusResponse | null>(null);
+  const [config, setConfig] = useState<ButlerConfig | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [savingCfg, setSavingCfg] = useState(false);
+
+  // Calm popovers (hidden by default — Orca Bot chat-first workspace)
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [activityOpen, setActivityOpen] = useState(false);
+  const [harnessMenuOpen, setHarnessMenuOpen] = useState(false);
+  const [spawnOpen, setSpawnOpen] = useState(false);
+  const [crossOpen, setCrossOpen] = useState(false);
+
+  const harnessMenuRef = useRef<HTMLDivElement | null>(null);
+  const closeHarnessMenu = useCallback(() => setHarnessMenuOpen(false), []);
+  useDismissible(harnessMenuOpen, closeHarnessMenu, harnessMenuRef);
+
+  // Composer state
+  const [butlerInput, setButlerInput] = useState('');
+  const [sendingButler, setSendingButler] = useState(false);
+  const [selectedCwd, setSelectedCwd] = useState<string>('');
+
+  // Quick Worker Dispatch form
+  const [spawnNodeId, setSpawnNodeId] = useState<string>('self');
+  const [spawnProvider, setSpawnProvider] = useState<ProviderKind>('claude_code');
+  const [spawnAccountId, setSpawnAccountId] = useState<string>('');
+  const [spawnRole, setSpawnRole] = useState('');
+  const [spawnPrompt, setSpawnPrompt] = useState('');
+  const [spawning, setSpawning] = useState(false);
+
+  // Quick Cross-Harness Send form
+  const [crossTargetId, setCrossTargetId] = useState('');
+  const [crossText, setCrossText] = useState('');
+  const [sendingCross, setSendingCross] = useState(false);
+
+  // Gate actions
+  const [busyGateId, setBusyGateId] = useState<string | null>(null);
+  const [gateFeedback, setGateFeedback] = useState<Record<string, string>>({});
+
+  const selectableProjects = useMemo(() => projects.filter((p) => Boolean(p.path)), [projects]);
+
+  const loadButler = useCallback(async () => {
+    try {
+      const data = await api.getButler();
+      setStatus(data);
+      setConfig((prev) => prev ?? data.config);
+      setSelectedCwd((cur) => cur || data.config.defaultCwd || selectableProjects[0]?.path || '');
+      if (data.butlerSession?.id) {
+        onAttachButlerSession(data.butlerSession.id);
+      }
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to load Butler', 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [onToast, selectableProjects, onAttachButlerSession]);
+
+  useEffect(() => {
+    void loadButler();
+  }, [loadButler]);
+
+  const providers = useMemo(() => {
+    const live = health?.providers;
+    if (live && live.length > 0) return live;
+    return (['antigravity', 'claude_code', 'codex', 'open_code', 'neko_core'] as ProviderKind[]).map(
+      (p) => ({
+        provider: p,
+        name: PROVIDER_LABEL[p],
+        badge: PROVIDER_SHORT[p],
+        available: p === 'antigravity',
+      })
+    );
+  }, [health?.providers]);
+
+  const accountsForButler = useMemo(
+    () => providerAccounts.filter((a) => a.provider === (config?.provider ?? 'antigravity')),
+    [providerAccounts, config?.provider]
+  );
+
+  const accountsForSpawn = useMemo(
+    () => providerAccounts.filter((a) => a.provider === spawnProvider),
+    [providerAccounts, spawnProvider]
+  );
+
+  const allSessions = useMemo(() => {
+    const list = projects.flatMap((g) => g.sessions);
+    list.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+    return list.slice(0, 40);
+  }, [projects]);
+
+  const persistConfig = useCallback(
+    async (next: ButlerConfig) => {
+      setConfig(next);
+      setSavingCfg(true);
+      try {
+        const res = await api.updateButler(next);
+        setConfig(res.config);
+        setStatus((cur) => (cur ? { ...cur, config: res.config } : cur));
+      } catch (err) {
+        onToast(err instanceof Error ? err.message : 'Failed to update Butler', 'error');
+      } finally {
+        setSavingCfg(false);
+      }
+    },
+    [onToast]
+  );
+
+  const sendTextToButler = async (text: string, resetSession = false) => {
+    const trimmed = text.trim();
+    if (!trimmed || sendingButler) return;
+    setSendingButler(true);
+    setButlerInput('');
+    try {
+      const res = await api.sendButlerMessage({
+        text: trimmed,
+        cwd: selectedCwd || selectableProjects[0]?.path || undefined,
+        resetSession,
+      });
+      onAttachButlerSession(res.session.id);
+      await Promise.all([loadButler(), onRefreshProjects()]);
+    } catch (err) {
+      setButlerInput((cur) => cur || trimmed);
+      onToast(err instanceof Error ? err.message : 'Failed to send to Butler', 'error');
+    } finally {
+      setSendingButler(false);
+    }
+  };
+
+  const handleSendToButler = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await sendTextToButler(butlerInput);
+  };
+
+  const handleResetButlerThread = async () => {
+    if (!config) return;
+    await persistConfig({ ...config, butlerSessionId: undefined });
+    setSettingsOpen(false);
+    onToast(m.butler.newThread, 'info');
+  };
+
+  const handleSpawnWorker = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!spawnPrompt.trim() || spawning) return;
+    const cwd = selectedCwd || selectableProjects[0]?.path || '.';
+    setSpawning(true);
+    try {
+      const targetNode = (fleetNodes ?? []).find((n) => n.nodeId === spawnNodeId);
+      const effectiveCwd =
+        spawnNodeId !== 'self' && targetNode
+          ? targetNode.projects.find((p) => Boolean(p.path))?.path || cwd
+          : cwd;
+      const res = await api.busSpawn({
+        cwd: effectiveCwd,
+        targetNodeId: spawnNodeId !== 'self' ? spawnNodeId : undefined,
+        provider: spawnProvider,
+        accountId: spawnNodeId === 'self' ? spawnAccountId || undefined : undefined,
+        worktreeMode: config?.worktreePolicy ?? 'isolated',
+        roleLabel: spawnRole.trim() || undefined,
+        prompt: spawnPrompt.trim(),
+      });
+      setSpawnPrompt('');
+      setSpawnRole('');
+      setSpawnOpen(false);
+      setActivityOpen(true);
+      await Promise.all([loadButler(), onRefreshProjects()]);
+      onToast(
+        `${res.session.roleLabel || res.session.title} (${PROVIDER_SHORT[res.session.provider]})`,
+        'info'
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Spawn failed', 'error');
+    } finally {
+      setSpawning(false);
+    }
+  };
+
+  const handleSendCross = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!crossTargetId || !crossText.trim() || sendingCross) return;
+    setSendingCross(true);
+    try {
+      await api.busSend({
+        fromSessionId: status?.butlerSession?.id,
+        toSessionId: crossTargetId,
+        text: crossText.trim(),
+      });
+      setCrossText('');
+      setCrossOpen(false);
+      setActivityOpen(true);
+      await loadButler();
+      onToast(m.common.saved, 'info');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Cross-harness send failed', 'error');
+    } finally {
+      setSendingCross(false);
+    }
+  };
+
+  const handleApproveGate = async (gate: ApprovalGate) => {
+    setBusyGateId(gate.id);
+    try {
+      const res = await api.approveGate(gate.id);
+      await Promise.all([loadButler(), onRefreshProjects()]);
+      onToast(res.message || m.common.saved, 'info');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Merge failed', 'error');
+    } finally {
+      setBusyGateId(null);
+    }
+  };
+
+  const handleRejectGate = async (gate: ApprovalGate, discardWorktree: boolean) => {
+    setBusyGateId(gate.id);
+    try {
+      const note = gateFeedback[gate.id]?.trim() || undefined;
+      await api.rejectGate(gate.id, { note, discardWorktree });
+      setGateFeedback((prev) => ({ ...prev, [gate.id]: '' }));
+      await loadButler();
+      onToast(m.common.saved, 'info');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Gate update failed', 'error');
+    } finally {
+      setBusyGateId(null);
+    }
+  };
+
+  if (loading && !config) {
+    return (
+      <div className="flex h-full items-center justify-center text-[13px] text-[var(--ink-muted)]">
+        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+        {m.butler.title}
+      </div>
+    );
+  }
+
+  const activeCfg = config!;
+  const pendingGates = status?.pendingGates ?? [];
+  const workers = status?.workers ?? [];
+  const recentMessages = status?.recentMessages ?? [];
+  const activityCount = workers.length + recentMessages.length;
+  const hasLiveButlerChat = Boolean(
+    status?.butlerSession &&
+      butlerDetail &&
+      butlerDetail.summary.id === status.butlerSession.id &&
+      (butlerTurns.length > 0 || butlerIsRunning || sendingButler)
+  );
+  const policyTag =
+    activeCfg.worktreePolicy === 'isolated'
+      ? m.butler.worktreeIsolated
+      : activeCfg.worktreePolicy === 'auto'
+        ? m.butler.worktreeAuto
+        : m.butler.worktreeShared;
+  const quickIntents = locale === 'vi' ? QUICK_INTENTS_VI : QUICK_INTENTS_EN;
+
+  return (
+    <div
+      data-butler-view
+      className="mx-auto flex h-full w-full max-w-[760px] flex-col pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+    >
+      {/* Compact 1-Line Orca-Style Bot Top Strip */}
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)]">
+            <Bot className="h-3.5 w-3.5 text-[var(--ink-primary)]" />
+          </div>
+
+          {/* 1-Click Harness Switcher Popover */}
+          <div ref={harnessMenuRef} className="relative">
+            <button
+              type="button"
+              data-butler-harness-trigger
+              onClick={() => setHarnessMenuOpen((v) => !v)}
+              className="gh-pressable-subtle inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[13.5px] font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+            >
+              <span>{PROVIDER_LABEL[activeCfg.provider]}</span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 text-[var(--ink-muted)] transition-transform duration-150 ${
+                  harnessMenuOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {harnessMenuOpen && (
+              <div
+                data-butler-harnesses
+                className="gh-popover-down absolute left-0 top-full mt-1.5 z-40 w-56 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-1.5 shadow-[var(--shadow-popover)] space-y-0.5"
+              >
+                {providers.map((prov) => {
+                  const selected = prov.provider === activeCfg.provider;
+                  return (
+                    <button
+                      key={prov.provider}
+                      type="button"
+                      disabled={!prov.available}
+                      onClick={() => {
+                        setHarnessMenuOpen(false);
+                        void persistConfig({
+                          ...activeCfg,
+                          provider: prov.provider,
+                          accountId: undefined,
+                        });
+                      }}
+                      className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[12.5px] transition-colors ${
+                        selected
+                          ? 'bg-[var(--bg-active)] font-medium text-[var(--ink-primary)]'
+                          : prov.available
+                            ? 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+                            : 'text-[var(--ink-muted)]/40 cursor-not-allowed'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            prov.available
+                              ? 'bg-[var(--status-online-dot)]'
+                              : 'bg-[var(--ink-muted)]/35'
+                          }`}
+                        />
+                        <span>{prov.name}</span>
+                      </span>
+                      {selected && <Check className="h-3.5 w-3.5 text-[var(--ink-primary)]" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <span className="hidden sm:inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] px-2 py-0.5 text-[11px] text-[var(--ink-muted)]">
+            <GitBranch className="h-3 w-3" />
+            <span>{policyTag}</span>
+          </span>
+        </div>
+
+        {/* Right Compact Controls: Activity Pill + Settings Gear */}
+        <div className="flex shrink-0 items-center gap-1">
+          {activityCount > 0 && (
+            <button
+              type="button"
+              data-butler-activity-toggle
+              onClick={() => setActivityOpen((v) => !v)}
+              className={`gh-pressable inline-flex h-7 items-center gap-1.5 rounded-lg border px-2 text-[11.5px] font-medium tabular-nums transition-colors ${
+                activityOpen
+                  ? 'border-[var(--border-strong)] bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                  : 'border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]'
+              }`}
+            >
+              <Layers className="h-3 w-3" />
+              <span>{activityCount}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            data-butler-settings-toggle
+            onClick={() => setSettingsOpen((v) => !v)}
+            title={m.butler.rulesToggle}
+            aria-label={m.butler.rulesToggle}
+            className={`gh-pressable inline-flex h-7 items-center gap-1.5 rounded-lg border px-2 text-[11.5px] font-medium transition-colors ${
+              settingsOpen
+                ? 'border-[var(--border-strong)] bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                : 'border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+            }`}
+          >
+            <Settings2 className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">{m.sidebar.settings}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* On-Demand Settings Drawer (hidden by default so canvas stays 100% calm & chat-first) */}
+      {settingsOpen && (
+        <div
+          data-butler-settings-panel
+          className="gh-popover-down mt-2.5 shrink-0 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-3.5 space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[12.5px] font-semibold text-[var(--ink-primary)]">
+              {m.butler.rulesToggle}
+            </span>
+            <div className="flex items-center gap-1.5">
+              {status?.butlerSession && (
+                <button
+                  type="button"
+                  onClick={() => void handleResetButlerThread()}
+                  className="gh-pressable inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] px-2 py-1 text-[11px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>{m.butler.newThread}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(false)}
+                className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--bg-hover)]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="space-y-1">
+              <div className="text-[11px] font-medium text-[var(--ink-muted)]">
+                {m.butler.autonomyLabel}
+              </div>
+              <div className="grid grid-cols-3 gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5">
+                {(
+                  [
+                    ['supervised', m.butler.autonomySupervised],
+                    ['auto_merge_local', m.butler.autonomyAutoMerge],
+                    ['sandbox', m.butler.autonomySandbox],
+                  ] as [ButlerAutonomyLevel, string][]
+                ).map(([val, label]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    data-autonomy-option={val}
+                    onClick={() => void persistConfig({ ...activeCfg, autonomyLevel: val })}
+                    className={`rounded-md px-1.5 py-1 text-[11px] font-medium truncate transition-colors ${
+                      activeCfg.autonomyLevel === val
+                        ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                        : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <div className="text-[11px] font-medium text-[var(--ink-muted)]">
+                {m.butler.worktreeLabel}
+              </div>
+              <div className="grid grid-cols-3 gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5">
+                {(
+                  [
+                    ['isolated', m.butler.worktreeIsolated],
+                    ['auto', m.butler.worktreeAuto],
+                    ['shared', m.butler.worktreeShared],
+                  ] as [WorktreeMode, string][]
+                ).map(([val, label]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    data-worktree-option={val}
+                    onClick={() => void persistConfig({ ...activeCfg, worktreePolicy: val })}
+                    className={`rounded-md px-1.5 py-1 text-[11px] font-medium truncate transition-colors ${
+                      activeCfg.worktreePolicy === val
+                        ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                        : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {accountsForButler.length > 1 && (
+            <div className="flex items-center gap-2 text-[12px]">
+              <span className="text-[var(--ink-muted)]">Nick:</span>
+              <select
+                value={activeCfg.accountId ?? accountsForButler.find((a) => a.active)?.id ?? ''}
+                onChange={(e) =>
+                  void persistConfig({ ...activeCfg, accountId: e.target.value || undefined })
+                }
+                className="h-7 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[12px] text-[var(--ink-primary)]"
+              >
+                {accountsForButler.map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <textarea
+            rows={3}
+            value={activeCfg.instructionsMd}
+            onChange={(e) => setConfig({ ...activeCfg, instructionsMd: e.target.value })}
+            className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 font-mono text-[11.5px] text-[var(--ink-primary)] outline-none focus:border-[var(--border-focus)]"
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-3 text-[11.5px] text-[var(--ink-secondary)]">
+              <label className="inline-flex items-center gap-1.5">
+                <span>{m.butler.maxWorkers}</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={12}
+                  value={activeCfg.maxParallelWorkers}
+                  onChange={(e) =>
+                    setConfig({
+                      ...activeCfg,
+                      maxParallelWorkers: Math.max(1, Number(e.target.value) || 1),
+                    })
+                  }
+                  className="h-7 w-12 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 text-center tabular-nums text-[12px] text-[var(--ink-primary)]"
+                />
+              </label>
+              <label className="inline-flex items-center gap-1.5">
+                <span>{m.butler.maxHops}</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={30}
+                  value={activeCfg.maxCrossHops}
+                  onChange={(e) =>
+                    setConfig({
+                      ...activeCfg,
+                      maxCrossHops: Math.max(1, Number(e.target.value) || 1),
+                    })
+                  }
+                  className="h-7 w-12 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 text-center tabular-nums text-[12px] text-[var(--ink-primary)]"
+                />
+              </label>
+            </div>
+            <button
+              type="button"
+              disabled={savingCfg}
+              onClick={() => {
+                void persistConfig(activeCfg);
+                setSettingsOpen(false);
+              }}
+              className="gh-pressable inline-flex items-center gap-1.5 rounded-lg bg-[var(--cta-fill)] px-3 py-1.5 text-[12px] font-medium text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)]"
+            >
+              <Check className="h-3.5 w-3.5" />
+              <span>{m.butler.saveConfig}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Orca "Needs You" Pending Gates Banner (ONLY rendered when pendingGates > 0) */}
+      {pendingGates.length > 0 && (
+        <div className="mt-3 shrink-0 space-y-2" data-butler-gates>
+          {pendingGates.map((gate) => (
+            <div
+              key={gate.id}
+              className="rounded-xl border border-[var(--status-approval)]/45 bg-[var(--bg-elevated)] p-3 space-y-2"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--ink-primary)]">
+                    <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[var(--status-approval)]" />
+                    <span>{gate.title}</span>
+                  </div>
+                  <p className="mt-0.5 text-[12px] text-[var(--ink-secondary)]">{gate.summary}</p>
+                </div>
+                {gate.branchName && (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-[10.5px] text-[var(--ink-secondary)]">
+                    <GitBranch className="h-3 w-3" />
+                    <span>{gate.branchName}</span>
+                  </span>
+                )}
+              </div>
+
+              {(gate.diffSummary || gate.checksSummary) && (
+                <div className="flex flex-wrap items-center gap-3 text-[11.5px] tabular-nums text-[var(--ink-muted)]">
+                  {gate.diffSummary && (
+                    <span>
+                      {gate.diffSummary.filesChanged} tệp ·{' '}
+                      <span className="text-[var(--status-online-dot)]">
+                        +{gate.diffSummary.insertions}
+                      </span>{' '}
+                      <span className="text-[var(--status-error)]">
+                        -{gate.diffSummary.deletions}
+                      </span>
+                    </span>
+                  )}
+                  {gate.checksSummary && <span>{gate.checksSummary}</span>}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  disabled={busyGateId === gate.id}
+                  onClick={() => void handleApproveGate(gate)}
+                  className="gh-pressable inline-flex items-center gap-1.5 rounded-lg bg-[var(--cta-fill)] px-3 py-1.5 text-[12px] font-medium text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)] disabled:opacity-45"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  <span>{m.butler.approveMerge}</span>
+                </button>
+                <input
+                  type="text"
+                  value={gateFeedback[gate.id] ?? ''}
+                  onChange={(e) =>
+                    setGateFeedback((prev) => ({ ...prev, [gate.id]: e.target.value }))
+                  }
+                  placeholder={m.butler.feedbackPlaceholder}
+                  className="h-8 min-w-[140px] flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[12px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+                />
+                <button
+                  type="button"
+                  disabled={busyGateId === gate.id}
+                  onClick={() => void handleRejectGate(gate, false)}
+                  className="gh-pressable rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-[12px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]"
+                >
+                  {m.butler.sendFeedback}
+                </button>
+                {gate.branchName && (
+                  <button
+                    type="button"
+                    disabled={busyGateId === gate.id}
+                    onClick={() => void handleRejectGate(gate, true)}
+                    className="gh-pressable inline-flex items-center gap-1 rounded-lg border border-[var(--status-error)]/35 px-2.5 py-1.5 text-[12px] text-[var(--status-error)] hover:bg-[var(--status-error-bg)]"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    <span>{m.butler.discardBranch}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Compact Active Workers Strip (ONLY shown when workers exist or Activity toggled) */}
+      {(workers.length > 0 || activityOpen) && (
+        <div className="mt-2.5 shrink-0 space-y-2">
+          {workers.length > 0 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+              {workers.map((w) => (
+                <button
+                  key={w.id}
+                  type="button"
+                  onClick={() => onSelectSession(w.id)}
+                  className="gh-pressable-subtle inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 px-2.5 py-1 text-[11.5px] text-[var(--ink-primary)] hover:border-[var(--border-strong)]"
+                >
+                  <StatusGlyph status={w.status} />
+                  <span className="max-w-[140px] truncate font-medium">
+                    {w.roleLabel || w.title}
+                  </span>
+                  <span className="rounded bg-[var(--bg-canvas)] px-1 text-[10px] font-semibold text-[var(--ink-muted)]">
+                    {PROVIDER_SHORT[w.provider]}
+                  </span>
+                  <ArrowUpRight className="h-3 w-3 text-[var(--ink-muted)]" />
+                </button>
+              ))}
+            </div>
+          )}
+
+          {activityOpen && recentMessages.length > 0 && (
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/45 p-2.5 space-y-1.5 max-h-[160px] overflow-y-auto">
+              {recentMessages.slice(0, 8).map((msg) => (
+                <div key={msg.id} className="flex items-center gap-1.5 text-[11.5px]">
+                  <span className="shrink-0 font-medium text-[var(--ink-secondary)]">
+                    {msg.fromLabel}
+                  </span>
+                  <ArrowRight className="h-3 w-3 shrink-0 text-[var(--ink-muted)]" />
+                  <span className="shrink-0 font-medium text-[var(--ink-secondary)]">
+                    {msg.toLabel}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-[var(--ink-muted)]">
+                    {msg.text}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Main Content Canvas: Live Butler Chat OR Calm Orca Welcome */}
+      <div className="flex-1 min-h-0 py-4">
+        {hasLiveButlerChat ? (
+          <TurnTimeline
+            sessionId={status?.butlerSession?.id ?? null}
+            turns={butlerTurns}
+            liveTools={butlerLiveTools}
+            streamThought={butlerStreamThought}
+            streamText={butlerStreamText}
+            isRunning={butlerIsRunning || sendingButler}
+            hasBackgroundTasks={Boolean(butlerDetail?.summary.hasBackgroundTasks)}
+            backgroundTasks={butlerDetail?.summary.backgroundTasks}
+            autoExpandActive={autoExpandActive}
+            showThoughtsByDefault={showThoughtsByDefault}
+            scrollContainerRef={scrollContainerRef}
+            approvals={butlerApprovals}
+            onRespondApproval={onRespondApproval}
+            onOpenChanges={() => {
+              if (status?.butlerSession?.id) onSelectSession(status.butlerSession.id);
+            }}
+          />
+        ) : (
+          <div className="flex h-full flex-col items-center justify-center text-center px-2 py-8">
+            <div className="mb-3.5 flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--ink-primary)]">
+              <Bot className="h-6 w-6" />
+            </div>
+            <h2 className="text-[20px] sm:text-[23px] font-medium tracking-[-0.025em] text-[var(--ink-primary)]">
+              {m.butler.title} · {PROVIDER_LABEL[activeCfg.provider]}
+            </h2>
+            <div className="mt-5 flex w-full max-w-[580px] flex-col gap-2">
+              {quickIntents.map((intent) => (
+                <button
+                  key={intent}
+                  type="button"
+                  onClick={() => void sendTextToButler(intent)}
+                  className="gh-pressable-subtle flex items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 px-3.5 py-2.5 text-left text-[12.5px] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
+                >
+                  <span className="line-clamp-2">{intent}</span>
+                  <ArrowUpRight className="h-3.5 w-3.5 shrink-0 opacity-60" />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Inline On-Demand Quick Drawers right above Composer */}
+      {spawnOpen && (
+        <form
+          onSubmit={(e) => void handleSpawnWorker(e)}
+          className="gh-popover-up mb-2 shrink-0 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-3 space-y-2"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[12px] font-semibold text-[var(--ink-primary)]">
+              {m.butler.spawnWorker}
+            </span>
+            <button
+              type="button"
+              onClick={() => setSpawnOpen(false)}
+              className="text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          {fleetNodes && fleetNodes.length > 1 && (
+            <select
+              aria-label={m.fleet.targetDeviceLabel}
+              value={spawnNodeId}
+              onChange={(e) => setSpawnNodeId(e.target.value)}
+              className="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[12px] text-[var(--ink-primary)]"
+            >
+              {fleetNodes
+                .filter((n) => n.online)
+                .map((n) => (
+                  <option key={n.nodeId} value={n.nodeId}>
+                    {n.isSelf ? `${m.fleet.thisDevice} (${n.label})` : n.label}
+                  </option>
+                ))}
+            </select>
+          )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <select
+              value={spawnProvider}
+              onChange={(e) => {
+                setSpawnProvider(e.target.value as ProviderKind);
+                setSpawnAccountId('');
+              }}
+              className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[12px] text-[var(--ink-primary)]"
+            >
+              {providers
+                .filter((p) => p.available)
+                .map((p) => (
+                  <option key={p.provider} value={p.provider}>
+                    {p.name}
+                  </option>
+                ))}
+            </select>
+            <input
+              type="text"
+              value={spawnRole}
+              onChange={(e) => setSpawnRole(e.target.value)}
+              placeholder={m.butler.rolePlaceholder}
+              className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[12px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none"
+            />
+          </div>
+          {accountsForSpawn.length > 1 && (
+            <select
+              value={spawnAccountId}
+              onChange={(e) => setSpawnAccountId(e.target.value)}
+              className="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[12px] text-[var(--ink-primary)]"
+            >
+              {accountsForSpawn.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.label}
+                </option>
+              ))}
+            </select>
+          )}
+          <textarea
+            rows={2}
+            value={spawnPrompt}
+            onChange={(e) => setSpawnPrompt(e.target.value)}
+            placeholder={m.butler.taskPlaceholder}
+            className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none"
+          />
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={!spawnPrompt.trim() || spawning}
+              className="gh-pressable rounded-lg bg-[var(--cta-fill)] px-3 py-1.5 text-[12px] font-medium text-[var(--cta-ink)] disabled:opacity-45"
+            >
+              {m.butler.spawnWorker}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {crossOpen && (
+        <form
+          onSubmit={(e) => void handleSendCross(e)}
+          className="gh-popover-up mb-2 shrink-0 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-3 space-y-2"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[12px] font-semibold text-[var(--ink-primary)]">
+              {m.butler.sendCrossMsg}
+            </span>
+            <button
+              type="button"
+              onClick={() => setCrossOpen(false)}
+              className="text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <select
+            value={crossTargetId}
+            onChange={(e) => setCrossTargetId(e.target.value)}
+            className="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[12px] text-[var(--ink-primary)]"
+          >
+            <option value="">{m.butler.targetSession}...</option>
+            {allSessions.map((s) => (
+              <option key={s.id} value={s.id}>
+                [{PROVIDER_SHORT[s.provider]}] {s.title.slice(0, 56)}
+              </option>
+            ))}
+          </select>
+          <textarea
+            rows={2}
+            value={crossText}
+            onChange={(e) => setCrossText(e.target.value)}
+            placeholder={m.butler.crossMsgPlaceholder}
+            className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none"
+          />
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={!crossTargetId || !crossText.trim() || sendingCross}
+              className="gh-pressable rounded-lg bg-[var(--cta-fill)] px-3 py-1.5 text-[12px] font-medium text-[var(--cta-ink)] disabled:opacity-45"
+            >
+              {m.butler.sendNow}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Native Double-Deck Butler Composer */}
+      <form
+        onSubmit={(e) => void handleSendToButler(e)}
+        className="shrink-0 rounded-[14px] border border-[var(--border-subtle)] bg-[var(--bg-composer-tray)] p-1.5 shadow-[var(--composer-halo)]"
+      >
+        <div className="flex items-center gap-1.5 px-1.5 pt-0.5 pb-1.5 text-[11.5px] text-[var(--ink-secondary)]">
+          <div className="inline-flex min-w-0 items-center gap-1 rounded-md px-1.5 py-0.5">
+            <Folder className="h-3.5 w-3.5 shrink-0 opacity-70" />
+            <select
+              value={selectedCwd}
+              onChange={(e) => setSelectedCwd(e.target.value)}
+              className="max-w-[160px] sm:max-w-[220px] truncate bg-transparent text-[12px] font-medium text-[var(--ink-primary)] outline-none"
+            >
+              {selectableProjects.map((p) => (
+                <option key={p.key} value={p.path ?? ''} className="bg-[var(--bg-elevated)]">
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="ml-auto flex items-center gap-1">
+            <button
+              type="button"
+              data-butler-spawn-toggle
+              onClick={() => {
+                setCrossOpen(false);
+                setSpawnOpen((v) => !v);
+              }}
+              className={`gh-pressable-subtle inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11.5px] font-medium ${
+                spawnOpen
+                  ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                  : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              <Plus className="h-3 w-3" />
+              <span>Worker</span>
+            </button>
+            <button
+              type="button"
+              data-butler-cross-toggle
+              onClick={() => {
+                setSpawnOpen(false);
+                setCrossOpen((v) => !v);
+              }}
+              className={`gh-pressable-subtle inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11.5px] font-medium ${
+                crossOpen
+                  ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                  : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              <MessageSquare className="h-3 w-3" />
+              <span className="hidden sm:inline">{m.butler.sendCrossMsg}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="flex items-end gap-2 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2">
+          <textarea
+            rows={1}
+            value={butlerInput}
+            onChange={(e) => setButlerInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                void handleSendToButler(e);
+              }
+            }}
+            placeholder={m.butler.composerPlaceholder}
+            className="max-h-32 min-h-[26px] flex-1 resize-none bg-transparent text-[14px] leading-relaxed text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none"
+          />
+          {butlerIsRunning ? (
+            <button
+              type="button"
+              onClick={onCancelButler}
+              aria-label={m.composer.stopTurn}
+              className="gh-pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--ink-primary)] text-[var(--bg-canvas)]"
+            >
+              <Square className="h-3 w-3 fill-current" />
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={!butlerInput.trim() || sendingButler}
+              aria-label={m.butler.sendToButler}
+              className="gh-pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--cta-fill)] text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)] disabled:opacity-35"
+            >
+              {sendingButler ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Send className="h-3.5 w-3.5" />
+              )}
+            </button>
+          )}
+        </div>
+      </form>
+    </div>
+  );
+}

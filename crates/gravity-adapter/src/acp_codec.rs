@@ -67,6 +67,13 @@ pub(crate) fn parse_session_list(res: &Value) -> Vec<SessionSummary> {
             is_live_attached: false,
             has_background_tasks: false,
             background_tasks: Vec::new(),
+            account_id: None,
+            account_label: None,
+            worktree_path: None,
+            worktree_branch: None,
+            parent_session_id: None,
+            role_label: None,
+            is_butler: false,
         });
     }
     out

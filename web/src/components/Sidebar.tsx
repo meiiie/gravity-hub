@@ -1,13 +1,13 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bookmark, FolderPlus, ListFilter, Plus, Search, X } from 'lucide-react';
+import { Bookmark, Bot, FolderPlus, ListFilter, Plus, Search, X } from 'lucide-react';
 import { useDismissible } from '../hooks/useDismissible';
 import { useI18n } from '../i18n';
-import type { HubHealthResponse, ProjectGroup } from '../types';
+import type { FleetNodeProjects, HubHealthResponse, ProjectGroup } from '../types';
 import { HostStatusFooter } from './sidebar/HostStatusFooter';
 import { ProjectGroupRow } from './sidebar/ProjectGroupRow';
 import { CustomizationsIcon, SidebarToggleIcon } from './sidebar/SidebarIcons';
 
-export type MainViewKind = 'new' | 'session' | 'prompts' | 'customizations';
+export type MainViewKind = 'new' | 'session' | 'prompts' | 'customizations' | 'butler';
 
 const COLLAPSED_STORAGE_KEY = 'gh_sidebar_collapsed_v1';
 
@@ -25,12 +25,17 @@ function readStoredCollapsed(): Record<string, boolean> {
 export const Sidebar = memo(function Sidebar({
   projects,
   health,
+  fleetNodes,
+  selectedNodeFilter = 'all',
+  onSelectNodeFilter,
   activeView,
   activeSessionId,
   savedPromptsCount = 0,
+  pendingGatesCount = 0,
   wsConnected,
   onToggleDesktopSidebar,
   onOpenNewConversation,
+  onOpenButler,
   onOpenPromptVault,
   onOpenCustomizations,
   onSelectSession,
@@ -42,15 +47,21 @@ export const Sidebar = memo(function Sidebar({
   onOpenCommandPalette,
   onOpenSettings,
   onOpenPairModal,
+  onOpenFleetModal,
 }: {
   projects: ProjectGroup[];
   health: HubHealthResponse | null;
+  fleetNodes?: FleetNodeProjects[];
+  selectedNodeFilter?: string;
+  onSelectNodeFilter?: (nodeId: string) => void;
   activeView: MainViewKind;
   activeSessionId: string | null;
   savedPromptsCount?: number;
+  pendingGatesCount?: number;
   wsConnected: boolean;
   onToggleDesktopSidebar: () => void;
   onOpenNewConversation: (projectKey?: string) => void;
+  onOpenButler: () => void;
   onOpenPromptVault: () => void;
   onOpenCustomizations: () => void;
   onSelectSession: (sessionId: string) => void;
@@ -62,6 +73,7 @@ export const Sidebar = memo(function Sidebar({
   onOpenCommandPalette: () => void;
   onOpenSettings: () => void;
   onOpenPairModal: () => void;
+  onOpenFleetModal: () => void;
 }) {
   const { m } = useI18n();
   const [filterMode, setFilterMode] = useState<'app' | 'all' | 'active' | 'cli'>('app');
@@ -177,10 +189,14 @@ export const Sidebar = memo(function Sidebar({
   }, [projects]);
 
   const visibleProjects = useMemo(() => {
+    const nodeScoped =
+      selectedNodeFilter && selectedNodeFilter !== 'all'
+        ? projects.filter((g) => (g.nodeId ?? 'self') === selectedNodeFilter)
+        : projects;
     let base: ProjectGroup[];
-    if (filterMode === 'all') base = projects;
+    if (filterMode === 'all') base = nodeScoped;
     else if (filterMode === 'active') {
-      base = projects
+      base = nodeScoped
         .map((g) => ({
           ...g,
           sessions: g.sessions.filter(
@@ -192,16 +208,14 @@ export const Sidebar = memo(function Sidebar({
         }))
         .filter((g) => g.sessions.length > 0);
     } else if (filterMode === 'app') {
-      base = projects
+      base = nodeScoped
         .map((g) => ({
           ...g,
-          sessions: g.sessions.filter(
-            (s) => s.origin === 'antigravity_app' || s.origin === 'antigravity_acp'
-          ),
+          sessions: g.sessions.filter((s) => s.origin !== 'antigravity_cli'),
         }))
         .filter((g) => g.sessions.length > 0 || g.name === 'CLI Project');
     } else {
-      base = projects
+      base = nodeScoped
         .map((g) => ({
           ...g,
           sessions: g.sessions.filter((s) => s.origin === 'antigravity_cli'),
@@ -213,7 +227,9 @@ export const Sidebar = memo(function Sidebar({
     if (!q) return base;
     return base
       .map((g) => {
-        if (g.name.toLowerCase().includes(q)) return g;
+        if (g.name.toLowerCase().includes(q) || (g.nodeLabel?.toLowerCase().includes(q) ?? false)) {
+          return g;
+        }
         return {
           ...g,
           sessions: g.sessions.filter(
@@ -221,8 +237,13 @@ export const Sidebar = memo(function Sidebar({
           ),
         };
       })
-      .filter((g) => g.name.toLowerCase().includes(q) || g.sessions.length > 0);
-  }, [projects, filterMode, sidebarQuery]);
+      .filter(
+        (g) =>
+          g.name.toLowerCase().includes(q) ||
+          (g.nodeLabel?.toLowerCase().includes(q) ?? false) ||
+          g.sessions.length > 0
+      );
+  }, [projects, selectedNodeFilter, filterMode, sidebarQuery]);
 
   const handleSyncClick = async () => {
     setSyncing(true);
@@ -375,6 +396,25 @@ export const Sidebar = memo(function Sidebar({
 
         <button
           type="button"
+          data-open-butler
+          onClick={onOpenButler}
+          className={`gh-pressable-subtle flex h-[40px] md:h-[32px] w-full items-center gap-2.5 rounded-[9px] md:rounded-[8px] px-2.5 text-[14px] md:text-[13px] ${
+            activeView === 'butler'
+              ? 'bg-[var(--bg-sidebar-active)] font-medium text-[var(--ink-primary)]'
+              : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--ink-primary)]'
+          }`}
+        >
+          <Bot className="h-[16px] w-[16px] md:h-[15px] md:w-[15px] text-[var(--ink-muted)]" />
+          <span className="min-w-0 flex-1 truncate text-left">{m.sidebar.butler}</span>
+          {pendingGatesCount > 0 && (
+            <span className="rounded bg-[var(--status-approval-bg)] px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[var(--status-approval-ink)]">
+              {pendingGatesCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
           data-open-prompt-vault
           onClick={onOpenPromptVault}
           className={`gh-pressable-subtle flex h-[40px] md:h-[32px] w-full items-center gap-2.5 rounded-[9px] md:rounded-[8px] px-2.5 text-[14px] md:text-[13px] ${
@@ -486,6 +526,50 @@ export const Sidebar = memo(function Sidebar({
           </button>
         </div>
       </div>
+
+      {/* Compact Multi-Device Filter Pills (only shown when 2+ machines are connected in Fleet) */}
+      {fleetNodes && fleetNodes.length > 1 && onSelectNodeFilter && (
+        <div
+          data-sidebar-device-filter
+          className="flex items-center gap-1 overflow-x-auto px-2 pb-2 no-scrollbar"
+        >
+          <button
+            type="button"
+            onClick={() => onSelectNodeFilter('all')}
+            className={`gh-pressable-subtle shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+              selectedNodeFilter === 'all'
+                ? 'border-[var(--border-strong)] bg-[var(--bg-sidebar-active)] text-[var(--ink-primary)]'
+                : 'border-transparent text-[var(--ink-muted)] hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--ink-secondary)]'
+            }`}
+          >
+            {m.fleet.allDevices}
+          </button>
+          {fleetNodes.map((node) => {
+            const active = selectedNodeFilter === node.nodeId;
+            return (
+              <button
+                key={node.nodeId}
+                type="button"
+                onClick={() => onSelectNodeFilter(node.nodeId)}
+                className={`gh-pressable-subtle inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                  active
+                    ? 'border-[var(--border-strong)] bg-[var(--bg-sidebar-active)] text-[var(--ink-primary)]'
+                    : 'border-transparent text-[var(--ink-muted)] hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--ink-secondary)]'
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    node.online ? 'bg-[var(--status-online-dot)]' : 'bg-[var(--status-error)]'
+                  }`}
+                />
+                <span className="max-w-[96px] truncate">
+                  {node.isSelf ? m.fleet.thisDevice : node.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Inline Quick Filter for Projects & Conversations */}
       {projects.length > 3 && (
@@ -616,6 +700,7 @@ export const Sidebar = memo(function Sidebar({
         activeSessions={counts.active}
         onOpenSettings={onOpenSettings}
         onOpenPairModal={onOpenPairModal}
+        onOpenFleetModal={onOpenFleetModal}
         onSync={() => void handleSyncClick()}
       />
     </div>

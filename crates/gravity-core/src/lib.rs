@@ -2,20 +2,24 @@ mod acp_loop;
 mod config;
 mod etag;
 pub mod event_bus;
+pub mod external_history;
 pub mod state_db;
 mod sync;
+pub mod worktree;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use gravity_adapter::{AdapterError, AdapterEvent, AgentAdapter};
+use gravity_adapter::{AdapterError, AdapterEvent, AgentAdapter, AntigravityAcpAdapter};
 use gravity_protocol::{
-    AccountTierInfo, ApprovalRequest, AvailableModelInfo, BackgroundTaskKind, ConfigOption,
-    CustomizationsResponse, HubEventPayload, HubHealthResponse, HubSettings, ProjectGroup,
-    RunStatus, SessionDetail, SessionOrigin, SessionSummary, SlashCommandInfo, TimelineItem,
-    UsageSummaryResponse, WorkspaceFileEntry, WorkspaceGitInfo, normalize_workspace_path,
+    AccountTierInfo, ApprovalGate, ApprovalRequest, AvailableModelInfo, BackgroundTaskKind,
+    BusMessage, ButlerConfig, ConfigOption, CustomizationsResponse, HubEventPayload,
+    HubHealthResponse, HubSettings, PeerNodeConfig, ProjectGroup, ProviderAccount, ProviderKind,
+    ProviderStatusInfo, RunStatus, SavedAntigravityAccount, SessionDetail, SessionOrigin,
+    SessionSummary, SlashCommandInfo, TimelineItem, UsageSummaryResponse, WorkspaceFileEntry,
+    WorkspaceGitInfo, normalize_workspace_path,
 };
 use gravity_vault::{
     BackgroundTaskTracker, RegisteredProject, VaultRoots, VaultWatcherHandle,
@@ -83,11 +87,33 @@ pub(crate) struct LiveSessionState {
 const REGISTERED_PROJECTS_TTL: std::time::Duration = std::time::Duration::from_secs(5);
 const USAGE_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(10);
 
+#[derive(Default)]
+pub struct ExtraRuntimeConfig {
+    pub cli_adapter: Option<Arc<dyn AgentAdapter>>,
+    pub extra_adapters: HashMap<ProviderKind, Arc<dyn AgentAdapter>>,
+    pub harness_binaries: HashMap<ProviderKind, PathBuf>,
+    pub default_cwd: Option<PathBuf>,
+    pub adapter_event_tx: Option<mpsc::Sender<AdapterEvent>>,
+    pub provider_infos: Vec<ProviderStatusInfo>,
+    pub node_label: Option<String>,
+    pub account_email: Option<String>,
+    pub bus_env: HashMap<String, String>,
+}
+
 pub struct HubRuntime {
     started_at: Instant,
     pub(crate) vault_roots: Option<VaultRoots>,
     pub(crate) adapter: Option<Arc<dyn AgentAdapter>>,
     pub(crate) cli_adapter: Option<Arc<dyn AgentAdapter>>,
+    pub(crate) extra_adapters: HashMap<ProviderKind, Arc<dyn AgentAdapter>>,
+    pub(crate) harness_binaries: HashMap<ProviderKind, PathBuf>,
+    pub(crate) default_cwd: PathBuf,
+    pub(crate) adapter_event_tx: Option<mpsc::Sender<AdapterEvent>>,
+    pub(crate) scoped_acp_adapters: RwLock<HashMap<(ProviderKind, String), Arc<dyn AgentAdapter>>>,
+    pub(crate) provider_infos: RwLock<Vec<ProviderStatusInfo>>,
+    pub(crate) node_label: Option<String>,
+    pub(crate) account_email: Option<String>,
+    pub(crate) bus_env: HashMap<String, String>,
     pub(crate) state_db: Mutex<StateDb>,
     pub(crate) settings: RwLock<HubSettings>,
     pub(crate) pinned_projects: RwLock<Vec<(String, String, String)>>,
@@ -121,15 +147,56 @@ impl HubRuntime {
         cli_adapter: Option<Arc<dyn AgentAdapter>>,
         adapter_rx: Option<mpsc::Receiver<AdapterEvent>>,
     ) -> Result<Arc<Self>, CoreError> {
+        Self::start_with_extras(
+            state_db_path,
+            vault_roots,
+            adapter,
+            ExtraRuntimeConfig {
+                cli_adapter,
+                ..ExtraRuntimeConfig::default()
+            },
+            adapter_rx,
+        )
+        .await
+    }
+
+    pub async fn start_with_extras(
+        state_db_path: &Path,
+        vault_roots: Option<VaultRoots>,
+        adapter: Option<Arc<dyn AgentAdapter>>,
+        extras: ExtraRuntimeConfig,
+        adapter_rx: Option<mpsc::Receiver<AdapterEvent>>,
+    ) -> Result<Arc<Self>, CoreError> {
         let state_db = StateDb::open(state_db_path)?;
         let initial_settings = state_db.get_settings();
         let initial_pinned = state_db.list_pinned_projects().unwrap_or_default();
+        let persisted_harness = state_db.list_harness_sessions().unwrap_or_default();
+
+        let default_cwd = extras
+            .default_cwd
+            .or_else(dirs::home_dir)
+            .unwrap_or_else(|| PathBuf::from("."));
 
         let runtime = Arc::new(Self {
             started_at: Instant::now(),
             vault_roots: vault_roots.clone(),
             adapter,
-            cli_adapter,
+            cli_adapter: extras.cli_adapter,
+            extra_adapters: extras.extra_adapters,
+            harness_binaries: extras.harness_binaries,
+            default_cwd,
+            adapter_event_tx: extras.adapter_event_tx,
+            scoped_acp_adapters: RwLock::new(HashMap::new()),
+            provider_infos: RwLock::new(extras.provider_infos),
+            node_label: extras
+                .node_label
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
+            account_email: extras
+                .account_email
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
+            bus_env: extras.bus_env,
             state_db: Mutex::new(state_db),
             settings: RwLock::new(initial_settings),
             pinned_projects: RwLock::new(initial_pinned),
@@ -147,6 +214,54 @@ impl HubRuntime {
         });
 
         let _ = runtime.refresh_sessions_from_vault().await;
+
+        // Restore persisted multi-harness sessions (Claude Code, Codex, OpenCode, NekoCore)
+        if !persisted_harness.is_empty() {
+            let mut sessions = runtime.sessions.write().await;
+            let mut live = runtime.live.write().await;
+            for (mut summary, items) in persisted_harness {
+                summary.status = RunStatus::Idle;
+                let next_step = items.iter().map(|i| i.step_index).max().unwrap_or(0) + 1;
+                let sid = summary.id.clone();
+                sessions.entry(sid.clone()).or_insert(summary);
+                let st = live.entry(sid).or_default();
+                st.live_items = items;
+                st.next_step_index = next_step;
+                st.disk_cache_loaded = true;
+            }
+        }
+
+        // Seed default per-harness provider accounts on first run (non-destructive)
+        runtime.ensure_default_provider_accounts().await;
+
+        // Background scan of existing local Claude Code & Codex history transcripts
+        {
+            let rt = Arc::clone(&runtime);
+            tokio::spawn(async move {
+                let external = tokio::task::spawn_blocking(|| {
+                    external_history::scan_external_harness_history(20)
+                })
+                .await
+                .unwrap_or_default();
+                if !external.is_empty() {
+                    let mut sessions = rt.sessions.write().await;
+                    let mut added = 0usize;
+                    for s in external {
+                        if !sessions.contains_key(&s.id) {
+                            sessions.insert(s.id.clone(), s);
+                            added += 1;
+                        }
+                    }
+                    drop(sessions);
+                    if added > 0 {
+                        let projects = rt.list_projects().await;
+                        rt.event_bus
+                            .emit(None, HubEventPayload::SessionsUpdated { projects })
+                            .await;
+                    }
+                }
+            });
+        }
 
         if let Some(rx) = adapter_rx {
             let rt = Arc::clone(&runtime);
@@ -228,13 +343,127 @@ impl HubRuntime {
         resolve_workspace_dir(cwd)
     }
 
-    /// Selects the ACP engine that owns `session_id`: Desktop (`~/.gemini/antigravity`)
-    /// takes priority whenever a conversation `.db` exists there, while legacy CLI-only
-    /// conversations (`~/.gemini/antigravity-cli`) route to the lazy `cli_adapter`.
+    pub(crate) fn adapter_for_provider(
+        &self,
+        provider: ProviderKind,
+    ) -> Result<Arc<dyn AgentAdapter>, CoreError> {
+        if provider == ProviderKind::Antigravity {
+            return self
+                .adapter
+                .as_ref()
+                .map(Arc::clone)
+                .ok_or_else(|| CoreError::AdapterUnavailable("agy CLI not found".into()));
+        }
+        self.extra_adapters
+            .get(&provider)
+            .map(Arc::clone)
+            .ok_or_else(|| {
+                CoreError::AdapterUnavailable(format!(
+                    "{} CLI chưa được cài trên máy chủ này",
+                    provider.display_name()
+                ))
+            })
+    }
+
+    /// Resolves an isolated per-`(ProviderKind, account_id)` ACP adapter for long-lived
+    /// multiplexed ACP harnesses (`OpenCode` and `NekoCore`) when a non-default nick is active.
+    /// `ClaudeCode` and `Codex` isolate per-turn via `configure_session_env`, while `Antigravity`
+    /// uses OS Keyring / parallel slot processes.
+    pub(crate) async fn adapter_for_provider_account(
+        &self,
+        provider: ProviderKind,
+        account: Option<&ProviderAccount>,
+    ) -> Result<Arc<dyn AgentAdapter>, CoreError> {
+        if matches!(provider, ProviderKind::OpenCode | ProviderKind::NekoCore)
+            && let Some(acc) = account
+            && !acc.is_default
+        {
+            let key = (provider, acc.id.clone());
+            if let Some(existing) = self.scoped_acp_adapters.read().await.get(&key) {
+                return Ok(Arc::clone(existing));
+            }
+            if let (Some(bin), Some(event_tx)) = (
+                self.harness_binaries.get(&provider),
+                self.adapter_event_tx.as_ref(),
+            ) {
+                let mut env = self.bus_env.clone();
+                match provider {
+                    ProviderKind::OpenCode => {
+                        if let Some(ref dir) = acc.profile_dir {
+                            let data_d = PathBuf::from(dir).join("data");
+                            let cfg_d = PathBuf::from(dir).join("config");
+                            let _ = std::fs::create_dir_all(&data_d);
+                            let _ = std::fs::create_dir_all(&cfg_d);
+                            env.insert(
+                                "XDG_DATA_HOME".to_string(),
+                                data_d.to_string_lossy().to_string(),
+                            );
+                            env.insert(
+                                "XDG_CONFIG_HOME".to_string(),
+                                cfg_d.to_string_lossy().to_string(),
+                            );
+                        }
+                    }
+                    ProviderKind::NekoCore => {
+                        if let Some(ref prof) = acc.profile_name
+                            && !prof.trim().is_empty()
+                        {
+                            env.insert("NEKO_PROFILE".to_string(), prof.trim().to_string());
+                        }
+                    }
+                    _ => {}
+                }
+                let scoped: Arc<dyn AgentAdapter> = Arc::new(
+                    AntigravityAcpAdapter::for_provider(
+                        provider,
+                        bin.clone(),
+                        self.default_cwd.clone(),
+                        event_tx.clone(),
+                    )
+                    .with_env(env),
+                );
+                let mut pool = self.scoped_acp_adapters.write().await;
+                let entry = pool.entry(key).or_insert_with(|| Arc::clone(&scoped));
+                info!(
+                    "provisioned scoped {:?} ACP adapter for account '{}' ({})",
+                    provider, acc.label, acc.id
+                );
+                return Ok(Arc::clone(entry));
+            }
+        }
+        self.adapter_for_provider(provider)
+    }
+
+    pub async fn scoped_acp_adapter_count(&self) -> usize {
+        self.scoped_acp_adapters.read().await.len()
+    }
+
+    /// Selects the engine that owns `session_id`: routes non-Antigravity harnesses directly
+    /// to their dedicated (or account-scoped ACP) adapter, Desktop (`~/.gemini/antigravity`)
+    /// to primary `agy acp`, and legacy CLI-only sessions (`~/.gemini/antigravity-cli`) to lazy `cli_adapter`.
     pub(crate) async fn adapter_for_session(
         &self,
         session_id: &str,
     ) -> Result<Arc<dyn AgentAdapter>, CoreError> {
+        let session_meta = self
+            .sessions
+            .read()
+            .await
+            .get(session_id)
+            .map(|s| (s.provider, s.origin, s.account_id.clone()));
+        if let Some((provider, _, ref account_id)) = session_meta
+            && provider != ProviderKind::Antigravity
+        {
+            let account = if let Some(aid) = account_id {
+                self.get_provider_account(aid).await.ok().flatten()
+            } else {
+                None
+            };
+            return self
+                .adapter_for_provider_account(provider, account.as_ref())
+                .await;
+        }
+
         let primary = self
             .adapter
             .as_ref()
@@ -263,12 +492,7 @@ impl HubRuntime {
             }
         }
 
-        let is_cli_origin = self
-            .sessions
-            .read()
-            .await
-            .get(session_id)
-            .is_some_and(|s| s.origin == SessionOrigin::AntigravityCli);
+        let is_cli_origin = session_meta.is_some_and(|(_, o, _)| o == SessionOrigin::AntigravityCli);
         if is_cli_origin {
             Ok(Arc::clone(cli))
         } else {
@@ -320,10 +544,26 @@ impl HubRuntime {
         let available_models = self.available_models.read().await.clone();
         let account_tier = self.account_tier.read().await.clone();
 
+        let mut providers = Vec::with_capacity(5);
+        providers.push(ProviderStatusInfo {
+            provider: ProviderKind::Antigravity,
+            name: ProviderKind::Antigravity.display_name().to_string(),
+            badge: ProviderKind::Antigravity.short_badge().to_string(),
+            available: agy_available,
+            version: agy_version.clone(),
+            binary_path: None,
+            supports_images: true,
+            default_model: available_models.first().map(|m| m.model_id.clone()),
+            models: available_models.clone(),
+        });
+        providers.extend(self.provider_infos.read().await.iter().cloned());
+
         HubHealthResponse {
             status: "ok".to_string(),
             version: env!("CARGO_PKG_VERSION").to_string(),
             hostname,
+            node_label: self.node_label.clone(),
+            account_email: self.account_email.clone(),
             agy_available,
             agy_version,
             active_sessions,
@@ -334,7 +574,68 @@ impl HubRuntime {
             account_tier,
             available_models,
             default_config_options: catalog,
+            providers,
         }
+    }
+
+    pub async fn list_peer_nodes(&self) -> Result<Vec<PeerNodeConfig>, CoreError> {
+        Ok(self.state_db.lock().await.list_peer_nodes()?)
+    }
+
+    pub async fn get_peer_node(&self, id: &str) -> Result<Option<PeerNodeConfig>, CoreError> {
+        Ok(self.state_db.lock().await.get_peer_node(id)?)
+    }
+
+    pub async fn upsert_peer_node(
+        &self,
+        id: &str,
+        label: &str,
+        origin: &str,
+        machine_group: Option<&str>,
+        account_email: Option<&str>,
+        accent_hex: Option<&str>,
+    ) -> Result<PeerNodeConfig, CoreError> {
+        Ok(self.state_db.lock().await.upsert_peer_node(
+            id,
+            label,
+            origin,
+            machine_group,
+            account_email,
+            accent_hex,
+        )?)
+    }
+
+    pub async fn delete_peer_node(&self, id: &str) -> Result<bool, CoreError> {
+        Ok(self.state_db.lock().await.delete_peer_node(id)?)
+    }
+
+    pub async fn list_saved_accounts(&self) -> Result<Vec<SavedAntigravityAccount>, CoreError> {
+        Ok(self.state_db.lock().await.list_saved_accounts()?)
+    }
+
+    pub async fn upsert_saved_account(
+        &self,
+        id: &str,
+        label: &str,
+        email: Option<&str>,
+        tier_name: Option<&str>,
+        mark_active: bool,
+    ) -> Result<SavedAntigravityAccount, CoreError> {
+        Ok(self.state_db.lock().await.upsert_saved_account(
+            id,
+            label,
+            email,
+            tier_name,
+            mark_active,
+        )?)
+    }
+
+    pub async fn set_active_saved_account(&self, id: &str) -> Result<bool, CoreError> {
+        Ok(self.state_db.lock().await.set_active_saved_account(id)?)
+    }
+
+    pub async fn delete_saved_account(&self, id: &str) -> Result<bool, CoreError> {
+        Ok(self.state_db.lock().await.delete_saved_account(id)?)
     }
 
     pub(crate) async fn default_catalog_options(&self, default_mode: &str) -> Vec<ConfigOption> {
@@ -856,5 +1157,233 @@ impl HubRuntime {
             }),
             etag,
         })
+    }
+
+    // ── Chặng A: Per-Harness Account Management ──────────────────────────────
+
+    async fn ensure_default_provider_accounts(&self) {
+        let mut db = self.state_db.lock().await;
+        let existing = db.list_provider_accounts(None).unwrap_or_default();
+        let home = dirs::home_dir();
+        let seeds: &[(ProviderKind, &str, &str, Option<String>, Option<&str>)] = &[
+            (
+                ProviderKind::Antigravity,
+                "acc_agy_default",
+                "Mặc định (OS Keyring)",
+                None,
+                None,
+            ),
+            (
+                ProviderKind::ClaudeCode,
+                "acc_cc_default",
+                "Mặc định (~/.claude)",
+                home.as_ref()
+                    .map(|h| h.join(".claude").to_string_lossy().to_string()),
+                None,
+            ),
+            (
+                ProviderKind::Codex,
+                "acc_cx_default",
+                "Mặc định (~/.codex)",
+                home.as_ref()
+                    .map(|h| h.join(".codex").to_string_lossy().to_string()),
+                None,
+            ),
+            (
+                ProviderKind::OpenCode,
+                "acc_oc_default",
+                "Mặc định (OpenCode)",
+                home.as_ref().map(|h| {
+                    h.join(".local")
+                        .join("share")
+                        .join("opencode")
+                        .to_string_lossy()
+                        .to_string()
+                }),
+                None,
+            ),
+            (
+                ProviderKind::NekoCore,
+                "acc_nk_default",
+                "Mặc định (zai)",
+                None,
+                Some("zai"),
+            ),
+        ];
+        for (prov, id, label, dir, prof) in seeds {
+            if !existing.iter().any(|a| a.provider == *prov) {
+                let _ = db.upsert_provider_account(
+                    id,
+                    *prov,
+                    label,
+                    None,
+                    dir.as_deref(),
+                    *prof,
+                    true,
+                    true,
+                );
+            }
+        }
+    }
+
+    pub async fn list_provider_accounts(
+        &self,
+        provider: Option<ProviderKind>,
+    ) -> Result<Vec<ProviderAccount>, CoreError> {
+        Ok(self
+            .state_db
+            .lock()
+            .await
+            .list_provider_accounts(provider)?)
+    }
+
+    pub async fn get_provider_account(
+        &self,
+        id: &str,
+    ) -> Result<Option<ProviderAccount>, CoreError> {
+        Ok(self.state_db.lock().await.get_provider_account(id)?)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn upsert_provider_account(
+        &self,
+        id: &str,
+        provider: ProviderKind,
+        label: &str,
+        email: Option<&str>,
+        profile_dir: Option<&str>,
+        profile_name: Option<&str>,
+        mark_active: bool,
+    ) -> Result<ProviderAccount, CoreError> {
+        Ok(self.state_db.lock().await.upsert_provider_account(
+            id,
+            provider,
+            label,
+            email,
+            profile_dir,
+            profile_name,
+            mark_active,
+            false,
+        )?)
+    }
+
+    pub async fn set_active_provider_account(&self, id: &str) -> Result<bool, CoreError> {
+        Ok(self.state_db.lock().await.set_active_provider_account(id)?)
+    }
+
+    pub async fn delete_provider_account(&self, id: &str) -> Result<bool, CoreError> {
+        Ok(self.state_db.lock().await.delete_provider_account(id)?)
+    }
+
+    pub async fn resolve_account_for_session(
+        &self,
+        provider: ProviderKind,
+        explicit_id: Option<&str>,
+    ) -> Option<ProviderAccount> {
+        let db = self.state_db.lock().await;
+        if let Some(id) = explicit_id.map(str::trim).filter(|s| !s.is_empty())
+            && let Ok(Some(acc)) = db.get_provider_account(id)
+        {
+            return Some(acc);
+        }
+        db.list_provider_accounts(Some(provider))
+            .ok()
+            .and_then(|list| list.into_iter().find(|a| a.active))
+    }
+
+    // ── Chặng B & C: Bus, Gates, and Butler Runtime APIs ─────────────────────
+
+    pub async fn list_all_session_summaries(&self) -> Vec<SessionSummary> {
+        let mut out: Vec<SessionSummary> = self.sessions.read().await.values().cloned().collect();
+        out.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        out
+    }
+
+    pub async fn get_session_summary(&self, session_id: &str) -> Option<SessionSummary> {
+        self.sessions.read().await.get(session_id).cloned()
+    }
+
+    pub async fn session_summary_handoff(&self, session_id: &str) -> Option<serde_json::Value> {
+        let summary = self.sessions.read().await.get(session_id)?.clone();
+        let live = self.live.read().await;
+        let last_assistant = live.get(session_id).and_then(|st| {
+            st.live_items
+                .iter()
+                .rev()
+                .chain(st.cached_disk_items.iter().rev())
+                .find_map(|item| match &item.payload {
+                    gravity_protocol::TimelineItemKind::AssistantMessage { text, .. }
+                        if !text.trim().is_empty() =>
+                    {
+                        Some(text.chars().take(1200).collect::<String>())
+                    }
+                    _ => None,
+                })
+        });
+        drop(live);
+        let diff = match (&summary.worktree_path, &summary.project_path) {
+            (Some(wt), Some(base)) => {
+                let wt_p = PathBuf::from(wt);
+                let base_p = PathBuf::from(base);
+                if wt_p.is_dir() && base_p.is_dir() {
+                    Some(worktree::inspect_worktree_diff(&wt_p, &base_p))
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+        Some(serde_json::json!({
+            "session": summary,
+            "lastAssistantReply": last_assistant,
+            "worktreeDiff": diff,
+        }))
+    }
+
+    pub async fn record_bus_message(&self, msg: &BusMessage) -> Result<(), CoreError> {
+        self.state_db.lock().await.record_bus_message(msg)?;
+        Ok(())
+    }
+
+    pub async fn list_bus_messages(&self, limit: usize) -> Result<Vec<BusMessage>, CoreError> {
+        Ok(self.state_db.lock().await.list_bus_messages(limit)?)
+    }
+
+    pub async fn count_recent_hops_between(&self, a: &str, b: &str) -> u32 {
+        self.state_db.lock().await.count_recent_hops_between(a, b)
+    }
+
+    pub async fn upsert_approval_gate(&self, gate: &ApprovalGate) -> Result<(), CoreError> {
+        self.state_db.lock().await.upsert_approval_gate(gate)?;
+        Ok(())
+    }
+
+    pub async fn get_approval_gate(&self, id: &str) -> Result<Option<ApprovalGate>, CoreError> {
+        Ok(self.state_db.lock().await.get_approval_gate(id)?)
+    }
+
+    pub async fn list_approval_gates(&self, limit: usize) -> Result<Vec<ApprovalGate>, CoreError> {
+        Ok(self.state_db.lock().await.list_approval_gates(limit)?)
+    }
+
+    pub async fn get_butler_config(&self) -> ButlerConfig {
+        self.state_db.lock().await.get_butler_config()
+    }
+
+    pub async fn save_butler_config(&self, cfg: &ButlerConfig) -> Result<(), CoreError> {
+        self.state_db.lock().await.save_butler_config(cfg)?;
+        Ok(())
+    }
+
+    pub async fn active_worker_count(&self) -> u32 {
+        self.sessions
+            .read()
+            .await
+            .values()
+            .filter(|s| {
+                s.parent_session_id.is_some()
+                    && matches!(s.status, RunStatus::Running | RunStatus::NeedsApproval)
+            })
+            .count() as u32
     }
 }

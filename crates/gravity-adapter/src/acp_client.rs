@@ -12,7 +12,7 @@ use gravity_protocol::{
 };
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, Command};
+use tokio::process::Child;
 use tokio::sync::{Mutex, mpsc, oneshot};
 use tracing::{debug, error, info, warn};
 use uuid::Uuid;
@@ -43,9 +43,12 @@ struct AcpProcessState {
 }
 
 pub struct AntigravityAcpAdapter {
+    provider: ProviderKind,
     binary_path: PathBuf,
     default_cwd: PathBuf,
     app_data_dir: Option<String>,
+    acp_args: Vec<String>,
+    extra_env: HashMap<String, String>,
     next_id: AtomicU64,
     event_tx: mpsc::Sender<AdapterEvent>,
     process: Mutex<Option<AcpProcessState>>,
@@ -58,9 +61,31 @@ impl AntigravityAcpAdapter {
         event_tx: mpsc::Sender<AdapterEvent>,
     ) -> Self {
         Self {
+            provider: ProviderKind::Antigravity,
             binary_path,
             default_cwd,
             app_data_dir: None,
+            acp_args: vec!["acp".to_string()],
+            extra_env: HashMap::new(),
+            next_id: AtomicU64::new(1),
+            event_tx,
+            process: Mutex::new(None),
+        }
+    }
+
+    pub fn for_provider(
+        provider: ProviderKind,
+        binary_path: PathBuf,
+        default_cwd: PathBuf,
+        event_tx: mpsc::Sender<AdapterEvent>,
+    ) -> Self {
+        Self {
+            provider,
+            binary_path,
+            default_cwd,
+            app_data_dir: None,
+            acp_args: vec!["acp".to_string()],
+            extra_env: HashMap::new(),
             next_id: AtomicU64::new(1),
             event_tx,
             process: Mutex::new(None),
@@ -70,6 +95,11 @@ impl AntigravityAcpAdapter {
     pub fn with_app_data_dir(mut self, dir: impl Into<String>) -> Self {
         let trimmed = dir.into().trim().to_string();
         self.app_data_dir = (!trimmed.is_empty()).then_some(trimmed);
+        self
+    }
+
+    pub fn with_env(mut self, env: HashMap<String, String>) -> Self {
+        self.extra_env.extend(env);
         self
     }
 
@@ -92,18 +122,22 @@ impl AntigravityAcpAdapter {
         }
 
         info!(
-            "spawning multiplexed agy acp engine (app_data_dir={:?}): {}",
+            "spawning multiplexed {:?} acp engine (app_data_dir={:?}): {}",
+            self.provider,
             self.app_data_dir,
             self.binary_path.display()
         );
 
-        let mut cmd = Command::new(&self.binary_path);
-        cmd.arg("acp");
+        let mut cmd = crate::spawn_cli_command(&self.binary_path);
+        for arg in &self.acp_args {
+            cmd.arg(arg);
+        }
         if let Some(ref dir) = self.app_data_dir {
             cmd.arg("--app-data-dir").arg(dir);
         }
         cmd.current_dir(&self.default_cwd)
             .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
+            .envs(&self.extra_env)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -232,7 +266,7 @@ impl AntigravityAcpAdapter {
 #[async_trait]
 impl AgentAdapter for AntigravityAcpAdapter {
     fn provider(&self) -> ProviderKind {
-        ProviderKind::Antigravity
+        self.provider
     }
 
     async fn version(&self) -> Option<String> {
@@ -240,7 +274,10 @@ impl AgentAdapter for AntigravityAcpAdapter {
     }
 
     async fn fetch_available_models(&self) -> Result<Vec<AvailableModelInfo>, AdapterError> {
-        let mut cmd = Command::new(&self.binary_path);
+        if self.provider != ProviderKind::Antigravity && self.provider != ProviderKind::OpenCode {
+            return Ok(Vec::new());
+        }
+        let mut cmd = crate::spawn_cli_command(&self.binary_path);
         cmd.arg("models")
             .current_dir(&self.default_cwd)
             .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
@@ -251,10 +288,25 @@ impl AgentAdapter for AntigravityAcpAdapter {
 
         let output = tokio::time::timeout(Duration::from_secs(15), cmd.output())
             .await
-            .map_err(|_| AdapterError::Timeout("agy models".to_string()))?
-            .map_err(|err| AdapterError::SpawnFailed(format!("agy models failed: {err}")))?;
+            .map_err(|_| AdapterError::Timeout(format!("{:?} models", self.provider)))?
+            .map_err(|err| {
+                AdapterError::SpawnFailed(format!("{:?} models failed: {err}", self.provider))
+            })?;
 
         let stdout = String::from_utf8_lossy(&output.stdout);
+        if self.provider == ProviderKind::OpenCode {
+            let models: Vec<AvailableModelInfo> = stdout
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty() && line.contains('/') && !line.starts_with("INFO"))
+                .take(40)
+                .map(|id| AvailableModelInfo {
+                    model_id: id.to_string(),
+                    name: id.to_string(),
+                })
+                .collect();
+            return Ok(models);
+        }
         Ok(parse_cli_models_tsv(&stdout))
     }
 

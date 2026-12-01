@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { ChevronDown, QrCode, RefreshCw, Settings } from 'lucide-react';
+import { ChevronDown, Layers, QrCode, RefreshCw, Settings } from 'lucide-react';
 import { useDismissible } from '../../hooks/useDismissible';
 import { useI18n } from '../../i18n';
 import { isNativeIosApp, openNativeHostSwitcher } from '../../lib/nativeBridge';
@@ -13,6 +13,7 @@ export function HostStatusFooter({
   activeSessions,
   onOpenSettings,
   onOpenPairModal,
+  onOpenFleetModal,
   onSync,
 }: {
   health: HubHealthResponse | null;
@@ -22,6 +23,7 @@ export function HostStatusFooter({
   activeSessions: number;
   onOpenSettings: () => void;
   onOpenPairModal: () => void;
+  onOpenFleetModal: () => void;
   onSync: () => void;
 }) {
   const { m } = useI18n();
@@ -30,10 +32,27 @@ export function HostStatusFooter({
   const closeHostMenu = useCallback(() => setHostMenuOpen(false), []);
   useDismissible(hostMenuOpen, closeHostMenu, hostRef);
 
-  const hostLabel = health?.hostname || 'gravity-host';
+  const hostLabel = health?.nodeLabel || health?.hostname || 'gravity-host';
+  const availableHarnesses = (health?.providers ?? []).filter((p) => p.available);
 
   return (
     <div className="shrink-0 bg-[var(--bg-sidebar)] px-2 pt-1.5 pb-[max(12px,env(safe-area-inset-bottom))] space-y-1.5">
+      <button
+        type="button"
+        onClick={onOpenFleetModal}
+        aria-label={m.sidebar.openFleet}
+        data-open-fleet
+        className="gh-pressable-subtle flex h-[42px] md:h-[34px] w-full items-center gap-2.5 rounded-[9px] md:rounded-[8px] px-2.5 text-[14px] md:text-[13px] text-[var(--ink-secondary)] hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--ink-primary)]"
+      >
+        <Layers strokeWidth={1.75} className="h-[16px] w-[16px] md:h-[15px] md:w-[15px] shrink-0 text-[var(--ink-muted)]" />
+        <span className="min-w-0 flex-1 truncate text-left">{m.sidebar.openFleet}</span>
+        {availableHarnesses.length > 1 && (
+          <span className="font-mono text-[10.5px] tabular-nums text-[var(--ink-muted)]">
+            {availableHarnesses.length}
+          </span>
+        )}
+      </button>
+
       <button
         type="button"
         onClick={onOpenSettings}

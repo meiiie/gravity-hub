@@ -5,17 +5,36 @@ public struct HostProfile: Codable, Identifiable, Equatable, Hashable, Sendable 
     public var label: String
     public var origin: String
     public var lastConnectedAt: Date
+    public var nickname: String?
+    public var machineGroup: String?
+    public var accountEmail: String?
+    public var tierBadge: String?
+    public var accentHex: String?
 
     public init(
         id: UUID = UUID(),
         label: String,
         origin: String,
-        lastConnectedAt: Date = Date()
+        lastConnectedAt: Date = Date(),
+        nickname: String? = nil,
+        machineGroup: String? = nil,
+        accountEmail: String? = nil,
+        tierBadge: String? = nil,
+        accentHex: String? = nil
     ) {
         self.id = id
         self.label = label
         self.origin = origin.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         self.lastConnectedAt = lastConnectedAt
+        self.nickname = nickname?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
+        self.machineGroup = machineGroup?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
+        self.accountEmail = accountEmail?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
+        self.tierBadge = tierBadge?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
+        self.accentHex = accentHex?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
+    }
+
+    public var displayTitle: String {
+        nickname?.nonEmpty ?? label
     }
 
     public var isHTTPS: Bool {
@@ -27,7 +46,15 @@ public struct HostProfile: Codable, Identifiable, Equatable, Hashable, Sendable 
     }
 }
 
+private extension String {
+    var nonEmpty: String? {
+        isEmpty ? nil : self
+    }
+}
+
 public enum HostProfileList {
+    public static let maxHosts = 32
+
     public static func upsert(
         _ existing: [HostProfile],
         parsed: ParsedPairLink,
@@ -52,10 +79,41 @@ public enum HostProfileList {
         }
 
         updated.insert(active, at: 0)
-        if updated.count > 8 {
-            updated = Array(updated.prefix(8))
+        if updated.count > maxHosts {
+            updated = Array(updated.prefix(maxHosts))
         }
         return (updated, active)
+    }
+
+    public static func updateMetadata(
+        _ existing: [HostProfile],
+        id: UUID,
+        nickname: String? = nil,
+        machineGroup: String? = nil,
+        accountEmail: String? = nil,
+        tierBadge: String? = nil,
+        accentHex: String? = nil
+    ) -> [HostProfile] {
+        existing.map { item in
+            guard item.id == id else { return item }
+            var copy = item
+            if let nickname {
+                copy.nickname = nickname.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
+            }
+            if let machineGroup {
+                copy.machineGroup = machineGroup.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
+            }
+            if let accountEmail {
+                copy.accountEmail = accountEmail.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
+            }
+            if let tierBadge {
+                copy.tierBadge = tierBadge.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
+            }
+            if let accentHex {
+                copy.accentHex = accentHex.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
+            }
+            return copy
+        }
     }
 
     public static func remove(_ existing: [HostProfile], id: UUID) -> [HostProfile] {

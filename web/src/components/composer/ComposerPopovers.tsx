@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
   ChevronDown,
@@ -81,6 +82,23 @@ function ModeIcon({ value, className = 'h-3.5 w-3.5' }: { value: string; classNa
  * - Right cascading pane (desktop): `Thinking effort (i)` (plus backend selector for `Orchestrator`) or live Usage card.
  * - Mobile bottom sheet: inline accordion effort chips so one-thumb selection stays effortless.
  */
+function useIsCompactViewport(): boolean {
+  const [compact, setCompact] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 639px)').matches
+      : false
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 639px)');
+    const onChange = (e: MediaQueryListEvent) => setCompact(e.matches);
+    setCompact(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  return compact;
+}
+
 export function ModelAndEffortPopover({
   modelOption,
   effortOption,
@@ -90,6 +108,7 @@ export function ModelAndEffortPopover({
   onSelectEffort,
   onSelectModelAndEffort,
   onOpenUsageInspector,
+  onOpenChange,
 }: {
   modelOption: ConfigOption;
   effortOption?: ConfigOption;
@@ -99,8 +118,10 @@ export function ModelAndEffortPopover({
   onSelectEffort?: (value: string) => void;
   onSelectModelAndEffort?: (modelValue: string, effortValue?: string) => void;
   onOpenUsageInspector?: () => void;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const { m } = useI18n();
+  const isCompactViewport = useIsCompactViewport();
   const [open, setOpen] = useState(false);
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const [submenuTopPx, setSubmenuTopPx] = useState<number>(0);
@@ -114,12 +135,19 @@ export function ModelAndEffortPopover({
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
 
+  useEffect(() => {
+    onOpenChange?.(open);
+    return () => {
+      if (open) onOpenChange?.(false);
+    };
+  }, [open, onOpenChange]);
+
   const close = useCallback(() => {
     setOpen(false);
     setHoveredKey(null);
     setMobileExpandedKey(null);
   }, []);
-  useDismissible(open, close, wrapRef);
+  useDismissible(open, close, wrapRef, panelRef);
 
   useEffect(() => {
     if (!open || hoveredKey !== '__usage__') return;
@@ -163,17 +191,20 @@ export function ModelAndEffortPopover({
     [effortOption]
   );
 
-  // When opening on desktop, default hovered submenu target to the active effort-capable model
+  // When opening, default desktop hovered submenu & mobile inline effort accordion to active effort-capable model
   useEffect(() => {
     if (!open) return;
     const active = entries.find((e) => e.key === activeEntryKey);
     if (active?.supportsEffort) {
       setHoveredKey(active.key);
       setSubmenuTopPx(28);
+      if (isCompactViewport) {
+        setMobileExpandedKey(active.key);
+      }
     } else {
       setHoveredKey(null);
     }
-  }, [open, entries, activeEntryKey]);
+  }, [open, entries, activeEntryKey, isCompactViewport]);
 
   const selectPair = useCallback(
     (modelVal: string, effortVal?: string) => {
@@ -261,53 +292,21 @@ export function ModelAndEffortPopover({
       ? Math.min(100, Math.round((usageInfo.contextUsed / usageInfo.contextLimit) * 100))
       : null;
 
-  return (
-    <div ref={wrapRef} className="relative min-w-0">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        aria-haspopup="listbox"
-        data-model-trigger
-        className={`gh-pressable-subtle inline-flex min-h-[36px] sm:min-h-[28px] max-w-full sm:max-w-[270px] min-w-0 items-center gap-1 sm:gap-1.5 rounded-full border px-2.5 sm:px-2.5 py-1 text-[13px] sm:text-[12.5px] ${
-          open
-            ? 'border-[#4b83f7]/70 bg-[var(--bg-sidebar-active)] ring-1 ring-[#4b83f7]/25'
-            : 'border-transparent bg-[var(--bg-hover)]/65 sm:bg-transparent hover:border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]'
-        }`}
+  const popoverOverlay = open ? (
+    <>
+      <div
+        onClick={close}
+        className="fixed inset-0 z-40 bg-[var(--bg-backdrop)] sm:hidden"
+      />
+
+      <div
+        ref={panelRef}
+        role="listbox"
+        aria-label={m.composer.modelHeader}
+        tabIndex={-1}
+        onKeyDown={handleMenuKeyDown}
+        className="gh-popover-up fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-50 max-h-[78dvh] overflow-y-auto rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:bottom-full sm:left-0 sm:mb-2 sm:w-[304px] sm:max-h-none sm:overflow-visible sm:rounded-[12px] sm:border-0 sm:p-1.5"
       >
-        <span className="truncate font-medium text-[var(--ink-primary)]">{trigger.primary}</span>
-        {trigger.secondary && (
-          <span className="shrink-0 font-normal text-[var(--ink-muted)]">
-            <span className="sm:hidden">
-              {localizeEffortText(trigger.compactSecondary, m.composer.effortLabels, true)}
-            </span>
-            <span className="hidden sm:inline">
-              {localizeEffortText(trigger.secondary, m.composer.effortLabels)}
-            </span>
-          </span>
-        )}
-        <ChevronDown
-          className={`h-3 w-3 shrink-0 text-[var(--ink-muted)] transition-transform duration-200 ease-[var(--ease-out-expo)] ${
-            open ? 'rotate-180 text-[var(--ink-primary)]' : 'opacity-75'
-          }`}
-        />
-      </button>
-
-      {open && (
-        <>
-          <div
-            onClick={close}
-            className="fixed inset-0 z-40 bg-[var(--bg-backdrop)] sm:hidden"
-          />
-
-          <div
-            ref={panelRef}
-            role="listbox"
-            aria-label={m.composer.modelHeader}
-            tabIndex={-1}
-            onKeyDown={handleMenuKeyDown}
-            className="gh-popover-up fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-50 max-h-[76dvh] overflow-y-auto rounded-2xl bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:bottom-full sm:left-0 sm:mb-2 sm:w-[304px] sm:max-h-none sm:overflow-visible sm:rounded-[12px] sm:p-1.5"
-          >
             <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-[var(--border-strong)] sm:hidden" />
 
             <div className="px-2.5 pt-0.5 pb-1 text-[11px] font-medium text-[var(--ink-muted)]">
@@ -644,7 +643,52 @@ export function ModelAndEffortPopover({
             )}
           </div>
         </>
-      )}
+      ) : null;
+
+  return (
+    <div ref={wrapRef} className="relative min-w-0">
+      <button
+        type="button"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => {
+          setOpen((v) => {
+            const next = !v;
+            if (next && isCompactViewport && document.activeElement instanceof HTMLElement) {
+              document.activeElement.blur();
+            }
+            return next;
+          });
+        }}
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        data-model-trigger
+        className={`gh-pressable-subtle inline-flex min-h-[36px] sm:min-h-[28px] max-w-full sm:max-w-[270px] min-w-0 items-center gap-1 sm:gap-1.5 rounded-full border px-2.5 sm:px-2.5 py-1 text-[13px] sm:text-[12.5px] ${
+          open
+            ? 'border-[#4b83f7]/70 bg-[var(--bg-sidebar-active)] ring-1 ring-[#4b83f7]/25'
+            : 'border-transparent bg-[var(--bg-hover)]/65 sm:bg-transparent hover:border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]'
+        }`}
+      >
+        <span className="truncate font-medium text-[var(--ink-primary)]">{trigger.primary}</span>
+        {trigger.secondary && (
+          <span className="shrink-0 font-normal text-[var(--ink-muted)]">
+            <span className="sm:hidden">
+              {localizeEffortText(trigger.compactSecondary, m.composer.effortLabels, true)}
+            </span>
+            <span className="hidden sm:inline">
+              {localizeEffortText(trigger.secondary, m.composer.effortLabels)}
+            </span>
+          </span>
+        )}
+        <ChevronDown
+          className={`h-3 w-3 shrink-0 text-[var(--ink-muted)] transition-transform duration-200 ease-[var(--ease-out-expo)] ${
+            open ? 'rotate-180 text-[var(--ink-primary)]' : 'opacity-75'
+          }`}
+        />
+      </button>
+
+      {isCompactViewport && typeof document !== 'undefined'
+        ? createPortal(popoverOverlay, document.body)
+        : popoverOverlay}
     </div>
   );
 }
@@ -832,16 +876,28 @@ export function PermissionsPopover({
   option,
   defaultMode,
   onSelect,
+  onOpenChange,
 }: {
   option: ConfigOption;
   defaultMode?: string;
   onSelect: (value: string) => void;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const { m } = useI18n();
+  const isCompactViewport = useIsCompactViewport();
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    onOpenChange?.(open);
+    return () => {
+      if (open) onOpenChange?.(false);
+    };
+  }, [open, onOpenChange]);
+
   const close = useCallback(() => setOpen(false), []);
-  useDismissible(open, close, wrapRef);
+  useDismissible(open, close, wrapRef, panelRef);
 
   const activeChoice = option.options.find((c) => c.value === option.currentValue);
   const localizedActive =
@@ -850,11 +906,94 @@ export function PermissionsPopover({
       : null;
   const label = localizedActive?.name ?? activeChoice?.name ?? option.currentValue;
 
+  const popoverOverlay = open ? (
+    <>
+      <div
+        onClick={close}
+        className="fixed inset-0 z-40 bg-[var(--bg-backdrop)] sm:hidden"
+      />
+      <div
+        ref={panelRef}
+        role="listbox"
+        aria-label={m.composer.permissionsHeader}
+        className="gh-popover-up fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-50 max-h-[68dvh] overflow-y-auto rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:bottom-full sm:right-0 sm:mb-2 sm:w-[312px] sm:rounded-[12px] sm:border-0 sm:p-1.5"
+      >
+        <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-[var(--border-strong)] sm:hidden" />
+        <div className="px-2.5 py-1.5 text-[11.5px] font-medium text-[var(--ink-muted)]">
+          {m.composer.permissionsHeader}
+        </div>
+        <div className="space-y-0.5">
+          {option.options.map((choice) => {
+            const selected = choice.value === option.currentValue;
+            const isDefaultBadge = defaultMode
+              ? choice.value === defaultMode
+              : choice.value === 'turbo';
+            const loc =
+              choice.value in m.permissions
+                ? m.permissions[choice.value as keyof typeof m.permissions]
+                : null;
+            const choiceName = loc?.name ?? choice.name;
+            const choiceDesc = loc?.desc ?? choice.description;
+            return (
+              <button
+                key={choice.value}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                onClick={() => {
+                  close();
+                  if (!selected) onSelect(choice.value);
+                }}
+                className={`flex w-full items-start gap-2.5 rounded-[8px] px-2.5 py-2 sm:py-1.5 text-left transition-colors ${
+                  selected
+                    ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                    : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                <ModeIcon
+                  value={choice.value}
+                  className="mt-0.5 h-4 w-4 text-[var(--ink-secondary)]"
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-1.5 text-[13px] sm:text-[12.5px] font-medium text-[var(--ink-primary)]">
+                    <span>{choiceName}</span>
+                    {isDefaultBadge && (
+                      <span className="rounded bg-[var(--bg-hover)] px-1.5 py-0.5 text-[10px] font-normal text-[var(--ink-muted)]">
+                        {m.common.defaultBadge}
+                      </span>
+                    )}
+                  </span>
+                  {choiceDesc && (
+                    <span className="mt-0.5 block text-[11.5px] leading-snug text-[var(--ink-muted)]">
+                      {choiceDesc}
+                    </span>
+                  )}
+                </span>
+                {selected && (
+                  <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[var(--ink-primary)]" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </>
+  ) : null;
+
   return (
     <div ref={wrapRef} className="relative">
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => {
+          setOpen((v) => {
+            const next = !v;
+            if (next && isCompactViewport && document.activeElement instanceof HTMLElement) {
+              document.activeElement.blur();
+            }
+            return next;
+          });
+        }}
         aria-expanded={open}
         aria-label={label}
         title={label}
@@ -874,78 +1013,9 @@ export function PermissionsPopover({
         />
       </button>
 
-      {open && (
-        <>
-          <div
-            onClick={close}
-            className="fixed inset-0 z-40 bg-[var(--bg-backdrop)] sm:hidden"
-          />
-          <div
-            role="listbox"
-            aria-label={m.composer.permissionsHeader}
-            className="gh-popover-up fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-50 max-h-[68dvh] overflow-y-auto rounded-2xl bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:bottom-full sm:right-0 sm:mb-2 sm:w-[312px] sm:rounded-[12px] sm:p-1.5"
-          >
-            <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-[var(--border-strong)] sm:hidden" />
-            <div className="px-2.5 py-1.5 text-[11.5px] font-medium text-[var(--ink-muted)]">
-              {m.composer.permissionsHeader}
-            </div>
-            <div className="space-y-0.5">
-              {option.options.map((choice) => {
-                const selected = choice.value === option.currentValue;
-                const isDefaultBadge = defaultMode
-                  ? choice.value === defaultMode
-                  : choice.value === 'turbo';
-                const loc =
-                  choice.value in m.permissions
-                    ? m.permissions[choice.value as keyof typeof m.permissions]
-                    : null;
-                const choiceName = loc?.name ?? choice.name;
-                const choiceDesc = loc?.desc ?? choice.description;
-                return (
-                  <button
-                    key={choice.value}
-                    type="button"
-                    role="option"
-                    aria-selected={selected}
-                    onClick={() => {
-                      close();
-                      if (!selected) onSelect(choice.value);
-                    }}
-                    className={`flex w-full items-start gap-2.5 rounded-[8px] px-2.5 py-1.5 text-left transition-colors ${
-                      selected
-                        ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
-                        : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
-                    }`}
-                  >
-                    <ModeIcon
-                      value={choice.value}
-                      className="mt-0.5 h-4 w-4 text-[var(--ink-secondary)]"
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--ink-primary)]">
-                        <span>{choiceName}</span>
-                        {isDefaultBadge && (
-                          <span className="rounded bg-[var(--bg-hover)] px-1.5 py-0.5 text-[10px] font-normal text-[var(--ink-muted)]">
-                            {m.common.defaultBadge}
-                          </span>
-                        )}
-                      </span>
-                      {choiceDesc && (
-                        <span className="mt-0.5 block text-[11.5px] leading-snug text-[var(--ink-muted)]">
-                          {choiceDesc}
-                        </span>
-                      )}
-                    </span>
-                    {selected && (
-                      <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[var(--ink-primary)]" />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </>
-      )}
+      {isCompactViewport && typeof document !== 'undefined'
+        ? createPortal(popoverOverlay, document.body)
+        : popoverOverlay}
     </div>
   );
 }

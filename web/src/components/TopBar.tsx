@@ -6,6 +6,7 @@ import {
   Copy,
   Download,
   FileDiff,
+  Monitor,
   Moon,
   MoreVertical,
   PanelRight,
@@ -28,6 +29,7 @@ import { StatusGlyph } from './StatusGlyph';
 export const TopBar = memo(function TopBar({
   activeView,
   summary,
+  activeNodeLabel,
   userDisplayName,
   changedFilesCount,
   scrolled = false,
@@ -54,6 +56,7 @@ export const TopBar = memo(function TopBar({
 }: {
   activeView: MainViewKind;
   summary: SessionSummary | null;
+  activeNodeLabel?: string | null;
   userDisplayName?: string;
   changedFilesCount: number;
   scrolled?: boolean;
@@ -162,6 +165,16 @@ export const TopBar = memo(function TopBar({
               status={summary.status}
               hasBackgroundTasks={summary.hasBackgroundTasks}
             />
+            {activeNodeLabel && (
+              <span
+                data-topbar-remote-node
+                title={m.fleet.remoteSessionBadge(activeNodeLabel)}
+                className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--ink-secondary)]"
+              >
+                <Monitor className="h-3 w-3 opacity-80" />
+                <span className="max-w-[96px] truncate">{activeNodeLabel}</span>
+              </span>
+            )}
             <span className="hidden sm:inline shrink-0 text-[12.5px] text-[var(--ink-muted)]">
               {summary.projectName}
             </span>
@@ -170,6 +183,10 @@ export const TopBar = memo(function TopBar({
               {summary.title}
             </h1>
           </>
+        ) : activeView === 'butler' ? (
+          <span className="text-[13.5px] font-semibold tracking-tight text-[var(--ink-primary)]">
+            {m.sidebar.butler}
+          </span>
         ) : activeView === 'prompts' ? (
           <span className="text-[13.5px] font-semibold tracking-tight text-[var(--ink-primary)]">
             {m.sidebar.promptVault}

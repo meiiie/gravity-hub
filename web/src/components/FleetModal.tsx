@@ -1,0 +1,930 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  Check,
+  Copy,
+  ExternalLink,
+  KeyRound,
+  Layers,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Server,
+  ShieldCheck,
+  Terminal,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { api } from '../api';
+import { useI18n } from '../i18n';
+import { copyTextUniversal } from '../lib/nativeBridge';
+import type {
+  FleetStatusResponse,
+  HubHealthResponse,
+  PeerNodeStatus,
+  ProviderAccount,
+  ProviderKind,
+  SavedAntigravityAccount,
+} from '../types';
+
+type FleetTab = 'nodes' | 'accounts';
+
+const HARNESS_TABS: { id: ProviderKind; label: string; badge: string }[] = [
+  { id: 'antigravity', label: 'Antigravity', badge: 'AGY' },
+  { id: 'claude_code', label: 'Claude Code', badge: 'CC' },
+  { id: 'codex', label: 'Codex', badge: 'CX' },
+  { id: 'open_code', label: 'OpenCode', badge: 'OC' },
+  { id: 'neko_core', label: 'Neko Core', badge: 'NK' },
+];
+
+const PARALLEL_SLOT_CMD =
+  'powershell -ExecutionPolicy Bypass -File .\\tools\\add-account-slot.ps1 -SlotName acc2 -Port 7421 -Subdomain hub2.holilihu.online';
+
+export function FleetModal({
+  open,
+  health,
+  onClose,
+  onToast,
+  onAccountsChanged,
+  onFleetChanged,
+}: {
+  open: boolean;
+  health?: HubHealthResponse | null;
+  onClose: () => void;
+  onToast?: (msg: string, kind?: 'info' | 'error') => void;
+  onAccountsChanged?: () => void;
+  onFleetChanged?: () => void;
+}) {
+  const { m } = useI18n();
+  const [tab, setTab] = useState<FleetTab>('nodes');
+  const [selectedHarness, setSelectedHarness] = useState<ProviderKind>('claude_code');
+  const [loading, setLoading] = useState(false);
+  const [fleet, setFleet] = useState<FleetStatusResponse | null>(null);
+  const [accounts, setAccounts] = useState<SavedAntigravityAccount[]>([]);
+  const [providerAccounts, setProviderAccounts] = useState<ProviderAccount[]>([]);
+  const [nekoProfiles, setNekoProfiles] = useState<string[]>([]);
+  const [keyringPresent, setKeyringPresent] = useState(false);
+
+  // Add per-harness nick form
+  const [nickLabel, setNickLabel] = useState('');
+  const [nickEmail, setNickEmail] = useState('');
+  const [nickProfile, setNickProfile] = useState('zai');
+  const [savingNick, setSavingNick] = useState(false);
+  const [lastLoginCmd, setLastLoginCmd] = useState<string | null>(null);
+
+  // Add Peer form
+  const [pairUrl, setPairUrl] = useState('');
+  const [peerLabel, setPeerLabel] = useState('');
+  const [peerGroup, setPeerGroup] = useState('');
+  const [addingPeer, setAddingPeer] = useState(false);
+  const [testingPeer, setTestingPeer] = useState(false);
+  const [peerTestResult, setPeerTestResult] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+
+  // Snapshot account form
+  const [accLabel, setAccLabel] = useState('');
+  const [accEmail, setAccEmail] = useState('');
+  const [savingAcc, setSavingAcc] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [copiedCmd, setCopiedCmd] = useState(false);
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [fleetRes, accRes, provAccRes] = await Promise.all([
+        api.fleetStatus(),
+        api.listAccounts(),
+        api.listProviderAccounts(),
+      ]);
+      setFleet(fleetRes);
+      setAccounts(accRes.accounts);
+      setKeyringPresent(accRes.keyringPresent);
+      setProviderAccounts(provAccRes.accounts);
+      setNekoProfiles(provAccRes.nekoProfiles ?? []);
+    } catch (err) {
+      onToast?.(err instanceof Error ? err.message : 'Failed to load fleet status', 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [onToast]);
+
+  useEffect(() => {
+    if (!open) return;
+    void loadAll();
+  }, [open, loadAll]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  const handleTestPeer = async () => {
+    if (!pairUrl.trim() || testingPeer) return;
+    setTestingPeer(true);
+    setPeerTestResult(null);
+    try {
+      const res = await api.fleetTestPeer({ pairUrl: pairUrl.trim() });
+      if (!peerLabel.trim() && res.label) {
+        setPeerLabel(res.label);
+      }
+      setPeerTestResult({
+        ok: true,
+        message: m.fleet.testSuccess(res.label || res.hostname, res.latencyMs),
+      });
+    } catch (err) {
+      setPeerTestResult({
+        ok: false,
+        message: err instanceof Error ? err.message : 'Connection failed',
+      });
+    } finally {
+      setTestingPeer(false);
+    }
+  };
+
+  const handleAddPeer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pairUrl.trim() || addingPeer) return;
+    setAddingPeer(true);
+    try {
+      await api.fleetAddPeer({
+        pairUrl: pairUrl.trim(),
+        label: peerLabel.trim() || undefined,
+        machineGroup: peerGroup.trim() || undefined,
+      });
+      setPairUrl('');
+      setPeerLabel('');
+      setPeerGroup('');
+      setPeerTestResult(null);
+      await loadAll();
+      onFleetChanged?.();
+      onToast?.(m.common.saved, 'info');
+    } catch (err) {
+      onToast?.(err instanceof Error ? err.message : 'Failed to add node', 'error');
+    } finally {
+      setAddingPeer(false);
+    }
+  };
+
+  const handleDeletePeer = async (id: string) => {
+    setBusyId(id);
+    try {
+      await api.fleetDeletePeer(id);
+      await loadAll();
+      onFleetChanged?.();
+    } catch (err) {
+      onToast?.(err instanceof Error ? err.message : 'Failed to remove node', 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleSnapshot = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!accLabel.trim() || savingAcc) return;
+    setSavingAcc(true);
+    try {
+      await api.snapshotAccount({
+        label: accLabel.trim(),
+        email: accEmail.trim() || undefined,
+      });
+      setAccLabel('');
+      setAccEmail('');
+      await loadAll();
+      onToast?.(m.common.saved, 'info');
+    } catch (err) {
+      onToast?.(err instanceof Error ? err.message : 'Snapshot failed', 'error');
+    } finally {
+      setSavingAcc(false);
+    }
+  };
+
+  const handleActivateAccount = async (id: string) => {
+    setBusyId(id);
+    try {
+      const res = await api.activateAccount(id);
+      await loadAll();
+      onToast?.(res.message || m.common.saved, 'info');
+    } catch (err) {
+      onToast?.(err instanceof Error ? err.message : 'Activation failed', 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeleteAccount = async (id: string) => {
+    setBusyId(id);
+    try {
+      await api.deleteAccount(id);
+      await loadAll();
+    } catch (err) {
+      onToast?.(err instanceof Error ? err.message : 'Delete failed', 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleCopyCmd = () => {
+    void copyTextUniversal(PARALLEL_SLOT_CMD);
+    setCopiedCmd(true);
+    window.setTimeout(() => setCopiedCmd(false), 1600);
+  };
+
+  const handleAddProviderNick = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!nickLabel.trim() || savingNick) return;
+    setSavingNick(true);
+    try {
+      const res = await api.createProviderAccount({
+        provider: selectedHarness,
+        label: nickLabel.trim(),
+        email: nickEmail.trim() || undefined,
+        profileName: selectedHarness === 'neko_core' ? nickProfile.trim() || undefined : undefined,
+        activate: true,
+      });
+      setNickLabel('');
+      setNickEmail('');
+      setLastLoginCmd(res.loginCommand || null);
+      await loadAll();
+      onAccountsChanged?.();
+      onToast?.(m.common.saved, 'info');
+    } catch (err) {
+      onToast?.(err instanceof Error ? err.message : 'Failed to create account', 'error');
+    } finally {
+      setSavingNick(false);
+    }
+  };
+
+  const handleActivateProviderNick = async (id: string) => {
+    setBusyId(id);
+    try {
+      await api.activateProviderAccount(id);
+      await loadAll();
+      onAccountsChanged?.();
+      onToast?.(m.common.saved, 'info');
+    } catch (err) {
+      onToast?.(err instanceof Error ? err.message : 'Activation failed', 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeleteProviderNick = async (id: string) => {
+    setBusyId(id);
+    try {
+      await api.deleteProviderAccount(id);
+      await loadAll();
+      onAccountsChanged?.();
+    } catch (err) {
+      onToast?.(err instanceof Error ? err.message : 'Delete failed', 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const filteredProviderAccounts = providerAccounts.filter((a) => a.provider === selectedHarness);
+  const antigravityDisplayCount = accounts.length > 0 ? accounts.length : keyringPresent ? 1 : 0;
+  const nonAgyAccountsCount = providerAccounts.filter((a) => a.provider !== 'antigravity').length;
+  const totalVaultCount = antigravityDisplayCount + nonAgyAccountsCount;
+
+  const renderNodeCard = (node: PeerNodeStatus) => {
+    const availableProviders = (node.providers ?? []).filter((p) => p.available);
+    return (
+      <div
+        key={node.id}
+        data-fleet-node={node.id}
+        className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3 space-y-2.5"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span
+                className={`h-2 w-2 shrink-0 rounded-full ${
+                  node.online ? 'bg-[var(--status-online-dot)]' : 'bg-[var(--status-error)]'
+                }`}
+              />
+              <span className="truncate text-[13.5px] font-semibold text-[var(--ink-primary)]">
+                {node.label}
+              </span>
+              {node.isSelf && (
+                <span className="rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--ink-secondary)]">
+                  {m.fleet.thisNodeBadge}
+                </span>
+              )}
+              {node.tierName && (
+                <span className="rounded-md bg-[var(--bg-active)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--ink-secondary)]">
+                  {node.tierName}
+                </span>
+              )}
+            </div>
+            <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--ink-muted)]">
+              {node.origin}
+              {node.accountEmail ? ` · ${node.accountEmail}` : ''}
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            {!node.isSelf && (
+              <>
+                <a
+                  href={node.origin}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="gh-pressable inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11.5px] font-medium text-[var(--ink-primary)] hover:border-[var(--border-strong)]"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  <span>{m.fleet.openNode}</span>
+                </a>
+                <button
+                  type="button"
+                  disabled={busyId === node.id}
+                  onClick={() => void handleDeletePeer(node.id)}
+                  aria-label={m.fleet.removeNode}
+                  title={m.fleet.removeNode}
+                  className="gh-pressable inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--border-subtle)] text-[var(--ink-muted)] hover:border-[var(--status-error)]/40 hover:text-[var(--status-error)] disabled:opacity-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] tabular-nums text-[var(--ink-secondary)]">
+          <span className={node.online ? 'text-[var(--status-online-dot)]' : 'text-[var(--status-error)]'}>
+            {node.online ? m.fleet.onlineBadge : m.fleet.offlineBadge}
+            {node.online && typeof node.latencyMs === 'number' && !node.isSelf
+              ? ` · ${node.latencyMs}ms`
+              : ''}
+          </span>
+          <span>{m.fleet.activeShort(node.activeSessions)}</span>
+          <span>{m.fleet.sessionsShort(node.totalSessions)}</span>
+          {typeof node.calls5h === 'number' && <span>{m.fleet.calls5hShort(node.calls5h)}</span>}
+          {typeof node.quota5hPct === 'number' && (
+            <span className="font-medium text-[var(--ink-primary)]">
+              {m.fleet.quota5hShort(node.quota5hPct)}
+            </span>
+          )}
+        </div>
+
+        {availableProviders.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 pt-0.5">
+            {availableProviders.map((prov) => (
+              <span
+                key={prov.provider}
+                title={prov.binaryPath || prov.name}
+                className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/80 px-2 py-0.5 text-[10.5px] text-[var(--ink-secondary)]"
+              >
+                <span className="font-mono font-semibold text-[var(--ink-primary)]">
+                  {prov.badge}
+                </span>
+                <span>{prov.name}</span>
+                {prov.version && (
+                  <span className="font-mono text-[10px] text-[var(--ink-muted)]">
+                    {prov.version.split(' ')[0]}
+                  </span>
+                )}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {node.error && (
+          <div className="rounded-lg bg-[var(--status-error-bg)] px-2.5 py-1.5 text-[11px] text-[var(--status-error)]">
+            {node.error}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={m.fleet.title}
+      data-fleet-modal
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[var(--bg-backdrop)] p-0 sm:p-4"
+    >
+      <div className="fixed inset-0" onClick={onClose} />
+      <div className="gh-sheet-in relative z-10 flex max-h-[92dvh] w-full max-w-[680px] flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] shadow-[var(--shadow-modal)]">
+        {/* Header */}
+        <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] px-4 sm:px-5 py-3.5">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <Layers className="h-4 w-4 shrink-0 text-[var(--ink-primary)]" />
+              <h2 className="truncate text-[15px] font-semibold tracking-[-0.015em] text-[var(--ink-primary)]">
+                {m.fleet.title}
+              </h2>
+            </div>
+            <p className="mt-0.5 text-[12px] text-[var(--ink-muted)]">{m.fleet.subtitle}</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => void loadAll()}
+              disabled={loading}
+              title={m.fleet.refresh}
+              className="gh-pressable inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-2.5 text-[12px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span className="hidden sm:inline">{m.fleet.refresh}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={m.common.close}
+              className="gh-pressable inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Tabs */}
+        <div className="flex items-center gap-1 border-b border-[var(--border-subtle)] px-4 sm:px-5 py-2">
+          <button
+            type="button"
+            data-fleet-tab="nodes"
+            onClick={() => setTab('nodes')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-medium transition-colors ${
+              tab === 'nodes'
+                ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+            }`}
+          >
+            <Server className="h-3.5 w-3.5" />
+            <span>{m.fleet.tabNodes}</span>
+            {fleet && (
+              <span className="text-[11px] font-semibold tabular-nums text-[var(--ink-muted)]">
+                {1 + fleet.peers.length}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            data-fleet-tab="accounts"
+            onClick={() => setTab('accounts')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-medium transition-colors ${
+              tab === 'accounts'
+                ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+            }`}
+          >
+            <KeyRound className="h-3.5 w-3.5" />
+            <span>{m.fleet.tabAccounts}</span>
+            <span className="text-[11px] font-semibold tabular-nums text-[var(--ink-muted)]">
+              {totalVaultCount}
+            </span>
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 sm:px-5 py-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4">
+          {tab === 'nodes' ? (
+            <>
+              {loading && !fleet ? (
+                <div className="flex items-center justify-center py-10 text-[13px] text-[var(--ink-muted)]">
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  {m.fleet.refresh}
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {fleet && renderNodeCard(fleet.selfNode)}
+                  {fleet?.peers.map((peer) => renderNodeCard(peer))}
+                  {fleet && fleet.peers.length === 0 && (
+                    <div className="rounded-xl border border-dashed border-[var(--border-subtle)] px-3.5 py-3 text-[12px] text-[var(--ink-muted)]">
+                      {m.fleet.emptyPeers}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Add Peer Node Form */}
+              <form
+                onSubmit={(e) => void handleAddPeer(e)}
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/50 p-3.5 space-y-2.5"
+              >
+                <div className="text-[12.5px] font-semibold text-[var(--ink-primary)]">
+                  {m.fleet.addPeerTitle}
+                </div>
+                <input
+                  type="text"
+                  value={pairUrl}
+                  onChange={(e) => setPairUrl(e.target.value)}
+                  placeholder={m.fleet.pairUrlPlaceholder}
+                  className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-[13px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+                />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={peerLabel}
+                    onChange={(e) => setPeerLabel(e.target.value)}
+                    placeholder={m.fleet.labelPlaceholder}
+                    className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+                  />
+                  <input
+                    type="text"
+                    value={peerGroup}
+                    onChange={(e) => setPeerGroup(e.target.value)}
+                    placeholder={m.fleet.groupPlaceholder}
+                    className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    data-test-peer-btn
+                    disabled={!pairUrl.trim() || testingPeer}
+                    onClick={() => void handleTestPeer()}
+                    className="gh-pressable inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[12px] font-medium text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)] disabled:opacity-45"
+                  >
+                    {testingPeer ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                    )}
+                    <span>{testingPeer ? m.fleet.testingPeer : m.fleet.testPeerBtn}</span>
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!pairUrl.trim() || addingPeer}
+                    className="gh-pressable inline-flex items-center gap-1.5 rounded-lg bg-[var(--cta-fill)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)] disabled:opacity-45"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{addingPeer ? m.fleet.addingPeer : m.fleet.addPeerBtn}</span>
+                  </button>
+                </div>
+                {peerTestResult && (
+                  <div
+                    className={`rounded-lg px-2.5 py-1.5 text-[11.5px] ${
+                      peerTestResult.ok
+                        ? 'border border-[var(--status-online-dot)]/30 bg-[var(--status-online-dot)]/10 text-[var(--status-online-dot)]'
+                        : 'bg-[var(--status-error-bg)] text-[var(--status-error)]'
+                    }`}
+                  >
+                    {peerTestResult.message}
+                  </div>
+                )}
+              </form>
+
+              {/* 2-Laptop Unified Control Tip */}
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/40 px-3.5 py-2.5 space-y-1">
+                <div className="text-[12px] font-medium text-[var(--ink-primary)]">
+                  {m.fleet.twoLaptopTitle}
+                </div>
+                <p className="text-[11.5px] leading-relaxed text-[var(--ink-muted)]">
+                  {m.fleet.twoLaptopDesc}
+                </p>
+              </div>
+            </>
+          ) : (
+            <>
+              {/* Harness Filter Pills for 5-Harness Account Management */}
+              <div className="flex flex-wrap items-center gap-1" data-vault-harness-tabs>
+                {HARNESS_TABS.map((ht) => {
+                  const active = ht.id === selectedHarness;
+                  const count =
+                    ht.id === 'antigravity'
+                      ? antigravityDisplayCount
+                      : providerAccounts.filter((a) => a.provider === ht.id).length;
+                  return (
+                    <button
+                      key={ht.id}
+                      type="button"
+                      data-vault-harness={ht.id}
+                      onClick={() => {
+                        setSelectedHarness(ht.id);
+                        setLastLoginCmd(null);
+                      }}
+                      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[12px] font-medium transition-colors ${
+                        active
+                          ? 'border-[var(--border-strong)] bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                          : 'border-transparent text-[var(--ink-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]'
+                      }`}
+                    >
+                      <span className="font-mono text-[10px] text-[var(--ink-muted)]">
+                        {ht.badge}
+                      </span>
+                      <span>{ht.label}</span>
+                      <span className="text-[11px] font-semibold tabular-nums text-[var(--ink-muted)]">
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {selectedHarness !== 'antigravity' ? (
+                <>
+                  {/* Per-Harness Multi-Account List (CLAUDE_CONFIG_DIR / CODEX_HOME / XDG / NEKO_PROFILE) */}
+                  <div className="space-y-2">
+                    {filteredProviderAccounts.map((acc) => (
+                      <div
+                        key={acc.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-3.5 py-2.5"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="truncate text-[13px] font-medium text-[var(--ink-primary)]">
+                              {acc.label}
+                            </span>
+                            {acc.active && (
+                              <span className="rounded bg-[var(--status-online-dot)]/15 px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--status-online-dot)]">
+                                {m.fleet.activeAccountBadge}
+                              </span>
+                            )}
+                            {acc.profileName && (
+                              <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--ink-secondary)]">
+                                --profile {acc.profileName}
+                              </span>
+                            )}
+                          </div>
+                          {(acc.profileDir || acc.email) && (
+                            <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--ink-muted)]">
+                              {acc.email ? `${acc.email} · ` : ''}
+                              {acc.profileDir || ''}
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {!acc.active && (
+                            <button
+                              type="button"
+                              disabled={busyId === acc.id}
+                              onClick={() => void handleActivateProviderNick(acc.id)}
+                              className="gh-pressable rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-45"
+                            >
+                              {m.fleet.useNickBtn}
+                            </button>
+                          )}
+                          {!acc.isDefault && (
+                            <button
+                              type="button"
+                              disabled={busyId === acc.id}
+                              onClick={() => void handleDeleteProviderNick(acc.id)}
+                              aria-label={m.fleet.deleteAccountBtn}
+                              className="gh-pressable inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--border-subtle)] text-[var(--ink-muted)] hover:border-[var(--status-error)]/40 hover:text-[var(--status-error)]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Add New Isolated Nick Form */}
+                  <form
+                    onSubmit={(e) => void handleAddProviderNick(e)}
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/50 p-3.5 space-y-2.5"
+                  >
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={nickLabel}
+                        onChange={(e) => setNickLabel(e.target.value)}
+                        placeholder={m.fleet.nickLabelPlaceholder}
+                        className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 py-2 text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+                      />
+                      {selectedHarness === 'neko_core' ? (
+                        <select
+                          value={nickProfile}
+                          onChange={(e) => setNickProfile(e.target.value)}
+                          className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-[12px] text-[var(--ink-primary)] outline-none"
+                        >
+                          {(nekoProfiles.length > 0
+                            ? nekoProfiles
+                            : ['zai', 'chatgpt', 'claude', 'grok', 'deepseek', 'kimi', 'gemini']
+                          ).map((p) => (
+                            <option key={p} value={p}>
+                              {p}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          type="email"
+                          value={nickEmail}
+                          onChange={(e) => setNickEmail(e.target.value)}
+                          placeholder={m.fleet.accountEmailPlaceholder}
+                          className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+                        />
+                      )}
+                    </div>
+                    <div className="flex justify-end">
+                      <button
+                        type="submit"
+                        disabled={!nickLabel.trim() || savingNick}
+                        className="gh-pressable inline-flex items-center gap-1.5 rounded-lg bg-[var(--cta-fill)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)] disabled:opacity-45"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>{m.fleet.addNickBtn}</span>
+                      </button>
+                    </div>
+                  </form>
+
+                  {lastLoginCmd && (
+                    <div className="rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] p-3 space-y-1.5">
+                      <div className="text-[11.5px] font-medium text-[var(--ink-secondary)]">
+                        {m.fleet.loginCmdHint}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[11.5px] text-[var(--ink-primary)]">
+                          {lastLoginCmd}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void copyTextUniversal(lastLoginCmd);
+                            onToast?.(m.common.copied, 'info');
+                          }}
+                          className="gh-pressable shrink-0 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] font-medium text-[var(--ink-primary)]"
+                        >
+                          {m.fleet.copyCmd}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  {/* Active Antigravity Account Card (live OS Keyring session) */}
+                  <div
+                    className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 ${
+                      keyringPresent
+                        ? 'border-[var(--status-online-dot)]/35 bg-[var(--bg-canvas)]/80'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)]/40'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <ShieldCheck
+                          className={`h-4 w-4 shrink-0 ${
+                            keyringPresent
+                              ? 'text-[var(--status-online-dot)]'
+                              : 'text-[var(--ink-muted)]'
+                          }`}
+                        />
+                        <span className="truncate text-[13px] font-semibold text-[var(--ink-primary)]">
+                          {keyringPresent
+                            ? health?.userDisplayName || health?.accountEmail || 'Antigravity (OS Keyring)'
+                            : m.fleet.keyringMissing}
+                        </span>
+                        {keyringPresent && (
+                          <span className="rounded bg-[var(--status-online-dot)]/15 px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--status-online-dot)]">
+                            {m.fleet.activeAccountBadge}
+                          </span>
+                        )}
+                        {keyringPresent && health?.accountTier?.name && (
+                          <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10.5px] text-[var(--ink-secondary)]">
+                            {health.accountTier.name}
+                          </span>
+                        )}
+                      </div>
+                      {keyringPresent && (
+                        <div className="mt-0.5 font-mono text-[11px] text-[var(--ink-muted)]">
+                          {health?.accountEmail ? `${health.accountEmail} · ` : ''}
+                          Windows Credential Manager (gemini:antigravity)
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+              {/* Snapshot form */}
+              <form
+                onSubmit={(e) => void handleSnapshot(e)}
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/50 p-3.5 space-y-2.5"
+              >
+                <div>
+                  <div className="text-[12.5px] font-semibold text-[var(--ink-primary)]">
+                    {m.fleet.snapshotTitle}
+                  </div>
+                  <p className="mt-0.5 text-[11.5px] text-[var(--ink-muted)]">
+                    {m.fleet.snapshotDesc}
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={accLabel}
+                    onChange={(e) => setAccLabel(e.target.value)}
+                    placeholder={m.fleet.accountLabelPlaceholder}
+                    className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 py-2 text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+                  />
+                  <input
+                    type="email"
+                    value={accEmail}
+                    onChange={(e) => setAccEmail(e.target.value)}
+                    placeholder={m.fleet.accountEmailPlaceholder}
+                    className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+                  />
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={!accLabel.trim() || !keyringPresent || savingAcc}
+                    className="gh-pressable inline-flex items-center gap-1.5 rounded-lg bg-[var(--cta-fill)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)] disabled:opacity-45"
+                  >
+                    <KeyRound className="h-3.5 w-3.5" />
+                    <span>{savingAcc ? m.fleet.savingSnapshot : m.fleet.snapshotBtn}</span>
+                  </button>
+                </div>
+              </form>
+
+              {/* Saved Accounts List */}
+              <div className="space-y-2">
+                {accounts.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-[var(--border-subtle)] px-3.5 py-3 text-[12px] text-[var(--ink-muted)]">
+                    {m.fleet.emptyAccounts}
+                  </div>
+                ) : (
+                  accounts.map((acc) => (
+                    <div
+                      key={acc.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-3.5 py-2.5"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="truncate text-[13px] font-medium text-[var(--ink-primary)]">
+                            {acc.label}
+                          </span>
+                          {acc.active && (
+                            <span className="rounded-md bg-[var(--status-online-dot)]/15 px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--status-online-dot)]">
+                              {m.fleet.activeAccountBadge}
+                            </span>
+                          )}
+                          {acc.tierName && (
+                            <span className="rounded-md bg-[var(--bg-active)] px-1.5 py-0.5 text-[10.5px] text-[var(--ink-secondary)]">
+                              {acc.tierName}
+                            </span>
+                          )}
+                        </div>
+                        {acc.email && (
+                          <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--ink-muted)]">
+                            {acc.email}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {!acc.active && (
+                          <button
+                            type="button"
+                            disabled={busyId === acc.id}
+                            onClick={() => void handleActivateAccount(acc.id)}
+                            className="gh-pressable rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-45"
+                          >
+                            {m.fleet.activateAccountBtn}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={busyId === acc.id}
+                          onClick={() => void handleDeleteAccount(acc.id)}
+                          aria-label={m.fleet.deleteAccountBtn}
+                          className="gh-pressable inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--border-subtle)] text-[var(--ink-muted)] hover:border-[var(--status-error)]/40 hover:text-[var(--status-error)]"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {/* Parallel Multi-Account Slot Provisioner snippet */}
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/50 p-3.5 space-y-2">
+                <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--ink-primary)]">
+                  <Terminal className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
+                  <span>{m.fleet.parallelSlotTitle}</span>
+                </div>
+                <p className="text-[11.5px] text-[var(--ink-muted)]">{m.fleet.parallelSlotDesc}</p>
+                <div className="flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2">
+                  <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[11px] text-[var(--ink-secondary)]">
+                    {PARALLEL_SLOT_CMD}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={handleCopyCmd}
+                    className="gh-pressable inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+                  >
+                    {copiedCmd ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                    <span>{copiedCmd ? m.common.copied : m.fleet.copyCmd}</span>
+                  </button>
+                </div>
+              </div>
+                </>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

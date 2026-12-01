@@ -55,11 +55,11 @@ export function useSessionCache() {
   }, []);
 
   const prefetchSession = useCallback(
-    (sessionId: string) => {
+    (sessionId: string, nodeId?: string) => {
       if (inFlightRef.current.has(sessionId) || cacheRef.current.has(sessionId)) return;
       inFlightRef.current.add(sessionId);
       api
-        .getSession(sessionId, null)
+        .getSession(sessionId, null, nodeId)
         .then((res) => {
           if (!res.notModified) {
             storeCached(res.detail, res.etag);

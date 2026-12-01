@@ -7,12 +7,16 @@ import { useEffect, type RefObject } from 'react';
 export function useDismissible(
   open: boolean,
   onClose: () => void,
-  ref?: RefObject<HTMLElement | null>
+  ref?: RefObject<HTMLElement | null>,
+  extraRef?: RefObject<HTMLElement | null>
 ): void {
   useEffect(() => {
     if (!open) return;
     const onMouseDown = (e: MouseEvent) => {
-      if (ref?.current && !ref.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      const inMain = ref?.current?.contains(target) ?? false;
+      const inExtra = extraRef?.current?.contains(target) ?? false;
+      if (ref?.current && !inMain && !inExtra) {
         onClose();
       }
     };
@@ -31,5 +35,5 @@ export function useDismissible(
       }
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, onClose, ref]);
+  }, [open, onClose, ref, extraRef]);
 }

@@ -1,0 +1,967 @@
+use std::path::PathBuf;
+
+use axum::Json;
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use chrono::Utc;
+use gravity_core::worktree;
+use gravity_protocol::{
+    ApprovalGate, BusMessage, ButlerAutonomyLevel, ButlerConfig, ButlerStatusResponse,
+    CreateSessionRequest, ProviderKind, WorktreeMode,
+};
+use serde::Deserialize;
+use serde_json::json;
+use uuid::Uuid;
+
+use crate::AppState;
+
+// ── Chặng A: Per-Harness Provider Accounts ──────────────────────────────────
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ListAccountsQuery {
+    #[serde(default)]
+    provider: Option<ProviderKind>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CreateProviderAccountBody {
+    provider: ProviderKind,
+    label: String,
+    #[serde(default)]
+    email: Option<String>,
+    #[serde(default)]
+    profile_dir: Option<String>,
+    #[serde(default)]
+    profile_name: Option<String>,
+    #[serde(default)]
+    activate: bool,
+}
+
+fn sanitize_dir_slug(raw: &str) -> String {
+    let mut out = String::new();
+    for ch in raw.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+        } else if (ch == '-' || ch == '_' || ch == ' ') && !out.ends_with('-') && !out.is_empty() {
+            out.push('-');
+        }
+        if out.len() >= 28 {
+            break;
+        }
+    }
+    let trimmed = out.trim_matches('-').to_string();
+    if trimmed.is_empty() {
+        "nick".to_string()
+    } else {
+        trimmed
+    }
+}
+
+fn provider_slug(p: ProviderKind) -> &'static str {
+    match p {
+        ProviderKind::Antigravity => "antigravity",
+        ProviderKind::ClaudeCode => "claude_code",
+        ProviderKind::Codex => "codex",
+        ProviderKind::OpenCode => "open_code",
+        ProviderKind::NekoCore => "neko_core",
+    }
+}
+
+fn build_login_command_hint(
+    provider: ProviderKind,
+    profile_dir: Option<&str>,
+    profile_name: Option<&str>,
+) -> String {
+    match provider {
+        ProviderKind::ClaudeCode => {
+            let dir = profile_dir.unwrap_or("~/.claude");
+            format!("$env:CLAUDE_CONFIG_DIR='{dir}'; claude auth login")
+        }
+        ProviderKind::Codex => {
+            let dir = profile_dir.unwrap_or("~/.codex");
+            format!("$env:CODEX_HOME='{dir}'; codex login")
+        }
+        ProviderKind::OpenCode => {
+            let dir = profile_dir.unwrap_or("~/.gravity-hub/accounts/open_code/nick");
+            format!(
+                "$env:XDG_DATA_HOME='{dir}\\data'; $env:XDG_CONFIG_HOME='{dir}\\config'; opencode providers login"
+            )
+        }
+        ProviderKind::NekoCore => {
+            let prof = profile_name.unwrap_or("zai");
+            format!("neko login --profile {prof}")
+        }
+        ProviderKind::Antigravity => {
+            "agy auth login  # hoặc dùng Keyring Vault / add-account-slot.ps1".to_string()
+        }
+    }
+}
+
+pub(crate) async fn api_list_provider_accounts(
+    State(state): State<AppState>,
+    Query(q): Query<ListAccountsQuery>,
+) -> Response {
+    match state.runtime.list_provider_accounts(q.provider).await {
+        Ok(accounts) => {
+            let neko_profiles = vec![
+                "zai",
+                "chatgpt",
+                "claude",
+                "grok",
+                "grok-build",
+                "deepseek",
+                "kimi",
+                "gemini",
+                "opencode",
+                "openrouter",
+                "nvidia",
+                "ollama",
+            ];
+            Json(json!({
+                "accounts": accounts,
+                "nekoProfiles": neko_profiles,
+            }))
+            .into_response()
+        }
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+pub(crate) async fn api_create_provider_account(
+    State(state): State<AppState>,
+    Json(body): Json<CreateProviderAccountBody>,
+) -> Response {
+    let label = body.label.trim();
+    if label.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Cần đặt tên gợi nhớ cho nick." })),
+        )
+            .into_response();
+    }
+
+    let id = format!(
+        "pacc_{}_{}",
+        provider_slug(body.provider),
+        &Uuid::new_v4().simple().to_string()[..8]
+    );
+    let slug = sanitize_dir_slug(label);
+
+    let resolved_dir = match body.provider {
+        ProviderKind::ClaudeCode | ProviderKind::Codex | ProviderKind::OpenCode => {
+            let explicit = body
+                .profile_dir
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string);
+            let dir = explicit.unwrap_or_else(|| {
+                let base = dirs::home_dir()
+                    .unwrap_or_else(|| PathBuf::from("."))
+                    .join(".gravity-hub")
+                    .join("accounts")
+                    .join(provider_slug(body.provider))
+                    .join(format!("{slug}-{}", &id[id.len().saturating_sub(4)..]));
+                base.to_string_lossy().to_string()
+            });
+            let _ = std::fs::create_dir_all(&dir);
+            Some(dir)
+        }
+        _ => body
+            .profile_dir
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string),
+    };
+
+    let resolved_profile_name = if body.provider == ProviderKind::NekoCore {
+        body.profile_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
+            .or_else(|| Some(slug.clone()))
+    } else {
+        body.profile_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
+    };
+
+    match state
+        .runtime
+        .upsert_provider_account(
+            &id,
+            body.provider,
+            label,
+            body.email.as_deref(),
+            resolved_dir.as_deref(),
+            resolved_profile_name.as_deref(),
+            body.activate,
+        )
+        .await
+    {
+        Ok(acc) => {
+            let login_cmd = build_login_command_hint(
+                acc.provider,
+                acc.profile_dir.as_deref(),
+                acc.profile_name.as_deref(),
+            );
+            Json(json!({
+                "ok": true,
+                "account": acc,
+                "loginCommand": login_cmd,
+            }))
+            .into_response()
+        }
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+pub(crate) async fn api_activate_provider_account(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Response {
+    match state.runtime.set_active_provider_account(&id).await {
+        Ok(true) => Json(json!({ "ok": true })).into_response(),
+        Ok(false) => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "Không tìm thấy nick này." })),
+        )
+            .into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+pub(crate) async fn api_delete_provider_account(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Response {
+    if let Ok(Some(acc)) = state.runtime.get_provider_account(&id).await
+        && acc.is_default
+    {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Không thể xóa cấu hình mặc định của harness." })),
+        )
+            .into_response();
+    }
+    match state.runtime.delete_provider_account(&id).await {
+        Ok(true) => Json(json!({ "ok": true })).into_response(),
+        Ok(false) => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "Không tìm thấy nick này." })),
+        )
+            .into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+// ── Chặng B: Cross-Harness Session Bus ──────────────────────────────────────
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct BusSpawnBody {
+    cwd: String,
+    #[serde(default)]
+    target_node_id: Option<String>,
+    #[serde(default)]
+    provider: Option<ProviderKind>,
+    #[serde(default)]
+    account_id: Option<String>,
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    thought_level: Option<String>,
+    #[serde(default)]
+    mode: Option<String>,
+    #[serde(default)]
+    worktree_mode: Option<WorktreeMode>,
+    #[serde(default)]
+    parent_session_id: Option<String>,
+    #[serde(default)]
+    role_label: Option<String>,
+    prompt: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct BusSendBody {
+    #[serde(default)]
+    from_session_id: Option<String>,
+    to_session_id: String,
+    text: String,
+    #[serde(default)]
+    kind: Option<String>,
+}
+
+pub(crate) async fn api_bus_sessions(State(state): State<AppState>) -> Response {
+    let sessions = state.runtime.list_all_session_summaries().await;
+    Json(json!({ "sessions": sessions })).into_response()
+}
+
+pub(crate) async fn api_bus_messages(State(state): State<AppState>) -> Response {
+    let messages = state
+        .runtime
+        .list_bus_messages(40)
+        .await
+        .unwrap_or_default();
+    Json(json!({ "messages": messages })).into_response()
+}
+
+pub(crate) async fn api_bus_summary(
+    State(state): State<AppState>,
+    Path(session_id): Path<String>,
+) -> Response {
+    match state.runtime.session_summary_handoff(&session_id).await {
+        Some(payload) => Json(payload).into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "Không tìm thấy phiên cần đọc tóm tắt." })),
+        )
+            .into_response(),
+    }
+}
+
+pub(crate) async fn api_bus_spawn(
+    State(state): State<AppState>,
+    Json(body): Json<BusSpawnBody>,
+) -> Response {
+    // If targeting a remote peer laptop, forward the worker spawn request transparently.
+    if let Some(ref target_node) = body.target_node_id
+        && !target_node.trim().is_empty()
+        && target_node != "self"
+    {
+        let Ok(Some(peer)) = state.runtime.get_peer_node(target_node).await else {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({ "error": "Không tìm thấy máy peer đích trong sổ đăng ký Fleet." })),
+            )
+                .into_response();
+        };
+        let token = crate::fleet::retrieve_peer_token(&peer.id);
+        let url = format!("{}/api/bus/spawn", peer.origin.trim_end_matches('/'));
+        let payload = json!({
+            "cwd": body.cwd,
+            "provider": body.provider,
+            "accountId": body.account_id,
+            "model": body.model,
+            "thoughtLevel": body.thought_level,
+            "mode": body.mode,
+            "worktreeMode": body.worktree_mode,
+            "roleLabel": body.role_label,
+            "prompt": body.prompt,
+        });
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(20))
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new());
+        let mut req = client.post(&url).json(&payload);
+        if let Some(tok) = token {
+            req = req.bearer_auth(tok);
+        }
+        return match req.send().await {
+            Ok(resp) => {
+                let status = StatusCode::from_u16(resp.status().as_u16())
+                    .unwrap_or(StatusCode::BAD_GATEWAY);
+                let val: serde_json::Value = resp
+                    .json()
+                    .await
+                    .unwrap_or_else(|_| json!({ "error": "Phản hồi từ peer không hợp lệ." }));
+                (status, Json(val)).into_response()
+            }
+            Err(err) => (
+                StatusCode::BAD_GATEWAY,
+                Json(json!({ "error": format!("Không nối được tới máy {}: {err}", peer.label) })),
+            )
+                .into_response(),
+        };
+    }
+
+    let butler_cfg = state.runtime.get_butler_config().await;
+    let active_workers = state.runtime.active_worker_count().await;
+    if active_workers >= butler_cfg.max_parallel_workers.max(1) {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(json!({
+                "error": format!(
+                    "Đã đạt giới hạn {} worker chạy song song (max_parallel_workers). Chờ 1 worker xong hoặc nâng giới hạn trong Quản gia.",
+                    butler_cfg.max_parallel_workers
+                )
+            })),
+        )
+            .into_response();
+    }
+
+    let effective_wt = body.worktree_mode.unwrap_or(butler_cfg.worktree_policy);
+    let req = CreateSessionRequest {
+        cwd: body.cwd,
+        provider: body.provider,
+        account_id: body.account_id,
+        worktree_mode: Some(effective_wt),
+        parent_session_id: body.parent_session_id.or(butler_cfg.butler_session_id),
+        role_label: body.role_label.or_else(|| Some("Worker".to_string())),
+        is_butler: false,
+        initial_prompt: Some(body.prompt),
+        model: body.model,
+        thought_level: body.thought_level,
+        mode: body.mode,
+        images: Vec::new(),
+    };
+
+    match state.runtime.create_session(req).await {
+        Ok(session) => Json(json!({ "ok": true, "session": session })).into_response(),
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+pub(crate) async fn api_bus_send(
+    State(state): State<AppState>,
+    Json(body): Json<BusSendBody>,
+) -> Response {
+    let text = body.text.trim();
+    if text.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Nội dung tin nhắn không được để trống." })),
+        )
+            .into_response();
+    }
+
+    let Some(target) = state.runtime.get_session_summary(&body.to_session_id).await else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "Không tìm thấy phiên đích." })),
+        )
+            .into_response();
+    };
+
+    let from_id = body
+        .from_session_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("butler")
+        .to_string();
+    let from_summary = state.runtime.get_session_summary(&from_id).await;
+    let from_label = from_summary
+        .as_ref()
+        .map(|s| s.role_label.clone().unwrap_or_else(|| s.title.clone()))
+        .unwrap_or_else(|| "Quản gia".to_string());
+    let from_provider = from_summary
+        .as_ref()
+        .map(|s| s.provider)
+        .unwrap_or(ProviderKind::Antigravity);
+
+    // Anti-cycle / max_cross_hops guardrail
+    let butler_cfg = state.runtime.get_butler_config().await;
+    let recent_hops = state
+        .runtime
+        .count_recent_hops_between(&from_id, &target.id)
+        .await;
+    if recent_hops >= butler_cfg.max_cross_hops.max(1) {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(json!({
+                "error": format!(
+                    "Đã chặn vòng lặp trao đổi giữa {} và {} (vượt ngưỡng {} lượt/10 phút).",
+                    from_label, target.title, butler_cfg.max_cross_hops
+                )
+            })),
+        )
+            .into_response();
+    }
+
+    let msg = BusMessage {
+        id: format!("bus_{}", &Uuid::new_v4().simple().to_string()[..10]),
+        from_session_id: from_id,
+        from_label: from_label.clone(),
+        from_provider,
+        to_session_id: target.id.clone(),
+        to_label: target
+            .role_label
+            .clone()
+            .unwrap_or_else(|| target.title.clone()),
+        to_provider: target.provider,
+        kind: body.kind.unwrap_or_else(|| "message".to_string()),
+        text: text.to_string(),
+        hop_count: recent_hops + 1,
+        status: "delivered".to_string(),
+        created_at: Utc::now().to_rfc3339(),
+        reply_text: None,
+        answered_at: None,
+    };
+
+    let _ = state.runtime.record_bus_message(&msg).await;
+
+    let formatted = format!(
+        "[Tin nhắn liên phiên từ {} ({}) · session_id={}]\n{}",
+        from_label,
+        from_provider.display_name(),
+        msg.from_session_id,
+        text
+    );
+    match state
+        .runtime
+        .send_prompt(&target.id, formatted, Vec::new())
+        .await
+    {
+        Ok(()) => Json(json!({ "ok": true, "message": msg })).into_response(),
+        Err(err) => (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "error": format!("Không gửi được sang phiên đích: {err}") })),
+        )
+            .into_response(),
+    }
+}
+
+// ── Chặng B & C: Human Decision / Merge Gates ───────────────────────────────
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CreateGateBody {
+    session_id: String,
+    #[serde(default)]
+    worker_session_id: Option<String>,
+    title: String,
+    summary: String,
+    #[serde(default)]
+    worktree_path: Option<String>,
+    #[serde(default)]
+    branch_name: Option<String>,
+    #[serde(default)]
+    base_repo_path: Option<String>,
+    #[serde(default)]
+    checks_summary: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ResolveGateBody {
+    #[serde(default)]
+    note: Option<String>,
+    #[serde(default)]
+    discard_worktree: bool,
+}
+
+pub(crate) async fn api_list_gates(State(state): State<AppState>) -> Response {
+    let gates = state
+        .runtime
+        .list_approval_gates(40)
+        .await
+        .unwrap_or_default();
+    Json(json!({ "gates": gates })).into_response()
+}
+
+pub(crate) async fn api_create_gate(
+    State(state): State<AppState>,
+    Json(body): Json<CreateGateBody>,
+) -> Response {
+    if body.title.trim().is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Tiêu đề cổng duyệt không được để trống." })),
+        )
+            .into_response();
+    }
+
+    // Auto-fill worktree metadata from worker session if omitted
+    let worker_summary = match body.worker_session_id.as_deref() {
+        Some(wid) => state.runtime.get_session_summary(wid).await,
+        None => state.runtime.get_session_summary(&body.session_id).await,
+    };
+
+    let worktree_path = body.worktree_path.or_else(|| {
+        worker_summary
+            .as_ref()
+            .and_then(|w| w.worktree_path.clone())
+    });
+    let branch_name = body.branch_name.or_else(|| {
+        worker_summary
+            .as_ref()
+            .and_then(|w| w.worktree_branch.clone())
+    });
+    let base_repo_path = body
+        .base_repo_path
+        .or_else(|| worker_summary.as_ref().and_then(|w| w.project_path.clone()));
+
+    let diff_summary = match (&worktree_path, &base_repo_path) {
+        (Some(wt), Some(base)) => {
+            let wt_p = PathBuf::from(wt);
+            let base_p = PathBuf::from(base);
+            if wt_p.is_dir() && base_p.is_dir() {
+                Some(worktree::inspect_worktree_diff(&wt_p, &base_p))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+
+    let gate = ApprovalGate {
+        id: format!("gate_{}", &Uuid::new_v4().simple().to_string()[..10]),
+        session_id: body.session_id,
+        worker_session_id: body.worker_session_id,
+        title: body.title.trim().to_string(),
+        summary: body.summary.trim().to_string(),
+        worktree_path,
+        branch_name,
+        base_repo_path,
+        diff_summary,
+        checks_summary: body.checks_summary,
+        status: "pending".to_string(),
+        created_at: Utc::now().to_rfc3339(),
+        resolved_at: None,
+        resolution_note: None,
+    };
+
+    match state.runtime.upsert_approval_gate(&gate).await {
+        Ok(()) => Json(json!({ "ok": true, "gate": gate })).into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+pub(crate) async fn api_approve_gate(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    body: Option<Json<ResolveGateBody>>,
+) -> Response {
+    let Ok(Some(mut gate)) = state.runtime.get_approval_gate(&id).await else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "Không tìm thấy cổng duyệt." })),
+        )
+            .into_response();
+    };
+
+    let mut message = "Đã phê duyệt cổng.".to_string();
+    if let (Some(base), Some(wt), Some(branch)) = (
+        gate.base_repo_path.as_deref(),
+        gate.worktree_path.as_deref(),
+        gate.branch_name.as_deref(),
+    ) {
+        let base_p = PathBuf::from(base);
+        let wt_p = PathBuf::from(wt);
+        let br = branch.to_string();
+        let title = gate.title.clone();
+        match tokio::task::spawn_blocking(move || {
+            worktree::merge_and_cleanup_worktree(&base_p, &wt_p, &br, &title)
+        })
+        .await
+        {
+            Ok(Ok(msg)) => {
+                gate.status = "merged".to_string();
+                message = msg;
+            }
+            Ok(Err(err)) => {
+                return (StatusCode::CONFLICT, Json(json!({ "error": err }))).into_response();
+            }
+            Err(err) => {
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({ "error": format!("Lỗi tác vụ merge: {err}") })),
+                )
+                    .into_response();
+            }
+        }
+    } else {
+        gate.status = "approved".to_string();
+    }
+
+    gate.resolved_at = Some(Utc::now().to_rfc3339());
+    gate.resolution_note = body
+        .and_then(|b| b.0.note)
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| Some(message.clone()));
+
+    let _ = state.runtime.upsert_approval_gate(&gate).await;
+    Json(json!({ "ok": true, "gate": gate, "message": message })).into_response()
+}
+
+pub(crate) async fn api_reject_gate(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    body: Option<Json<ResolveGateBody>>,
+) -> Response {
+    let Ok(Some(mut gate)) = state.runtime.get_approval_gate(&id).await else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "Không tìm thấy cổng duyệt." })),
+        )
+            .into_response();
+    };
+
+    let opts = body.map(|b| b.0).unwrap_or(ResolveGateBody {
+        note: None,
+        discard_worktree: false,
+    });
+
+    if opts.discard_worktree
+        && let (Some(base), Some(wt), Some(branch)) = (
+            gate.base_repo_path.as_deref(),
+            gate.worktree_path.as_deref(),
+            gate.branch_name.as_deref(),
+        )
+    {
+        let base_p = PathBuf::from(base);
+        let wt_p = PathBuf::from(wt);
+        let br = branch.to_string();
+        let _ =
+            tokio::task::spawn_blocking(move || worktree::discard_worktree(&base_p, &wt_p, &br))
+                .await;
+    }
+
+    if let Some(ref feedback) = opts.note
+        && !feedback.trim().is_empty()
+        && let Some(ref target_id) = gate.worker_session_id
+    {
+        let _ = state
+            .runtime
+            .send_prompt(
+                target_id,
+                format!(
+                    "[Phản hồi từ người dùng qua Cổng duyệt '{}']\n{}",
+                    gate.title,
+                    feedback.trim()
+                ),
+                Vec::new(),
+            )
+            .await;
+    }
+
+    gate.status = if opts.discard_worktree {
+        "discarded".to_string()
+    } else {
+        "rejected".to_string()
+    };
+    gate.resolved_at = Some(Utc::now().to_rfc3339());
+    gate.resolution_note = opts.note;
+
+    let _ = state.runtime.upsert_approval_gate(&gate).await;
+    Json(json!({ "ok": true, "gate": gate })).into_response()
+}
+
+// ── Chặng C: Butler ("Quản gia") API ────────────────────────────────────────
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ButlerMessageBody {
+    text: String,
+    #[serde(default)]
+    cwd: Option<String>,
+    #[serde(default)]
+    reset_session: bool,
+}
+
+pub(crate) async fn api_get_butler(State(state): State<AppState>) -> Response {
+    let config = state.runtime.get_butler_config().await;
+    let all_sessions = state.runtime.list_all_session_summaries().await;
+    let butler_session = config
+        .butler_session_id
+        .as_deref()
+        .and_then(|id| all_sessions.iter().find(|s| s.id == id).cloned());
+    let workers: Vec<_> = all_sessions
+        .into_iter()
+        .filter(|s| s.parent_session_id.is_some() || s.worktree_branch.is_some())
+        .take(24)
+        .collect();
+    let all_gates = state
+        .runtime
+        .list_approval_gates(30)
+        .await
+        .unwrap_or_default();
+    let pending_gates: Vec<_> = all_gates
+        .iter()
+        .filter(|g| g.status == "pending")
+        .cloned()
+        .collect();
+    let recent_gates: Vec<_> = all_gates
+        .into_iter()
+        .filter(|g| g.status != "pending")
+        .take(12)
+        .collect();
+    let recent_messages = state
+        .runtime
+        .list_bus_messages(25)
+        .await
+        .unwrap_or_default();
+
+    Json(ButlerStatusResponse {
+        config,
+        butler_session,
+        workers,
+        pending_gates,
+        recent_gates,
+        recent_messages,
+    })
+    .into_response()
+}
+
+pub(crate) async fn api_update_butler(
+    State(state): State<AppState>,
+    Json(mut cfg): Json<ButlerConfig>,
+) -> Response {
+    cfg.max_cross_hops = cfg.max_cross_hops.clamp(1, 30);
+    cfg.max_parallel_workers = cfg.max_parallel_workers.clamp(1, 12);
+    // If provider changed, clear old butler_session_id so next message starts fresh on the new harness
+    let prev = state.runtime.get_butler_config().await;
+    if prev.provider != cfg.provider || prev.account_id != cfg.account_id {
+        cfg.butler_session_id = None;
+    } else if cfg.butler_session_id.is_none() {
+        cfg.butler_session_id = prev.butler_session_id;
+    }
+    match state.runtime.save_butler_config(&cfg).await {
+        Ok(()) => Json(json!({ "ok": true, "config": cfg })).into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+pub(crate) async fn api_butler_message(
+    State(state): State<AppState>,
+    Json(body): Json<ButlerMessageBody>,
+) -> Response {
+    let text = body.text.trim();
+    if text.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Yêu cầu gửi Quản gia không được để trống." })),
+        )
+            .into_response();
+    }
+
+    let mut cfg = state.runtime.get_butler_config().await;
+    let existing_session = if body.reset_session {
+        None
+    } else {
+        match cfg.butler_session_id.as_deref() {
+            Some(id) => state.runtime.get_session_summary(id).await,
+            None => None,
+        }
+    };
+
+    if let Some(existing) = existing_session {
+        match state
+            .runtime
+            .send_prompt(&existing.id, text.to_string(), Vec::new())
+            .await
+        {
+            Ok(()) => {
+                return Json(json!({ "ok": true, "session": existing })).into_response();
+            }
+            Err(err) => {
+                return (
+                    StatusCode::BAD_GATEWAY,
+                    Json(json!({ "error": err.to_string() })),
+                )
+                    .into_response();
+            }
+        }
+    }
+
+    // Create a fresh persistent Butler session with full Cross-Harness Bus operating instructions
+    let cwd = body
+        .cwd
+        .or_else(|| cfg.default_cwd.clone())
+        .unwrap_or_else(|| {
+            std::env::current_dir()
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_else(|_| ".".to_string())
+        });
+
+    let autonomy_desc = match cfg.autonomy_level {
+        ButlerAutonomyLevel::Supervised => {
+            "Giám sát chặt (Supervised): tự tách worktree, chạy kiểm thử, nhưng DỪNG trước khi merge vào nhánh chính và tạo Cổng duyệt (gate) để người dùng bấm Duyệt & Merge."
+        }
+        ButlerAutonomyLevel::AutoMergeLocal => {
+            "Tự merge cục bộ (AutoMergeLocal): nếu toàn bộ test/build xanh, được phép tự merge vào nhánh cục bộ và dọn worktree; tuyệt đối không git push."
+        }
+        ButlerAutonomyLevel::Sandbox => {
+            "Nhánh thử nghiệm (Sandbox): chỉ gộp vào nhánh thử nghiệm riêng, không chạm nhánh main."
+        }
+    };
+
+    let bus_bin = std::env::current_exe()
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_else(|_| "gravity-hub".to_string());
+
+    let bootstrap_prompt = format!(
+        "[GRAVITYHUB BUTLER SYSTEM BRIEF]\n\
+         Bạn đang vận hành với vai trò Quản gia (Butler) của GravityHub.\n\
+         - Mức tự chủ Git: {autonomy_desc}\n\
+         - Chính sách Worktree: {:?} | Giới hạn worker song song: {} | Giới hạn trao đổi chéo: {} lượt.\n\
+         - Quy tắc người dùng (BUTLER.md):\n{}\n\n\
+         Công cụ điều phối đa harness có sẵn trong shell (đã nạp sẵn GRAVITY_HUB_URL & GRAVITY_BUS_TOKEN):\n\
+         - Xem toàn bộ phiên 5 harness: `\"{bus_bin}\" bus sessions`\n\
+         - Giao việc cho worker mới (tự tách git worktree): `\"{bus_bin}\" bus spawn --provider <antigravity|claude_code|codex|open_code|neko_core> --cwd \"{cwd}\" --role <vai_tro> --prompt \"...\"`\n\
+         - Nhắn tin sang phiên bất kỳ: `\"{bus_bin}\" bus send --to <session_id> --text \"...\"`\n\
+         - Đọc tóm tắt + diff của worker: `\"{bus_bin}\" bus summary --session <session_id>`\n\
+         - Trình cổng duyệt & merge lên Web/iPhone: `\"{bus_bin}\" bus gate --worker <worker_session_id> --title \"...\" --summary \"...\" --checks \"...\"`\n\
+         [/GRAVITYHUB BUTLER SYSTEM BRIEF]\n\n\
+         Yêu cầu của chủ nhân:\n{text}",
+        cfg.worktree_policy,
+        cfg.max_parallel_workers,
+        cfg.max_cross_hops,
+        cfg.instructions_md.trim()
+    );
+
+    let req = CreateSessionRequest {
+        cwd,
+        provider: Some(cfg.provider),
+        account_id: cfg.account_id.clone(),
+        worktree_mode: Some(WorktreeMode::Shared),
+        parent_session_id: None,
+        role_label: Some("Quản gia".to_string()),
+        is_butler: true,
+        initial_prompt: Some(bootstrap_prompt),
+        model: cfg.model.clone(),
+        thought_level: cfg.thought_level.clone(),
+        mode: Some("turbo".to_string()),
+        images: Vec::new(),
+    };
+
+    match state.runtime.create_session(req).await {
+        Ok(session) => {
+            cfg.butler_session_id = Some(session.id.clone());
+            let _ = state.runtime.save_butler_config(&cfg).await;
+            Json(json!({ "ok": true, "session": session })).into_response()
+        }
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}

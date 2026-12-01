@@ -1,17 +1,34 @@
 import type {
+  ApprovalGate,
+  BusMessage,
+  ButlerConfig,
+  ButlerStatusResponse,
   ConfigOption,
   CreateSessionPayload,
   CustomizationsResponse,
+  FleetPeerTestResponse,
+  FleetProjectsResponse,
+  FleetStatusResponse,
   HubHealthResponse,
   HubSettings,
+  PeerNodeConfig,
   ProjectGroup,
+  ProviderAccount,
+  ProviderKind,
+  SavedAntigravityAccount,
   SavedPrompt,
   SessionDetail,
   SessionSummary,
   UsageSummaryResponse,
+  WorktreeMode,
   WorkspaceFileEntry,
   WorkspaceGitInfo,
 } from './types';
+
+function nodeApiBase(nodeId?: string | null): string {
+  if (!nodeId || nodeId === 'self') return '/api';
+  return `/api/nodes/${encodeURIComponent(nodeId)}`;
+}
 
 async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -263,30 +280,38 @@ export const api = {
     apiFetch<{ ok: boolean }>(`/api/prompts/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
-  workspaceFiles: (cwd: string, q: string, signal?: AbortSignal) =>
+  workspaceFiles: (cwd: string, q: string, signal?: AbortSignal, nodeId?: string) =>
     apiFetch<{ files: WorkspaceFileEntry[] }>(
-      `/api/workspace/files?cwd=${encodeURIComponent(cwd)}&q=${encodeURIComponent(q)}`,
+      `${nodeApiBase(nodeId)}/workspace/files?cwd=${encodeURIComponent(cwd)}&q=${encodeURIComponent(q)}`,
       { signal }
     ),
-  workspaceGit: (cwd: string) =>
-    apiFetch<WorkspaceGitInfo>(`/api/workspace/git?cwd=${encodeURIComponent(cwd)}`),
-  workspaceExec: (cwd: string, command: string, timeoutSecs = 20) =>
-    apiFetch<WorkspaceExecResponse>('/api/workspace/exec', {
+  workspaceGit: (cwd: string, nodeId?: string) =>
+    apiFetch<WorkspaceGitInfo>(
+      `${nodeApiBase(nodeId)}/workspace/git?cwd=${encodeURIComponent(cwd)}`
+    ),
+  workspaceExec: (cwd: string, command: string, timeoutSecs = 20, nodeId?: string) =>
+    apiFetch<WorkspaceExecResponse>(`${nodeApiBase(nodeId)}/workspace/exec`, {
       method: 'POST',
       body: JSON.stringify({ cwd, command, timeoutSecs }),
     }),
-  filePreview: (path: string) =>
-    apiFetch<LocalFilePreviewResponse>(`/api/files/preview?path=${encodeURIComponent(path)}`),
+  filePreview: (path: string, nodeId?: string) =>
+    apiFetch<LocalFilePreviewResponse>(
+      `${nodeApiBase(nodeId)}/files/preview?path=${encodeURIComponent(path)}`
+    ),
   sync: () => apiFetch<{ projects: ProjectGroup[] }>('/api/sync', { method: 'POST' }),
-  createSession: (payload: CreateSessionPayload) =>
-    apiFetch<{ session: SessionSummary }>('/api/sessions', {
+  createSession: (payload: CreateSessionPayload, nodeId?: string) =>
+    apiFetch<{ session: SessionSummary }>(`${nodeApiBase(nodeId)}/sessions`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  getSession: async (id: string, ifNoneMatch?: string | null): Promise<SessionFetchResult> => {
+  getSession: async (
+    id: string,
+    ifNoneMatch?: string | null,
+    nodeId?: string
+  ): Promise<SessionFetchResult> => {
     const headers: Record<string, string> = {};
     if (ifNoneMatch) headers['If-None-Match'] = ifNoneMatch;
-    const res = await fetch(`/api/sessions/${encodeURIComponent(id)}`, {
+    const res = await fetch(`${nodeApiBase(nodeId)}/sessions/${encodeURIComponent(id)}`, {
       credentials: 'include',
       headers,
     });
@@ -303,35 +328,157 @@ export const api = {
     }
     return { notModified: false, detail: data as SessionDetail, etag };
   },
-  attachSession: (id: string) =>
+  attachSession: (id: string, nodeId?: string) =>
     apiFetch<{ configOptions: ConfigOption[] }>(
-      `/api/sessions/${encodeURIComponent(id)}/attach`,
+      `${nodeApiBase(nodeId)}/sessions/${encodeURIComponent(id)}/attach`,
       { method: 'POST' }
     ),
   sendPrompt: (
     id: string,
     text: string,
-    images: { mimeType: string; dataBase64: string }[] = []
+    images: { mimeType: string; dataBase64: string }[] = [],
+    nodeId?: string
   ) =>
-    apiFetch<{ ok: boolean }>(`/api/sessions/${encodeURIComponent(id)}/prompt`, {
+    apiFetch<{ ok: boolean }>(`${nodeApiBase(nodeId)}/sessions/${encodeURIComponent(id)}/prompt`, {
       method: 'POST',
       body: JSON.stringify({ text, images }),
     }),
-  cancelTurn: (id: string) =>
-    apiFetch<{ ok: boolean }>(`/api/sessions/${encodeURIComponent(id)}/cancel`, {
+  cancelTurn: (id: string, nodeId?: string) =>
+    apiFetch<{ ok: boolean }>(`${nodeApiBase(nodeId)}/sessions/${encodeURIComponent(id)}/cancel`, {
       method: 'POST',
     }),
-  setConfig: (id: string, configId: string, value: string) =>
+  setConfig: (id: string, configId: string, value: string, nodeId?: string) =>
     apiFetch<{ configOptions: ConfigOption[] }>(
-      `/api/sessions/${encodeURIComponent(id)}/config`,
+      `${nodeApiBase(nodeId)}/sessions/${encodeURIComponent(id)}/config`,
       {
         method: 'POST',
         body: JSON.stringify({ configId, value }),
       }
     ),
-  respondApproval: (requestId: string, optionId: string | null, cancelled = false) =>
-    apiFetch<{ ok: boolean }>(`/api/approvals/${encodeURIComponent(requestId)}`, {
+  respondApproval: (
+    requestId: string,
+    optionId: string | null,
+    cancelled = false,
+    nodeId?: string
+  ) =>
+    apiFetch<{ ok: boolean }>(`${nodeApiBase(nodeId)}/approvals/${encodeURIComponent(requestId)}`, {
       method: 'POST',
       body: JSON.stringify({ optionId, cancelled }),
+    }),
+  fleetStatus: () => apiFetch<FleetStatusResponse>('/api/fleet/status'),
+  fleetProjects: () => apiFetch<FleetProjectsResponse>('/api/fleet/projects'),
+  fleetTestPeer: (payload: { pairUrl?: string; origin?: string; token?: string }) =>
+    apiFetch<FleetPeerTestResponse>('/api/fleet/peers/test', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  fleetAddPeer: (payload: {
+    pairUrl?: string;
+    origin?: string;
+    token?: string;
+    label?: string;
+    machineGroup?: string;
+    accountEmail?: string;
+    accentHex?: string;
+  }) =>
+    apiFetch<{ ok: boolean; peer: PeerNodeConfig }>('/api/fleet/peers', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  fleetDeletePeer: (id: string) =>
+    apiFetch<{ ok: boolean }>(`/api/fleet/peers/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  listAccounts: () =>
+    apiFetch<{ accounts: SavedAntigravityAccount[]; keyringPresent: boolean }>('/api/accounts'),
+  snapshotAccount: (payload: { label: string; email?: string }) =>
+    apiFetch<{ ok: boolean; account: SavedAntigravityAccount }>('/api/accounts/snapshot', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  activateAccount: (id: string) =>
+    apiFetch<{ ok: boolean; message: string }>(`/api/accounts/${encodeURIComponent(id)}/activate`, {
+      method: 'POST',
+    }),
+  deleteAccount: (id: string) =>
+    apiFetch<{ ok: boolean }>(`/api/accounts/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  listProviderAccounts: (provider?: ProviderKind) =>
+    apiFetch<{ accounts: ProviderAccount[]; nekoProfiles: string[] }>(
+      provider ? `/api/provider-accounts?provider=${encodeURIComponent(provider)}` : '/api/provider-accounts'
+    ),
+  createProviderAccount: (payload: {
+    provider: ProviderKind;
+    label: string;
+    email?: string;
+    profileDir?: string;
+    profileName?: string;
+    activate?: boolean;
+  }) =>
+    apiFetch<{ ok: boolean; account: ProviderAccount; loginCommand: string }>(
+      '/api/provider-accounts',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+  activateProviderAccount: (id: string) =>
+    apiFetch<{ ok: boolean }>(`/api/provider-accounts/${encodeURIComponent(id)}/activate`, {
+      method: 'POST',
+    }),
+  deleteProviderAccount: (id: string) =>
+    apiFetch<{ ok: boolean }>(`/api/provider-accounts/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  busSessions: () => apiFetch<{ sessions: SessionSummary[] }>('/api/bus/sessions'),
+  busMessages: () => apiFetch<{ messages: BusMessage[] }>('/api/bus/messages'),
+  busSpawn: (payload: {
+    cwd: string;
+    targetNodeId?: string;
+    provider?: ProviderKind;
+    accountId?: string;
+    model?: string;
+    worktreeMode?: WorktreeMode;
+    parentSessionId?: string;
+    roleLabel?: string;
+    prompt: string;
+  }) =>
+    apiFetch<{ ok: boolean; session: SessionSummary }>('/api/bus/spawn', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  busSend: (payload: { fromSessionId?: string; toSessionId: string; text: string; kind?: string }) =>
+    apiFetch<{ ok: boolean; message: BusMessage }>('/api/bus/send', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  listGates: () => apiFetch<{ gates: ApprovalGate[] }>('/api/gates'),
+  approveGate: (id: string, note?: string) =>
+    apiFetch<{ ok: boolean; gate: ApprovalGate; message: string }>(
+      `/api/gates/${encodeURIComponent(id)}/approve`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ note }),
+      }
+    ),
+  rejectGate: (id: string, payload?: { note?: string; discardWorktree?: boolean }) =>
+    apiFetch<{ ok: boolean; gate: ApprovalGate }>(
+      `/api/gates/${encodeURIComponent(id)}/reject`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload ?? {}),
+      }
+    ),
+  getButler: () => apiFetch<ButlerStatusResponse>('/api/butler'),
+  updateButler: (cfg: ButlerConfig) =>
+    apiFetch<{ ok: boolean; config: ButlerConfig }>('/api/butler', {
+      method: 'PUT',
+      body: JSON.stringify(cfg),
+    }),
+  sendButlerMessage: (payload: { text: string; cwd?: string; resetSession?: boolean }) =>
+    apiFetch<{ ok: boolean; session: SessionSummary }>('/api/butler/message', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
 };

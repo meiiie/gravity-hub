@@ -1320,6 +1320,7 @@ dependencies = [
  "gravity-protocol",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror",
  "tokio",
  "tracing",
@@ -1393,8 +1394,10 @@ dependencies = [
  "hex",
  "idevice",
  "isideload",
+ "keyring",
  "mime_guess",
  "rand 0.9.5",
+ "reqwest 0.12.28",
  "rust-embed",
  "rustls",
  "serde",
@@ -1406,6 +1409,8 @@ dependencies = [
  "tower-http",
  "tracing",
  "tracing-subscriber",
+ "url",
+ "uuid",
 ]
 
 [[package]]

@@ -57,4 +57,31 @@ final class GravityHubCoreTests: XCTestCase {
         XCTAssertEqual(l3[0].lastConnectedAt, t3)
         XCTAssertTrue(l3[1].isHTTPS)
     }
+
+    func testHostProfileDecodesLegacyJsonAndSupports32FleetNodes() throws {
+        let legacyJson = """
+        {"id":"11111111-1111-1111-1111-111111111111","label":"hub.holilihu.online","origin":"https://hub.holilihu.online","lastConnectedAt":0}
+        """
+        let decoded = try JSONDecoder().decode(HostProfile.self, from: Data(legacyJson.utf8))
+        XCTAssertEqual(decoded.displayTitle, "hub.holilihu.online")
+        XCTAssertNil(decoded.nickname)
+
+        let updated = HostProfileList.updateMetadata(
+            [decoded],
+            id: decoded.id,
+            nickname: "PC Nha · Pro",
+            machineGroup: "Home PC",
+            tierBadge: "Google AI Pro"
+        )
+        XCTAssertEqual(updated[0].displayTitle, "PC Nha · Pro")
+        XCTAssertEqual(updated[0].tierBadge, "Google AI Pro")
+
+        var fleet: [HostProfile] = []
+        for i in 1...35 {
+            let p = try PairLinkParser.parse("https://node\(i).holilihu.online").get()
+            fleet = HostProfileList.upsert(fleet, parsed: p).list
+        }
+        XCTAssertEqual(fleet.count, HostProfileList.maxHosts)
+        XCTAssertEqual(HostProfileList.maxHosts, 32)
+    }
 }

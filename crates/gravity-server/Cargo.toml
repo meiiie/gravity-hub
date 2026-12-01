@@ -33,8 +33,12 @@ mime_guess.workspace = true
 rust-embed.workspace = true
 chrono.workspace = true
 dirs.workspace = true
+reqwest.workspace = true
+url.workspace = true
+uuid.workspace = true
 isideload = "0.5.2"
 idevice = { version = "0.1.61", default-features = false, features = ["usbmuxd", "ring", "amfi", "installation_proxy"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 sha2 = "0.10"
 flate2 = "1.1"
+keyring = { version = "3.6", features = ["windows-native", "apple-native", "sync-secret-service"] }

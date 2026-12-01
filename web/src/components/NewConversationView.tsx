@@ -1,13 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, Check, ChevronDown, Folder, GitBranch, Laptop, Monitor } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Check,
+  ChevronDown,
+  Folder,
+  GitBranch,
+  Laptop,
+  Layers,
+  Monitor,
+} from 'lucide-react';
 import { api } from '../api';
 import { FALLBACK_MODE_OPTION } from '../domain/model-catalog';
 import { useDismissible } from '../hooks/useDismissible';
 import { useI18n } from '../i18n';
 import type {
   ConfigOption,
+  FleetNodeProjects,
   HubHealthResponse,
   ProjectGroup,
+  ProviderAccount,
+  ProviderKind,
+  ProviderStatusInfo,
   SavedPrompt,
   SessionSummary,
   SlashCommandInfo,
@@ -17,6 +30,21 @@ import { BrandMark } from './BrandMark';
 import { Composer, type PendingImage } from './Composer';
 import { StatusGlyph } from './StatusGlyph';
 
+const DEFAULT_EFFORT_CHOICES = [
+  { value: 'low', name: 'Low' },
+  { value: 'medium', name: 'Medium' },
+  { value: 'high', name: 'High' },
+  { value: 'xhigh', name: 'Extra High' },
+];
+
+const FALLBACK_PROVIDERS: ProviderStatusInfo[] = [
+  { provider: 'antigravity', name: 'Antigravity', badge: 'AG', available: true },
+  { provider: 'claude_code', name: 'Claude Code', badge: 'CC', available: false },
+  { provider: 'codex', name: 'Codex', badge: 'CX', available: false },
+  { provider: 'open_code', name: 'OpenCode', badge: 'OC', available: false },
+  { provider: 'neko_core', name: 'Neko Core', badge: 'NK', available: false },
+];
+
 /**
  * 1:1 Official Antigravity `+ New Conversation` Welcome Canvas with centered emblem,
  * personalized greeting, and bottom-balanced Double-Deck Composer (This Computer · Project · Local Checkout).
@@ -24,6 +52,10 @@ import { StatusGlyph } from './StatusGlyph';
 export function NewConversationView({
   projects,
   health,
+  fleetNodes,
+  selectedNodeId = 'self',
+  onSelectNodeId,
+  onOpenFleetModal,
   selectedProjectKey,
   onSelectProjectKey,
   prompt,
@@ -36,6 +68,11 @@ export function NewConversationView({
   savedPrompts,
   defaultMode,
   enterToSend,
+  selectedProvider,
+  onSelectProvider,
+  providerAccounts,
+  selectedAccountId,
+  onSelectAccountId,
   draftConfig,
   onDraftConfigChange,
   creating,
@@ -47,6 +84,10 @@ export function NewConversationView({
 }: {
   projects: ProjectGroup[];
   health: HubHealthResponse | null;
+  fleetNodes?: FleetNodeProjects[];
+  selectedNodeId?: string;
+  onSelectNodeId?: (nodeId: string) => void;
+  onOpenFleetModal?: () => void;
   selectedProjectKey: string | null;
   onSelectProjectKey: (key: string) => void;
   prompt: string;
@@ -59,6 +100,11 @@ export function NewConversationView({
   savedPrompts?: SavedPrompt[];
   defaultMode: string;
   enterToSend: boolean;
+  selectedProvider: ProviderKind;
+  onSelectProvider: (provider: ProviderKind) => void;
+  providerAccounts?: ProviderAccount[];
+  selectedAccountId?: string;
+  onSelectAccountId?: (accountId: string) => void;
   draftConfig: { model: string; thoughtLevel: string; mode: string };
   onDraftConfigChange: (patch: Partial<{ model: string; thoughtLevel: string; mode: string }>) => void;
   creating: boolean;
@@ -79,15 +125,28 @@ export function NewConversationView({
   useDismissible(projectMenuOpen, closeProjectMenu, projectMenuRef);
   useDismissible(hostMenuOpen, closeHostMenu, hostMenuRef);
 
+  const selectedNode = useMemo(
+    () => (fleetNodes ?? []).find((n) => n.nodeId === selectedNodeId) ?? null,
+    [fleetNodes, selectedNodeId]
+  );
+  const isRemoteNode = Boolean(selectedNode && !selectedNode.isSelf);
+
+  const effectiveProjects = useMemo(
+    () => (isRemoteNode && selectedNode ? selectedNode.projects : projects),
+    [isRemoteNode, selectedNode, projects]
+  );
+
   const selectableProjects = useMemo(
-    () => projects.filter((p) => Boolean(p.path)),
-    [projects]
+    () => effectiveProjects.filter((p) => Boolean(p.path)),
+    [effectiveProjects]
   );
 
   // Prefer explicit selection, then the most recently active real project (matching Antigravity Real)
   const selectedProject = useMemo(() => {
     if (selectedProjectKey) {
-      const found = selectableProjects.find((p) => p.key === selectedProjectKey);
+      const found = selectableProjects.find(
+        (p) => p.key === selectedProjectKey || p.rawKey === selectedProjectKey
+      );
       if (found) return found;
     }
     return (
@@ -106,7 +165,7 @@ export function NewConversationView({
     }
     let active = true;
     api
-      .workspaceGit(cwd)
+      .workspaceGit(cwd, selectedNodeId)
       .then((info) => {
         if (active) setGitInfo(info);
       })
@@ -116,32 +175,121 @@ export function NewConversationView({
     return () => {
       active = false;
     };
-  }, [selectedProject?.path]);
+  }, [selectedProject?.path, selectedNodeId]);
 
-  // 100% live account model & effort catalog delivered by /api/health (zero hardcoded models)
+  const providers = useMemo<ProviderStatusInfo[]>(() => {
+    const live = isRemoteNode ? selectedNode?.providers : health?.providers;
+    if (live && live.length > 0) return live;
+    return FALLBACK_PROVIDERS;
+  }, [isRemoteNode, selectedNode?.providers, health?.providers]);
+
+  const activeProviderInfo = useMemo(
+    () => providers.find((p) => p.provider === selectedProvider) ?? providers[0],
+    [providers, selectedProvider]
+  );
+
+  const accountsForSelectedProvider = useMemo(
+    () =>
+      isRemoteNode
+        ? []
+        : (providerAccounts ?? []).filter((a) => a.provider === selectedProvider),
+    [isRemoteNode, providerAccounts, selectedProvider]
+  );
+
+  const activeDefaultConfigOptions = useMemo(
+    () => (isRemoteNode ? selectedNode?.defaultConfigOptions : health?.defaultConfigOptions) ?? [],
+    [isRemoteNode, selectedNode?.defaultConfigOptions, health?.defaultConfigOptions]
+  );
+
+  // Per-harness model, effort, and permission catalog driven by live /api/health or peer node
   const configOptions = useMemo<ConfigOption[]>(() => {
-    const live = health?.defaultConfigOptions ?? [];
-    const baseModel = live.find((o) => o.id === 'model');
-    const baseEffort = live.find((o) => o.id === 'thought_level');
-    const baseMode = live.find((o) => o.id === 'mode') ?? FALLBACK_MODE_OPTION;
+    const baseMode =
+      activeDefaultConfigOptions.find((o) => o.id === 'mode') ?? FALLBACK_MODE_OPTION;
+
+    if (selectedProvider === 'antigravity') {
+      const live = activeDefaultConfigOptions;
+      const baseModel = live.find((o) => o.id === 'model');
+      const baseEffort = live.find((o) => o.id === 'thought_level');
+      const result: ConfigOption[] = [];
+      if (baseModel && baseModel.options.length > 0) {
+        const validModel =
+          draftConfig.model && baseModel.options.some((c) => c.value === draftConfig.model)
+            ? draftConfig.model
+            : baseModel.currentValue || baseModel.options[0].value;
+        result.push({ ...baseModel, currentValue: validModel });
+      }
+      if (baseEffort && baseEffort.options.length > 0) {
+        const validEffort =
+          draftConfig.thoughtLevel &&
+          baseEffort.options.some((c) => c.value === draftConfig.thoughtLevel)
+            ? draftConfig.thoughtLevel
+            : baseEffort.currentValue || baseEffort.options[0].value;
+        result.push({ ...baseEffort, currentValue: validEffort });
+      }
+      result.push({ ...baseMode, currentValue: draftConfig.mode || baseMode.currentValue });
+      return result;
+    }
+
     const result: ConfigOption[] = [];
-    if (baseModel && baseModel.options.length > 0) {
+    const providerModels = activeProviderInfo?.models ?? [];
+    if (providerModels.length > 0) {
       const validModel =
-        draftConfig.model && baseModel.options.some((c) => c.value === draftConfig.model)
+        draftConfig.model && providerModels.some((m) => m.modelId === draftConfig.model)
           ? draftConfig.model
-          : baseModel.currentValue || baseModel.options[0].value;
-      result.push({ ...baseModel, currentValue: validModel });
+          : activeProviderInfo?.defaultModel || providerModels[0].modelId;
+      result.push({
+        id: 'model',
+        name: 'Model',
+        category: 'model',
+        currentValue: validModel,
+        options: providerModels.map((m) => ({ value: m.modelId, name: m.name })),
+      });
+    } else {
+      result.push({
+        id: 'model',
+        name: 'Model',
+        category: 'model',
+        currentValue: activeProviderInfo?.defaultModel || 'default',
+        options: [
+          {
+            value: activeProviderInfo?.defaultModel || 'default',
+            name: `${activeProviderInfo?.name ?? selectedProvider} Default`,
+          },
+        ],
+      });
     }
-    if (baseEffort && baseEffort.options.length > 0) {
+
+    if (selectedProvider === 'claude_code' || selectedProvider === 'codex') {
       const validEffort =
-        draftConfig.thoughtLevel && baseEffort.options.some((c) => c.value === draftConfig.thoughtLevel)
+        draftConfig.thoughtLevel &&
+        DEFAULT_EFFORT_CHOICES.some((c) => c.value === draftConfig.thoughtLevel)
           ? draftConfig.thoughtLevel
-          : baseEffort.currentValue || baseEffort.options[0].value;
-      result.push({ ...baseEffort, currentValue: validEffort });
+          : 'high';
+      result.push({
+        id: 'thought_level',
+        name: 'Thinking Effort',
+        category: 'thought_level',
+        currentValue: validEffort,
+        options: DEFAULT_EFFORT_CHOICES,
+      });
     }
+
     result.push({ ...baseMode, currentValue: draftConfig.mode || baseMode.currentValue });
     return result;
-  }, [health?.defaultConfigOptions, draftConfig]);
+  }, [activeDefaultConfigOptions, draftConfig, selectedProvider, activeProviderInfo]);
+
+  const activeAvailableModels = useMemo(() => {
+    if (selectedProvider === 'antigravity') {
+      return isRemoteNode ? selectedNode?.availableModels : health?.availableModels;
+    }
+    return activeProviderInfo?.models;
+  }, [
+    selectedProvider,
+    isRemoteNode,
+    selectedNode?.availableModels,
+    health?.availableModels,
+    activeProviderInfo?.models,
+  ]);
 
   const greetingName = health?.userDisplayName || m.newConv.defaultName;
 
@@ -226,13 +374,24 @@ export function NewConversationView({
           <div ref={hostMenuRef} className="relative shrink-0">
             <button
               type="button"
+              data-device-picker-trigger
               onClick={() => setHostMenuOpen((v) => !v)}
               aria-expanded={hostMenuOpen}
-              title={health?.hostname || m.newConv.thisComputer}
-              className="gh-pressable-subtle inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+              title={
+                isRemoteNode && selectedNode
+                  ? `${selectedNode.label} (${selectedNode.origin})`
+                  : health?.hostname || m.newConv.thisComputer
+              }
+              className={`gh-pressable-subtle inline-flex items-center gap-1.5 rounded-lg px-2 py-1 transition-colors ${
+                isRemoteNode
+                  ? 'border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--ink-primary)] font-medium'
+                  : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+              }`}
             >
-              <Monitor className="h-3.5 w-3.5 opacity-75" />
-              <span className="hidden sm:inline">{m.newConv.thisComputer}</span>
+              <Monitor className="h-3.5 w-3.5 opacity-80" />
+              <span className="max-w-[120px] truncate">
+                {isRemoteNode && selectedNode ? selectedNode.label : m.newConv.thisComputer}
+              </span>
               <ChevronDown
                 className={`h-3 w-3 opacity-55 transition-transform duration-150 ${
                   hostMenuOpen ? 'rotate-180' : ''
@@ -241,22 +400,90 @@ export function NewConversationView({
             </button>
 
             {hostMenuOpen && (
-              <div className="gh-popover-up absolute left-0 bottom-full mb-1.5 z-40 w-56 rounded-xl bg-[var(--bg-elevated)] p-2.5 shadow-[var(--shadow-popover)] text-[12px] space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="font-medium text-[var(--ink-primary)]">
-                    {health?.hostname || 'gravity-host'}
-                  </span>
-                  <span className="inline-flex items-center gap-1 text-[11px] text-[var(--status-online-dot)]">
-                    <span className="h-1.5 w-1.5 rounded-full bg-[var(--status-online-dot)]" />
-                    {m.common.local}
-                  </span>
+              <div
+                role="listbox"
+                data-device-picker-menu
+                aria-label={m.fleet.targetDeviceLabel}
+                className="gh-popover-up absolute left-0 bottom-full mb-1.5 z-40 w-64 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-1.5 shadow-[var(--shadow-popover)] text-[12px] space-y-0.5"
+              >
+                <div className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                  {m.fleet.targetDeviceLabel}
                 </div>
-                <div className="flex justify-between text-[11px] text-[var(--ink-muted)]">
-                  <span>{m.sidebar.hostEngine}</span>
-                  <span className="font-mono text-[var(--ink-secondary)]">
-                    agy {health?.agyVersion ?? '—'}
-                  </span>
-                </div>
+                {(fleetNodes && fleetNodes.length > 0
+                  ? fleetNodes
+                  : [
+                      {
+                        nodeId: 'self',
+                        label: health?.nodeLabel || health?.hostname || m.newConv.thisComputer,
+                        isSelf: true,
+                        online: true,
+                        origin: 'local',
+                        hostname: health?.hostname,
+                        projects,
+                        providers: health?.providers,
+                      },
+                    ]
+                ).map((node) => {
+                  const active = node.nodeId === selectedNodeId;
+                  const availCount = (node.providers ?? []).filter((p) => p.available).length;
+                  return (
+                    <button
+                      key={node.nodeId}
+                      type="button"
+                      role="option"
+                      aria-selected={active}
+                      disabled={!node.online}
+                      data-device-option={node.nodeId}
+                      onClick={() => {
+                        onSelectNodeId?.(node.nodeId);
+                        setHostMenuOpen(false);
+                      }}
+                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition-colors ${
+                        active
+                          ? 'bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
+                          : node.online
+                            ? 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+                            : 'text-[var(--ink-muted)]/45 cursor-not-allowed'
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                              node.online
+                                ? 'bg-[var(--status-online-dot)]'
+                                : 'bg-[var(--status-error)]'
+                            }`}
+                          />
+                          <span className="truncate">
+                            {node.isSelf ? `${m.fleet.thisDevice} (${node.label})` : node.label}
+                          </span>
+                        </div>
+                        <div className="pl-3 text-[10.5px] text-[var(--ink-muted)] truncate tabular-nums">
+                          {node.online
+                            ? `${availCount} harness · ${node.projects.length} ${m.sidebar.projects.toLowerCase()}`
+                            : m.fleet.offlineBadge}
+                        </div>
+                      </div>
+                      {active && <Check className="h-3.5 w-3.5 shrink-0 text-[var(--ink-primary)]" />}
+                    </button>
+                  );
+                })}
+                {onOpenFleetModal && (
+                  <div className="mt-1 border-t border-[var(--border-subtle)] pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHostMenuOpen(false);
+                        onOpenFleetModal();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11.5px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                    >
+                      <Layers className="h-3.5 w-3.5 opacity-70" />
+                      <span>{m.fleet.manageDevices}</span>
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -340,6 +567,84 @@ export function NewConversationView({
           </span>
         </div>
 
+        {/* Harness Selector Pill Strip */}
+        <div
+          role="radiogroup"
+          aria-label={m.newConv.harnessLabel}
+          data-harness-strip
+          className="flex items-center gap-1 overflow-x-auto px-1.5 sm:px-2 pb-1.5 no-scrollbar"
+        >
+          {providers.map((prov) => {
+            const active = prov.provider === selectedProvider;
+            return (
+              <button
+                key={prov.provider}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                data-harness-option={prov.provider}
+                disabled={!prov.available}
+                title={
+                  prov.available
+                    ? `${prov.name}${prov.version ? ` (${prov.version})` : ''}`
+                    : `${prov.name} · ${m.newConv.harnessUnavailable}`
+                }
+                onClick={() => {
+                  onSelectProvider(prov.provider);
+                  onSelectAccountId?.('');
+                  if (prov.provider !== 'antigravity') {
+                    onDraftConfigChange({
+                      model: prov.defaultModel || prov.models?.[0]?.modelId || '',
+                    });
+                  } else {
+                    const agyModel = health?.defaultConfigOptions?.find((o) => o.id === 'model');
+                    onDraftConfigChange({
+                      model: agyModel?.currentValue || agyModel?.options?.[0]?.value || '',
+                    });
+                  }
+                }}
+                className={`gh-pressable-subtle inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
+                  active
+                    ? 'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--ink-primary)] shadow-[0_1px_2px_rgba(0,0,0,0.18)]'
+                    : prov.available
+                      ? 'border-transparent bg-transparent text-[var(--ink-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+                      : 'border-transparent bg-transparent text-[var(--ink-muted)]/45 cursor-not-allowed'
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    prov.available
+                      ? active
+                        ? 'bg-[var(--status-online-dot)]'
+                        : 'bg-[var(--status-online-dot)]/60'
+                      : 'bg-[var(--ink-muted)]/35'
+                  }`}
+                />
+                <span>{prov.name}</span>
+              </button>
+            );
+          })}
+          {accountsForSelectedProvider.length > 1 && onSelectAccountId && (
+            <select
+              aria-label="Account"
+              data-harness-account-select
+              value={
+                selectedAccountId ||
+                accountsForSelectedProvider.find((a) => a.active)?.id ||
+                ''
+              }
+              onChange={(e) => onSelectAccountId(e.target.value)}
+              className="ml-auto h-6 shrink-0 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[11px] text-[var(--ink-secondary)] outline-none focus:border-[var(--border-focus)]"
+            >
+              {accountsForSelectedProvider.map((acc) => (
+                <option key={acc.id} value={acc.id}>
+                  {acc.label}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
         {/* Inner Elevated Input Card */}
         <Composer
           prompt={prompt}
@@ -349,7 +654,7 @@ export function NewConversationView({
           onAddImages={onAddImages}
           onRemoveImage={onRemoveImage}
           configOptions={configOptions}
-          availableModels={health?.availableModels}
+          availableModels={activeAvailableModels}
           slashCommands={slashCommands}
           savedPrompts={savedPrompts}
           contextPct={null}

@@ -1,6 +1,9 @@
 pub mod acp_client;
 mod acp_codec;
+pub mod claude_code;
+pub mod codex;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
@@ -9,8 +12,11 @@ use gravity_protocol::{
     ProviderKind, SessionSummary, SlashCommandInfo, TokenUsage, ToolCallInfo,
 };
 use thiserror::Error;
+use tokio::process::Command;
 
 pub use acp_client::AntigravityAcpAdapter;
+pub use claude_code::ClaudeCodeAdapter;
+pub use codex::CodexAdapter;
 
 #[derive(Debug, Error)]
 pub enum AdapterError {
@@ -76,6 +82,13 @@ pub trait AgentAdapter: Send + Sync {
     async fn fetch_available_models(&self) -> Result<Vec<AvailableModelInfo>, AdapterError>;
     async fn list_sessions(&self) -> Result<Vec<SessionSummary>, AdapterError>;
     async fn create_session(&self, cwd: &Path) -> Result<SessionHandleInfo, AdapterError>;
+    async fn configure_session_env(
+        &self,
+        _session_id: &str,
+        _env: HashMap<String, String>,
+    ) -> Result<(), AdapterError> {
+        Ok(())
+    }
     async fn resume_session(
         &self,
         session_id: &str,
@@ -145,6 +158,123 @@ pub fn discover_agy_binary(explicit: Option<&Path>) -> Option<PathBuf> {
         let candidate = home.join(".local").join("bin").join(exe_name);
         if candidate.is_file() {
             return Some(candidate);
+        }
+    }
+
+    None
+}
+
+/// Builds a `tokio::process::Command` that transparently executes `.cmd`/`.bat` npm shims on Windows.
+pub(crate) fn spawn_cli_command(binary_path: &Path) -> Command {
+    #[cfg(windows)]
+    {
+        if let Some(ext) = binary_path.extension().and_then(|e| e.to_str())
+            && (ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"))
+        {
+            let mut cmd = Command::new("cmd.exe");
+            cmd.arg("/C").arg(binary_path);
+            return cmd;
+        }
+    }
+    Command::new(binary_path)
+}
+
+/// Discovers any installed harness CLI (`agy`, `claude`, `codex`, `opencode`, `neko`) on PATH
+/// or standard per-user install locations on Windows/macOS/Linux.
+pub fn discover_harness_binary(provider: ProviderKind, explicit: Option<&Path>) -> Option<PathBuf> {
+    if provider == ProviderKind::Antigravity {
+        return discover_agy_binary(explicit);
+    }
+    if let Some(path) = explicit
+        && path.is_file()
+    {
+        return Some(path.to_path_buf());
+    }
+
+    let (env_var, names, extra_paths): (&str, &[&str], Vec<PathBuf>) = match provider {
+        ProviderKind::Antigravity => unreachable!(),
+        ProviderKind::ClaudeCode => (
+            "GRAVITY_HUB_CLAUDE_BIN",
+            if cfg!(windows) {
+                &["claude.exe", "claude.cmd", "claude"]
+            } else {
+                &["claude"]
+            },
+            dirs::home_dir()
+                .map(|h| {
+                    vec![
+                        h.join(".local").join("bin").join("claude.exe"),
+                        h.join(".local").join("bin").join("claude"),
+                    ]
+                })
+                .unwrap_or_default(),
+        ),
+        ProviderKind::Codex => (
+            "GRAVITY_HUB_CODEX_BIN",
+            if cfg!(windows) {
+                &["codex.exe", "codex.cmd", "codex"]
+            } else {
+                &["codex"]
+            },
+            std::env::var("APPDATA")
+                .ok()
+                .map(|a| vec![PathBuf::from(a).join("npm").join("codex.cmd")])
+                .unwrap_or_default(),
+        ),
+        ProviderKind::OpenCode => (
+            "GRAVITY_HUB_OPENCODE_BIN",
+            if cfg!(windows) {
+                &["opencode.exe", "opencode.cmd", "opencode"]
+            } else {
+                &["opencode"]
+            },
+            std::env::var("APPDATA")
+                .ok()
+                .map(|a| vec![PathBuf::from(a).join("npm").join("opencode.cmd")])
+                .unwrap_or_default(),
+        ),
+        ProviderKind::NekoCore => (
+            "GRAVITY_HUB_NEKO_BIN",
+            if cfg!(windows) {
+                &["neko.exe", "neko.cmd", "neko"]
+            } else {
+                &["neko"]
+            },
+            std::env::var("LOCALAPPDATA")
+                .ok()
+                .map(|l| {
+                    vec![
+                        PathBuf::from(l)
+                            .join("Programs")
+                            .join("neko")
+                            .join("neko.exe"),
+                    ]
+                })
+                .unwrap_or_default(),
+        ),
+    };
+
+    if let Ok(env_bin) = std::env::var(env_var) {
+        let p = PathBuf::from(env_bin.trim());
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+
+    for p in extra_paths {
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+
+    if let Ok(path_var) = std::env::var("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            for name in names {
+                let candidate = dir.join(name);
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            }
         }
     }
 
