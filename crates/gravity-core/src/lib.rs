@@ -15,11 +15,11 @@ use std::time::Instant;
 use gravity_adapter::{AdapterError, AdapterEvent, AgentAdapter, AntigravityAcpAdapter};
 use gravity_protocol::{
     AccountTierInfo, ApprovalGate, ApprovalRequest, AvailableModelInfo, BackgroundTaskKind,
-    BusMessage, ButlerConfig, ConfigOption, CustomizationsResponse, HubEventPayload,
-    HubHealthResponse, HubSettings, PeerNodeConfig, ProjectGroup, ProviderAccount, ProviderKind,
-    ProviderStatusInfo, RunStatus, SavedAntigravityAccount, SessionDetail, SessionOrigin,
-    SessionSummary, SlashCommandInfo, TimelineItem, UsageSummaryResponse, WorkspaceFileEntry,
-    WorkspaceGitInfo, normalize_workspace_path,
+    BusMessage, ButlerConfig, ButlerPing, ButlerRecipe, ConfigOption, CustomizationsResponse,
+    HubEventPayload, HubHealthResponse, HubSettings, PeerNodeConfig, ProjectGroup, ProviderAccount,
+    ProviderKind, ProviderStatusInfo, RunStatus, SavedAntigravityAccount, SessionDetail,
+    SessionOrigin, SessionSummary, SlashCommandInfo, TimelineItem, UsageSummaryResponse,
+    WorkspaceFileEntry, WorkspaceGitInfo, normalize_workspace_path,
 };
 use gravity_vault::{
     BackgroundTaskTracker, RegisteredProject, VaultRoots, VaultWatcherHandle,
@@ -231,8 +231,17 @@ impl HubRuntime {
             }
         }
 
-        // Seed default per-harness provider accounts on first run (non-destructive)
+        // Seed default per-harness provider accounts & starter Poke recipes on first run
         runtime.ensure_default_provider_accounts().await;
+        runtime.ensure_default_butler_recipes().await;
+
+        // Spawn lightweight Poke-style proactive watchdog & recipe scheduler (zero LLM burn when idle)
+        {
+            let rt = Arc::clone(&runtime);
+            tokio::spawn(async move {
+                rt.run_butler_proactive_loop().await;
+            });
+        }
 
         // Background scan of existing local Claude Code & Codex history transcripts
         {
@@ -1372,7 +1381,251 @@ impl HubRuntime {
 
     pub async fn save_butler_config(&self, cfg: &ButlerConfig) -> Result<(), CoreError> {
         self.state_db.lock().await.save_butler_config(cfg)?;
+        // Mirror BUTLER.md and MEMORY.md to ~/.gravity-hub/butler/ so CLI harnesses can inspect them too
+        if let Some(home) = dirs::home_dir() {
+            let dir = home.join(".gravity-hub").join("butler");
+            if std::fs::create_dir_all(&dir).is_ok() {
+                let _ = std::fs::write(dir.join("BUTLER.md"), &cfg.instructions_md);
+                let _ = std::fs::write(dir.join("MEMORY.md"), &cfg.memory_md);
+            }
+        }
         Ok(())
+    }
+
+    pub async fn list_butler_pings(
+        &self,
+        include_dismissed: bool,
+        limit: usize,
+    ) -> Result<Vec<ButlerPing>, CoreError> {
+        Ok(self
+            .state_db
+            .lock()
+            .await
+            .list_butler_pings(include_dismissed, limit)?)
+    }
+
+    pub async fn insert_butler_ping(&self, ping: &ButlerPing) -> Result<(), CoreError> {
+        self.state_db.lock().await.insert_butler_ping(ping)?;
+        Ok(())
+    }
+
+    pub async fn dismiss_butler_ping(&self, id: &str) -> Result<bool, CoreError> {
+        Ok(self.state_db.lock().await.dismiss_butler_ping(id)?)
+    }
+
+    pub async fn dismiss_all_butler_pings(&self) -> Result<usize, CoreError> {
+        Ok(self.state_db.lock().await.dismiss_all_butler_pings()?)
+    }
+
+    pub async fn list_butler_recipes(&self) -> Result<Vec<ButlerRecipe>, CoreError> {
+        Ok(self.state_db.lock().await.list_butler_recipes()?)
+    }
+
+    pub async fn get_butler_recipe(&self, id: &str) -> Result<Option<ButlerRecipe>, CoreError> {
+        Ok(self.state_db.lock().await.get_butler_recipe(id)?)
+    }
+
+    pub async fn upsert_butler_recipe(&self, recipe: &ButlerRecipe) -> Result<(), CoreError> {
+        self.state_db.lock().await.upsert_butler_recipe(recipe)?;
+        Ok(())
+    }
+
+    pub async fn delete_butler_recipe(&self, id: &str) -> Result<bool, CoreError> {
+        Ok(self.state_db.lock().await.delete_butler_recipe(id)?)
+    }
+
+    pub async fn ensure_default_butler_recipes(&self) {
+        let mut db = self.state_db.lock().await;
+        let existing = db.list_butler_recipes().unwrap_or_default();
+        if !existing.is_empty() {
+            return;
+        }
+        let now = chrono::Utc::now().to_rfc3339();
+        let starters = [
+            (
+                "rec_progress_digest",
+                "Điểm tin tiến độ 5 harness",
+                "Kiểm tra toàn bộ phiên đang chạy trên 5 harness, tóm tắt cực gọn việc đã xong và cảnh báo ngay nếu có phiên chờ duyệt hoặc gặp lỗi.",
+                30u32,
+            ),
+            (
+                "rec_worktree_audit",
+                "Rà soát nhánh Worktree sẵn sàng merge",
+                "Kiểm tra các nhánh git worktree do worker tạo, tóm tắt diff chính và nhắc tôi nếu có nhánh đã pass test sẵn sàng duyệt merge.",
+                60u32,
+            ),
+            (
+                "rec_fleet_health",
+                "Giám sát sức khỏe Đa máy (Fleet)",
+                "Kiểm tra tình trạng các laptop trong Fleet và các phiên đang mở; báo ngắn gọn nếu có máy ngắt kết nối hoặc tác vụ chạy quá lâu.",
+                45u32,
+            ),
+        ];
+        for (id, title, instruction, interval_mins) in starters {
+            let _ = db.upsert_butler_recipe(&ButlerRecipe {
+                id: id.to_string(),
+                title: title.to_string(),
+                instruction: instruction.to_string(),
+                interval_mins,
+                enabled: false,
+                target_node_id: None,
+                last_run_at: None,
+                next_run_at: None,
+                last_status: None,
+                created_at: now.clone(),
+            });
+        }
+    }
+
+    /// Poke-inspired background watchdog: detects worker completions, errors, and approval stalls
+    /// across all 5 harnesses and creates calm, 1-tap proactive pings without burning LLM tokens.
+    /// Also executes user-enabled plain-language Recipes on their configured interval.
+    async fn run_butler_proactive_loop(self: Arc<Self>) {
+        let mut last_statuses: HashMap<String, RunStatus> = HashMap::new();
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(15));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
+        // First tick primes status map without emitting false startup pings
+        interval.tick().await;
+        {
+            let sessions = self.sessions.read().await;
+            for (id, s) in sessions.iter() {
+                last_statuses.insert(id.clone(), s.status);
+            }
+        }
+
+        loop {
+            interval.tick().await;
+            let cfg = self.get_butler_config().await;
+            if !cfg.enabled || !cfg.proactive_pings {
+                continue;
+            }
+
+            // 1. Watch session/worker transitions across all 5 harnesses
+            let snapshots: Vec<SessionSummary> =
+                self.sessions.read().await.values().cloned().collect();
+            for s in snapshots {
+                let prev = last_statuses.insert(s.id.clone(), s.status);
+                let Some(prev_status) = prev else {
+                    continue;
+                };
+                if prev_status == s.status {
+                    continue;
+                }
+                let is_worker = s.parent_session_id.is_some() || s.worktree_branch.is_some();
+                let label = s.role_label.as_deref().unwrap_or(&s.title);
+                let now = chrono::Utc::now().to_rfc3339();
+                let short_ts = chrono::Utc::now().timestamp_millis();
+
+                if is_worker && prev_status == RunStatus::Running && s.status == RunStatus::Idle {
+                    let ping = ButlerPing {
+                        id: format!("ping_done_{short_ts}"),
+                        kind: "worker_done".to_string(),
+                        priority: "normal".to_string(),
+                        title: format!("{label} đã hoàn thành ({})", s.provider.short_badge()),
+                        body: if s.preview.trim().is_empty() {
+                            format!("Phiên {} trên {} đã dừng và sẵn sàng kiểm tra.", s.title, s.project_name)
+                        } else {
+                            s.preview.chars().take(140).collect()
+                        },
+                        session_id: Some(s.id.clone()),
+                        gate_id: None,
+                        suggested_prompt: Some(format!(
+                            "Đọc tóm tắt và diff của worker {} (phiên {}), kiểm tra nhanh rồi báo tôi có nên duyệt merge không.",
+                            label, s.id
+                        )),
+                        dismissed: false,
+                        created_at: now,
+                    };
+                    let _ = self.insert_butler_ping(&ping).await;
+                } else if s.status == RunStatus::NeedsApproval {
+                    let ping = ButlerPing {
+                        id: format!("ping_appr_{short_ts}"),
+                        kind: "needs_approval".to_string(),
+                        priority: "urgent".to_string(),
+                        title: format!("Cần duyệt lệnh: {label}"),
+                        body: format!(
+                            "{} ({}) đang chờ bạn xác nhận quyền thực thi.",
+                            s.project_name,
+                            s.provider.display_name()
+                        ),
+                        session_id: Some(s.id.clone()),
+                        gate_id: None,
+                        suggested_prompt: None,
+                        dismissed: false,
+                        created_at: now,
+                    };
+                    let _ = self.insert_butler_ping(&ping).await;
+                } else if is_worker && s.status == RunStatus::Error {
+                    let ping = ButlerPing {
+                        id: format!("ping_err_{short_ts}"),
+                        kind: "worker_error".to_string(),
+                        priority: "urgent".to_string(),
+                        title: format!("Worker gặp lỗi: {label}"),
+                        body: format!(
+                            "Phiên {} ({}) kết thúc với trạng thái lỗi.",
+                            s.title,
+                            s.provider.display_name()
+                        ),
+                        session_id: Some(s.id.clone()),
+                        gate_id: None,
+                        suggested_prompt: Some(format!(
+                            "Kiểm tra nguyên nhân lỗi của phiên {} và đề xuất phương án khắc phục gọn nhất.",
+                            s.id
+                        )),
+                        dismissed: false,
+                        created_at: now,
+                    };
+                    let _ = self.insert_butler_ping(&ping).await;
+                }
+            }
+
+            // 2. Check scheduled plain-language Poke Recipes
+            let recipes = self.list_butler_recipes().await.unwrap_or_default();
+            let now_dt = chrono::Utc::now();
+            let now_iso = now_dt.to_rfc3339();
+            for mut rec in recipes {
+                if !rec.enabled {
+                    continue;
+                }
+                let due = match rec.next_run_at.as_deref() {
+                    Some(ts) => chrono::DateTime::parse_from_rfc3339(ts)
+                        .map(|dt| dt.with_timezone(&chrono::Utc) <= now_dt)
+                        .unwrap_or(true),
+                    None => true,
+                };
+                if !due {
+                    continue;
+                }
+                let next_dt = now_dt + chrono::Duration::minutes(i64::from(rec.interval_mins.max(5)));
+                rec.last_run_at = Some(now_iso.clone());
+                rec.next_run_at = Some(next_dt.to_rfc3339());
+                rec.last_status = Some("triggered".to_string());
+                let _ = self.upsert_butler_recipe(&rec).await;
+
+                // Fire into active Butler session if one exists, and emit a calm proactive Poke ping
+                if let Some(ref butler_sid) = cfg.butler_session_id {
+                    let prompt = format!(
+                        "[Tự động theo lịch · {}]\n{}\n(Trả lời ngắn gọn 3-5 gạch đầu dòng kiểu bản tin nhanh.)",
+                        rec.title, rec.instruction
+                    );
+                    let _ = self.send_prompt(butler_sid, prompt, Vec::new()).await;
+                }
+                let ping = ButlerPing {
+                    id: format!("ping_rec_{}_{}", rec.id, now_dt.timestamp_millis()),
+                    kind: "recipe_run".to_string(),
+                    priority: "info".to_string(),
+                    title: format!("Lịch tự động: {}", rec.title),
+                    body: rec.instruction.chars().take(140).collect(),
+                    session_id: cfg.butler_session_id.clone(),
+                    gate_id: None,
+                    suggested_prompt: Some(rec.instruction.clone()),
+                    dismissed: false,
+                    created_at: now_iso.clone(),
+                };
+                let _ = self.insert_butler_ping(&ping).await;
+            }
+        }
     }
 
     pub async fn active_worker_count(&self) -> u32 {

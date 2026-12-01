@@ -720,5 +720,28 @@ export interface Messages {
     targetSession: string;
     crossMsgPlaceholder: string;
     sendNow: string;
+    recipesBtn: string;
+    recipesTitle: string;
+    recipesSubtitle: string;
+    recipeTitlePlaceholder: string;
+    recipeInstructionPlaceholder: string;
+    addRecipeBtn: string;
+    runNowBtn: string;
+    everyMins: (n: number) => string;
+    proactiveTitle: string;
+    proactiveToggle: string;
+    dismissAll: string;
+    askButlerAction: string;
+    openSessionAction: string;
+    dismissAction: string;
+    tabGeneral: string;
+    tabMemory: string;
+    tabRules: string;
+    memoryPlaceholder: string;
+    quickMemoryPlaceholder: string;
+    addMemoryBtn: string;
+    chipBriefing: string;
+    chipWorktrees: string;
+    chipRemember: string;
   };
 }

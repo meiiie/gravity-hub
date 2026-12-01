@@ -4,9 +4,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use chrono::Utc;
 use gravity_protocol::{
-    ApprovalGate, BusMessage, ButlerConfig, GateDiffSummary, HubSettings, PeerNodeConfig,
-    ProviderAccount, ProviderKind, SavedAntigravityAccount, SavedPrompt, SessionSummary,
-    TimelineItem,
+    ApprovalGate, BusMessage, ButlerConfig, ButlerPing, ButlerRecipe, GateDiffSummary, HubSettings,
+    PeerNodeConfig, ProviderAccount, ProviderKind, SavedAntigravityAccount, SavedPrompt,
+    SessionSummary, TimelineItem,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
@@ -156,7 +156,33 @@ impl StateDb {
                 resolution_note TEXT
              );
              CREATE INDEX IF NOT EXISTS idx_approval_gates_status
-                ON approval_gates (status, created_at DESC);",
+                ON approval_gates (status, created_at DESC);
+             CREATE TABLE IF NOT EXISTS butler_pings (
+                id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                priority TEXT NOT NULL DEFAULT 'normal',
+                title TEXT NOT NULL,
+                body TEXT NOT NULL,
+                session_id TEXT,
+                gate_id TEXT,
+                suggested_prompt TEXT,
+                dismissed INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS idx_butler_pings_active
+                ON butler_pings (dismissed, created_at DESC);
+             CREATE TABLE IF NOT EXISTS butler_recipes (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                instruction TEXT NOT NULL,
+                interval_mins INTEGER NOT NULL DEFAULT 30,
+                enabled INTEGER NOT NULL DEFAULT 0,
+                target_node_id TEXT,
+                last_run_at TEXT,
+                next_run_at TEXT,
+                last_status TEXT,
+                created_at TEXT NOT NULL
+             );",
         )?;
         Ok(Self { conn })
     }
@@ -1013,6 +1039,179 @@ impl StateDb {
         tx.commit()?;
         Ok(())
     }
+
+    // ── Poke-Style Proactive Pings & Plain-Language Recipes (v48) ────────────
+
+    pub fn insert_butler_ping(&mut self, ping: &ButlerPing) -> Result<(), rusqlite::Error> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "INSERT OR REPLACE INTO butler_pings \
+             (id, kind, priority, title, body, session_id, gate_id, suggested_prompt, dismissed, created_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                &ping.id,
+                &ping.kind,
+                &ping.priority,
+                &ping.title,
+                &ping.body,
+                ping.session_id.as_deref(),
+                ping.gate_id.as_deref(),
+                ping.suggested_prompt.as_deref(),
+                i64::from(ping.dismissed),
+                &ping.created_at,
+            ],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn list_butler_pings(
+        &self,
+        include_dismissed: bool,
+        limit: usize,
+    ) -> Result<Vec<ButlerPing>, rusqlite::Error> {
+        let sql = if include_dismissed {
+            "SELECT id, kind, priority, title, body, session_id, gate_id, suggested_prompt, dismissed, created_at \
+             FROM butler_pings ORDER BY created_at DESC LIMIT ?1"
+        } else {
+            "SELECT id, kind, priority, title, body, session_id, gate_id, suggested_prompt, dismissed, created_at \
+             FROM butler_pings WHERE dismissed = 0 ORDER BY CASE priority WHEN 'urgent' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END, created_at DESC LIMIT ?1"
+        };
+        let mut stmt = self.conn.prepare_cached(sql)?;
+        let rows = stmt.query_map(params![limit as i64], |r| {
+            Ok(ButlerPing {
+                id: r.get(0)?,
+                kind: r.get(1)?,
+                priority: r.get(2)?,
+                title: r.get(3)?,
+                body: r.get(4)?,
+                session_id: r.get(5)?,
+                gate_id: r.get(6)?,
+                suggested_prompt: r.get(7)?,
+                dismissed: r.get::<_, i64>(8)? != 0,
+                created_at: r.get(9)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows.flatten() {
+            out.push(row);
+        }
+        Ok(out)
+    }
+
+    pub fn dismiss_butler_ping(&mut self, id: &str) -> Result<bool, rusqlite::Error> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = tx.execute(
+            "UPDATE butler_pings SET dismissed = 1 WHERE id = ?1",
+            params![id],
+        )?;
+        tx.commit()?;
+        Ok(changed > 0)
+    }
+
+    pub fn dismiss_all_butler_pings(&mut self) -> Result<usize, rusqlite::Error> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = tx.execute("UPDATE butler_pings SET dismissed = 1 WHERE dismissed = 0", [])?;
+        tx.commit()?;
+        Ok(changed)
+    }
+
+    pub fn list_butler_recipes(&self) -> Result<Vec<ButlerRecipe>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT id, title, instruction, interval_mins, enabled, target_node_id, last_run_at, next_run_at, last_status, created_at \
+             FROM butler_recipes ORDER BY enabled DESC, created_at ASC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(ButlerRecipe {
+                id: r.get(0)?,
+                title: r.get(1)?,
+                instruction: r.get(2)?,
+                interval_mins: r.get::<_, i64>(3)?.max(1) as u32,
+                enabled: r.get::<_, i64>(4)? != 0,
+                target_node_id: r.get(5)?,
+                last_run_at: r.get(6)?,
+                next_run_at: r.get(7)?,
+                last_status: r.get(8)?,
+                created_at: r.get(9)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows.flatten() {
+            out.push(row);
+        }
+        Ok(out)
+    }
+
+    pub fn get_butler_recipe(&self, id: &str) -> Result<Option<ButlerRecipe>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT id, title, instruction, interval_mins, enabled, target_node_id, last_run_at, next_run_at, last_status, created_at \
+             FROM butler_recipes WHERE id = ?1",
+        )?;
+        stmt.query_row(params![id], |r| {
+            Ok(ButlerRecipe {
+                id: r.get(0)?,
+                title: r.get(1)?,
+                instruction: r.get(2)?,
+                interval_mins: r.get::<_, i64>(3)?.max(1) as u32,
+                enabled: r.get::<_, i64>(4)? != 0,
+                target_node_id: r.get(5)?,
+                last_run_at: r.get(6)?,
+                next_run_at: r.get(7)?,
+                last_status: r.get(8)?,
+                created_at: r.get(9)?,
+            })
+        })
+        .optional()
+    }
+
+    pub fn upsert_butler_recipe(&mut self, recipe: &ButlerRecipe) -> Result<(), rusqlite::Error> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "INSERT INTO butler_recipes \
+             (id, title, instruction, interval_mins, enabled, target_node_id, last_run_at, next_run_at, last_status, created_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) \
+             ON CONFLICT(id) DO UPDATE SET \
+                title = excluded.title, \
+                instruction = excluded.instruction, \
+                interval_mins = excluded.interval_mins, \
+                enabled = excluded.enabled, \
+                target_node_id = excluded.target_node_id, \
+                last_run_at = excluded.last_run_at, \
+                next_run_at = excluded.next_run_at, \
+                last_status = excluded.last_status",
+            params![
+                &recipe.id,
+                &recipe.title,
+                &recipe.instruction,
+                i64::from(recipe.interval_mins.max(5)),
+                i64::from(recipe.enabled),
+                recipe.target_node_id.as_deref(),
+                recipe.last_run_at.as_deref(),
+                recipe.next_run_at.as_deref(),
+                recipe.last_status.as_deref(),
+                &recipe.created_at,
+            ],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn delete_butler_recipe(&mut self, id: &str) -> Result<bool, rusqlite::Error> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = tx.execute("DELETE FROM butler_recipes WHERE id = ?1", params![id])?;
+        tx.commit()?;
+        Ok(changed > 0)
+    }
 }
 
 #[cfg(test)]
@@ -1309,5 +1508,40 @@ mod tests {
         assert_eq!(bcfg.max_parallel_workers, 4);
         assert_eq!(reopened.list_approval_gates(10).expect("gates").len(), 1);
         assert_eq!(reopened.list_bus_messages(10).expect("bus").len(), 1);
+
+        // Verify v48 Poke Pings & Plain-Language Recipes CRUD
+        let mut db2 = StateDb::open(&db_path).expect("reopen rw");
+        let ping = ButlerPing {
+            id: "ping_1".to_string(),
+            kind: "worker_done".to_string(),
+            priority: "normal".to_string(),
+            title: "Codex xong việc".to_string(),
+            body: "Test xanh 100%".to_string(),
+            session_id: Some("sess_codex".to_string()),
+            gate_id: None,
+            suggested_prompt: Some("Tóm tắt diff".to_string()),
+            dismissed: false,
+            created_at: Utc::now().to_rfc3339(),
+        };
+        db2.insert_butler_ping(&ping).expect("insert ping");
+        assert_eq!(db2.list_butler_pings(false, 10).expect("list pings").len(), 1);
+        assert!(db2.dismiss_butler_ping("ping_1").expect("dismiss"));
+        assert_eq!(db2.list_butler_pings(false, 10).expect("after dismiss").len(), 0);
+
+        let recipe = ButlerRecipe {
+            id: "rec_1".to_string(),
+            title: "Điểm tin 30 phút".to_string(),
+            instruction: "Kiểm tra các phiên đang chạy và báo lỗi nếu có.".to_string(),
+            interval_mins: 30,
+            enabled: true,
+            target_node_id: None,
+            last_run_at: None,
+            next_run_at: None,
+            last_status: None,
+            created_at: Utc::now().to_rfc3339(),
+        };
+        db2.upsert_butler_recipe(&recipe).expect("upsert recipe");
+        assert_eq!(db2.list_butler_recipes().expect("list recipes").len(), 1);
+        assert!(db2.delete_butler_recipe("rec_1").expect("del recipe"));
     }
 }

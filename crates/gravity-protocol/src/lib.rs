@@ -660,6 +660,50 @@ pub struct ApprovalGate {
     pub resolution_note: Option<String>,
 }
 
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ButlerPing {
+    pub id: String,
+    /// `"worker_done" | "needs_approval" | "worker_error" | "recipe_run" | "briefing"`
+    pub kind: String,
+    /// `"urgent" | "normal" | "info"`
+    pub priority: String,
+    pub title: String,
+    pub body: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gate_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggested_prompt: Option<String>,
+    #[serde(default)]
+    pub dismissed: bool,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ButlerRecipe {
+    pub id: String,
+    pub title: String,
+    pub instruction: String,
+    pub interval_mins: u32,
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_node_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_run_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_run_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_status: Option<String>,
+    pub created_at: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ButlerConfig {
@@ -676,6 +720,10 @@ pub struct ButlerConfig {
     pub max_cross_hops: u32,
     pub max_parallel_workers: u32,
     pub instructions_md: String,
+    #[serde(default)]
+    pub memory_md: String,
+    #[serde(default = "default_true")]
+    pub proactive_pings: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub butler_session_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -694,7 +742,9 @@ impl Default for ButlerConfig {
             worktree_policy: WorktreeMode::Isolated,
             max_cross_hops: 6,
             max_parallel_workers: 3,
-            instructions_md: "Vai trò Quản gia (Butler):\n- Điều phối các worker trên Antigravity, Claude Code, Codex, OpenCode, Neko Core.\n- Khi có từ 2 worker cùng sửa code trên Git repo, bắt buộc tách git worktree độc lập.\n- Luôn chạy kiểm thử trên nhánh tích hợp và gửi cổng duyệt (Gate) kèm tóm tắt diff + kết quả test trước khi merge vào nhánh chính.".to_string(),
+            instructions_md: "Vai trò Quản gia (Chief-of-Staff):\n- Điều phối các worker trên Antigravity, Claude Code, Codex, OpenCode, Neko Core (và các laptop trong Fleet).\n- Giao tiếp ngắn gọn kiểu tin nhắn: đi thẳng vào kết quả, rủi ro, và đề xuất 1-2 hành động kế tiếp.\n- Khi có từ 2 worker cùng sửa code trên Git repo, bắt buộc tách git worktree độc lập.\n- Luôn chạy kiểm thử trên nhánh tích hợp và gửi cổng duyệt (Gate) kèm tóm tắt diff + kết quả test trước khi merge vào nhánh chính.".to_string(),
+            memory_md: "- Ưu tiên giao diện tối giản, ít chữ thừa, dễ thao tác 1 chạm trên iPhone.\n- Không bao giờ tự ý git push nếu chủ nhân chưa yêu cầu.\n- Ưu tiên phân công đúng sở trường: UI/UX -> Claude Code, Backend/Test/Review -> Codex, đa phương thức -> Antigravity.".to_string(),
+            proactive_pings: true,
             butler_session_id: None,
             default_cwd: None,
         }
@@ -711,6 +761,12 @@ pub struct ButlerStatusResponse {
     pub pending_gates: Vec<ApprovalGate>,
     pub recent_gates: Vec<ApprovalGate>,
     pub recent_messages: Vec<BusMessage>,
+    #[serde(default)]
+    pub pings: Vec<ButlerPing>,
+    #[serde(default)]
+    pub recipes: Vec<ButlerRecipe>,
+    #[serde(default)]
+    pub unread_pings_count: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -308,6 +308,32 @@ export interface ApprovalGate {
   resolutionNote?: string;
 }
 
+export interface ButlerPing {
+  id: string;
+  kind: 'worker_done' | 'needs_approval' | 'worker_error' | 'recipe_run' | 'briefing' | string;
+  priority: 'urgent' | 'normal' | 'info' | string;
+  title: string;
+  body: string;
+  sessionId?: string;
+  gateId?: string;
+  suggestedPrompt?: string;
+  dismissed: boolean;
+  createdAt: string;
+}
+
+export interface ButlerRecipe {
+  id: string;
+  title: string;
+  instruction: string;
+  intervalMins: number;
+  enabled: boolean;
+  targetNodeId?: string;
+  lastRunAt?: string;
+  nextRunAt?: string;
+  lastStatus?: string;
+  createdAt: string;
+}
+
 export interface ButlerConfig {
   enabled: boolean;
   provider: ProviderKind;
@@ -319,6 +345,8 @@ export interface ButlerConfig {
   maxCrossHops: number;
   maxParallelWorkers: number;
   instructionsMd: string;
+  memoryMd: string;
+  proactivePings: boolean;
   butlerSessionId?: string;
   defaultCwd?: string;
 }
@@ -330,6 +358,9 @@ export interface ButlerStatusResponse {
   pendingGates: ApprovalGate[];
   recentGates: ApprovalGate[];
   recentMessages: BusMessage[];
+  pings: ButlerPing[];
+  recipes: ButlerRecipe[];
+  unreadPingsCount: number;
 }
 
 export interface HubHealthResponse {

@@ -167,6 +167,32 @@ pub fn build_router(state: AppState) -> Router {
             "/api/butler/message",
             post(orchestration::api_butler_message),
         )
+        .route(
+            "/api/butler/pings/{id}/dismiss",
+            post(orchestration::api_dismiss_butler_ping),
+        )
+        .route(
+            "/api/butler/pings/dismiss-all",
+            post(orchestration::api_dismiss_all_butler_pings),
+        )
+        .route(
+            "/api/butler/memory/append",
+            post(orchestration::api_append_butler_memory),
+        )
+        .route(
+            "/api/butler/recipes",
+            get(orchestration::api_list_butler_recipes)
+                .post(orchestration::api_create_butler_recipe),
+        )
+        .route(
+            "/api/butler/recipes/{id}",
+            axum::routing::put(orchestration::api_update_butler_recipe)
+                .delete(orchestration::api_delete_butler_recipe),
+        )
+        .route(
+            "/api/butler/recipes/{id}/run",
+            post(orchestration::api_run_butler_recipe_now),
+        )
         .route("/api/files/preview", get(handlers::api_file_preview))
         .route("/api/files/raw", get(handlers::api_file_raw))
         .route("/api/sync", post(handlers::api_sync))

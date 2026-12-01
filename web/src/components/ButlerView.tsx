@@ -2,19 +2,24 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   ArrowUpRight,
+  Bell,
   Bot,
+  Brain,
   Check,
   ChevronDown,
+  Clock,
   Folder,
   GitBranch,
   Layers,
   Loader2,
   MessageSquare,
+  Play,
   Plus,
   RotateCcw,
   Send,
   Settings2,
   ShieldCheck,
+  Sparkles,
   Square,
   Trash2,
   X,
@@ -28,6 +33,8 @@ import type {
   ApprovalRequest,
   ButlerAutonomyLevel,
   ButlerConfig,
+  ButlerPing,
+  ButlerRecipe,
   ButlerStatusResponse,
   FleetNodeProjects,
   HubHealthResponse,
@@ -118,12 +125,23 @@ export function ButlerView({
   const [loading, setLoading] = useState(true);
   const [savingCfg, setSavingCfg] = useState(false);
 
-  // Calm popovers (hidden by default — Orca Bot chat-first workspace)
+  // Calm popovers (hidden by default — Poke + Orca chat-first workspace)
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<'general' | 'memory' | 'rules'>('general');
+  const [recipesOpen, setRecipesOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [harnessMenuOpen, setHarnessMenuOpen] = useState(false);
   const [spawnOpen, setSpawnOpen] = useState(false);
   const [crossOpen, setCrossOpen] = useState(false);
+
+  // Quick Memory & Plain-Language Recipe state (Poke UX)
+  const [quickMemory, setQuickMemory] = useState('');
+  const [savingMemory, setSavingMemory] = useState(false);
+  const [newRecipeTitle, setNewRecipeTitle] = useState('');
+  const [newRecipeInstr, setNewRecipeInstr] = useState('');
+  const [newRecipeMins, setNewRecipeMins] = useState(30);
+  const [savingRecipe, setSavingRecipe] = useState(false);
+  const [busyRecipeId, setBusyRecipeId] = useState<string | null>(null);
 
   const harnessMenuRef = useRef<HTMLDivElement | null>(null);
   const closeHarnessMenu = useCallback(() => setHarnessMenuOpen(false), []);
@@ -171,6 +189,10 @@ export function ButlerView({
 
   useEffect(() => {
     void loadButler();
+    const timer = window.setInterval(() => {
+      void loadButler();
+    }, 15000);
+    return () => window.clearInterval(timer);
   }, [loadButler]);
 
   const providers = useMemo(() => {
@@ -338,6 +360,129 @@ export function ButlerView({
     }
   };
 
+  // Poke Proactive Ping & Recipe & Memory handlers
+  const handleDismissPing = async (pingId: string) => {
+    try {
+      await api.dismissButlerPing(pingId);
+      setStatus((cur) =>
+        cur
+          ? {
+              ...cur,
+              pings: cur.pings.filter((p) => p.id !== pingId),
+              unreadPingsCount: Math.max(0, cur.unreadPingsCount - 1),
+            }
+          : cur
+      );
+      void onRefreshProjects();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Dismiss failed', 'error');
+    }
+  };
+
+  const handleDismissAllPings = async () => {
+    try {
+      await api.dismissAllButlerPings();
+      setStatus((cur) => (cur ? { ...cur, pings: [], unreadPingsCount: 0 } : cur));
+      void onRefreshProjects();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Clear pings failed', 'error');
+    }
+  };
+
+  const handleActOnPing = async (ping: ButlerPing) => {
+    await handleDismissPing(ping.id);
+    if (ping.suggestedPrompt) {
+      await sendTextToButler(ping.suggestedPrompt);
+    } else if (ping.sessionId) {
+      onSelectSession(ping.sessionId);
+    }
+  };
+
+  const handleQuickMemoryAdd = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickMemory.trim() || savingMemory) return;
+    setSavingMemory(true);
+    try {
+      const res = await api.appendButlerMemory(quickMemory.trim());
+      setConfig(res.config);
+      setStatus((cur) => (cur ? { ...cur, config: res.config } : cur));
+      setQuickMemory('');
+      onToast(m.common.saved, 'info');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Memory save failed', 'error');
+    } finally {
+      setSavingMemory(false);
+    }
+  };
+
+  const handleToggleRecipe = async (recipe: ButlerRecipe) => {
+    setBusyRecipeId(recipe.id);
+    try {
+      await api.updateButlerRecipe(recipe.id, {
+        title: recipe.title,
+        instruction: recipe.instruction,
+        intervalMins: recipe.intervalMins,
+        enabled: !recipe.enabled,
+        targetNodeId: recipe.targetNodeId,
+      });
+      await loadButler();
+      onToast(m.common.saved, 'info');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Recipe update failed', 'error');
+    } finally {
+      setBusyRecipeId(null);
+    }
+  };
+
+  const handleCreateRecipe = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newRecipeTitle.trim() || !newRecipeInstr.trim() || savingRecipe) return;
+    setSavingRecipe(true);
+    try {
+      await api.createButlerRecipe({
+        title: newRecipeTitle.trim(),
+        instruction: newRecipeInstr.trim(),
+        intervalMins: newRecipeMins,
+        enabled: true,
+      });
+      setNewRecipeTitle('');
+      setNewRecipeInstr('');
+      await loadButler();
+      onToast(m.common.saved, 'info');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Recipe create failed', 'error');
+    } finally {
+      setSavingRecipe(false);
+    }
+  };
+
+  const handleDeleteRecipe = async (id: string) => {
+    setBusyRecipeId(id);
+    try {
+      await api.deleteButlerRecipe(id);
+      await loadButler();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Recipe delete failed', 'error');
+    } finally {
+      setBusyRecipeId(null);
+    }
+  };
+
+  const handleRunRecipeNow = async (recipe: ButlerRecipe) => {
+    setBusyRecipeId(recipe.id);
+    try {
+      const res = await api.runButlerRecipeNow(recipe.id);
+      onAttachButlerSession(res.session.id);
+      setRecipesOpen(false);
+      await Promise.all([loadButler(), onRefreshProjects()]);
+      onToast(recipe.title, 'info');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Run recipe failed', 'error');
+    } finally {
+      setBusyRecipeId(null);
+    }
+  };
+
   if (loading && !config) {
     return (
       <div className="flex h-full items-center justify-center text-[13px] text-[var(--ink-muted)]">
@@ -351,6 +496,9 @@ export function ButlerView({
   const pendingGates = status?.pendingGates ?? [];
   const workers = status?.workers ?? [];
   const recentMessages = status?.recentMessages ?? [];
+  const pings = status?.pings ?? [];
+  const recipes = status?.recipes ?? [];
+  const activeRecipesCount = recipes.filter((r) => r.enabled).length;
   const activityCount = workers.length + recentMessages.length;
   const hasLiveButlerChat = Boolean(
     status?.butlerSession &&
@@ -446,8 +594,30 @@ export function ButlerView({
           </span>
         </div>
 
-        {/* Right Compact Controls: Activity Pill + Settings Gear */}
+        {/* Right Compact Controls: Recipes + Activity Pill + Settings Gear */}
         <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            data-butler-recipes-toggle
+            onClick={() => {
+              setSettingsOpen(false);
+              setRecipesOpen((v) => !v);
+            }}
+            title={m.butler.recipesTitle}
+            className={`gh-pressable inline-flex h-7 items-center gap-1.5 rounded-lg border px-2 text-[11.5px] font-medium tabular-nums transition-colors ${
+              recipesOpen
+                ? 'border-[var(--border-strong)] bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                : 'border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+            }`}
+          >
+            <Clock className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">{m.butler.recipesBtn}</span>
+            {activeRecipesCount > 0 && (
+              <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--status-online-dot)]/18 px-1 text-[10px] font-semibold text-[var(--status-online-dot)]">
+                {activeRecipesCount}
+              </span>
+            )}
+          </button>
           {activityCount > 0 && (
             <button
               type="button"
@@ -466,7 +636,10 @@ export function ButlerView({
           <button
             type="button"
             data-butler-settings-toggle
-            onClick={() => setSettingsOpen((v) => !v)}
+            onClick={() => {
+              setRecipesOpen(false);
+              setSettingsOpen((v) => !v);
+            }}
             title={m.butler.rulesToggle}
             aria-label={m.butler.rulesToggle}
             className={`gh-pressable inline-flex h-7 items-center gap-1.5 rounded-lg border px-2 text-[11.5px] font-medium transition-colors ${
@@ -481,16 +654,168 @@ export function ButlerView({
         </div>
       </div>
 
-      {/* On-Demand Settings Drawer (hidden by default so canvas stays 100% calm & chat-first) */}
+      {/* On-Demand Poke Plain-Language Recipes Drawer (hidden by default) */}
+      {recipesOpen && (
+        <div
+          data-butler-recipes-panel
+          className="gh-popover-down mt-2.5 shrink-0 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-3.5 space-y-3"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--ink-primary)]">
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>{m.butler.recipesTitle}</span>
+              </div>
+              <p className="mt-0.5 text-[11.5px] text-[var(--ink-muted)]">
+                {m.butler.recipesSubtitle}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setRecipesOpen(false)}
+              className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--bg-hover)]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <div className="space-y-1.5 max-h-[220px] overflow-y-auto">
+            {recipes.map((rec) => (
+              <div
+                key={rec.id}
+                data-butler-recipe-item={rec.id}
+                className="flex items-start justify-between gap-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-2.5"
+              >
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={busyRecipeId === rec.id}
+                      onClick={() => void handleToggleRecipe(rec)}
+                      aria-pressed={rec.enabled}
+                      className={`inline-flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 transition-colors ${
+                        rec.enabled
+                          ? 'bg-[var(--status-online-dot)]'
+                          : 'bg-[var(--border-strong)]'
+                      }`}
+                    >
+                      <span
+                        className={`h-3 w-3 rounded-full bg-white transition-transform ${
+                          rec.enabled ? 'translate-x-3' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                    <span className="truncate text-[12.5px] font-medium text-[var(--ink-primary)]">
+                      {rec.title}
+                    </span>
+                    <span className="rounded border border-[var(--border-subtle)] px-1.5 py-[1px] text-[10px] tabular-nums text-[var(--ink-muted)]">
+                      {m.butler.everyMins(rec.intervalMins)}
+                    </span>
+                  </div>
+                  <p className="line-clamp-2 pl-8 text-[11.5px] text-[var(--ink-muted)]">
+                    {rec.instruction}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={busyRecipeId === rec.id}
+                    onClick={() => void handleRunRecipeNow(rec)}
+                    title={m.butler.runNowBtn}
+                    className="gh-pressable inline-flex h-7 items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
+                  >
+                    <Play className="h-3 w-3" />
+                    <span className="hidden sm:inline">{m.butler.runNowBtn}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyRecipeId === rec.id}
+                    onClick={() => void handleDeleteRecipe(rec.id)}
+                    aria-label={m.prompts.delete}
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--status-error-bg)] hover:text-[var(--status-error)]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <form
+            onSubmit={(e) => void handleCreateRecipe(e)}
+            className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/55 p-2.5 space-y-2"
+          >
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={newRecipeTitle}
+                onChange={(e) => setNewRecipeTitle(e.target.value)}
+                placeholder={m.butler.recipeTitlePlaceholder}
+                className="h-8 min-w-0 flex-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[12px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+              />
+              <select
+                value={newRecipeMins}
+                onChange={(e) => setNewRecipeMins(Number(e.target.value) || 30)}
+                className="h-8 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[11.5px] tabular-nums text-[var(--ink-primary)]"
+              >
+                {[15, 30, 45, 60, 120].map((mins) => (
+                  <option key={mins} value={mins}>
+                    {m.butler.everyMins(mins)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={newRecipeInstr}
+                onChange={(e) => setNewRecipeInstr(e.target.value)}
+                placeholder={m.butler.recipeInstructionPlaceholder}
+                className="h-8 min-w-0 flex-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[12px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+              />
+              <button
+                type="submit"
+                disabled={!newRecipeTitle.trim() || !newRecipeInstr.trim() || savingRecipe}
+                className="gh-pressable inline-flex h-8 shrink-0 items-center gap-1 rounded-md bg-[var(--cta-fill)] px-3 text-[11.5px] font-medium text-[var(--cta-ink)] disabled:opacity-45"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>{m.butler.addRecipeBtn}</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* On-Demand Tabbed Settings + Memory (MEMORY.md) + Rules (BUTLER.md) Drawer */}
       {settingsOpen && (
         <div
           data-butler-settings-panel
           className="gh-popover-down mt-2.5 shrink-0 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-3.5 space-y-3"
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[12.5px] font-semibold text-[var(--ink-primary)]">
-              {m.butler.rulesToggle}
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5">
+              {(
+                [
+                  ['general', m.butler.tabGeneral],
+                  ['memory', m.butler.tabMemory],
+                  ['rules', m.butler.tabRules],
+                ] as const
+              ).map(([tabKey, label]) => (
+                <button
+                  key={tabKey}
+                  type="button"
+                  data-butler-settings-tab={tabKey}
+                  onClick={() => setSettingsTab(tabKey)}
+                  className={`rounded-md px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
+                    settingsTab === tabKey
+                      ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <div className="flex items-center gap-1.5">
               {status?.butlerSession && (
                 <button
@@ -512,140 +837,313 @@ export function ButlerView({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div className="space-y-1">
-              <div className="text-[11px] font-medium text-[var(--ink-muted)]">
-                {m.butler.autonomyLabel}
-              </div>
-              <div className="grid grid-cols-3 gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5">
-                {(
-                  [
-                    ['supervised', m.butler.autonomySupervised],
-                    ['auto_merge_local', m.butler.autonomyAutoMerge],
-                    ['sandbox', m.butler.autonomySandbox],
-                  ] as [ButlerAutonomyLevel, string][]
-                ).map(([val, label]) => (
-                  <button
-                    key={val}
-                    type="button"
-                    data-autonomy-option={val}
-                    onClick={() => void persistConfig({ ...activeCfg, autonomyLevel: val })}
-                    className={`rounded-md px-1.5 py-1 text-[11px] font-medium truncate transition-colors ${
-                      activeCfg.autonomyLevel === val
-                        ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
-                        : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
+          {settingsTab === 'general' && (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="space-y-1">
+                  <div className="text-[11px] font-medium text-[var(--ink-muted)]">
+                    {m.butler.autonomyLabel}
+                  </div>
+                  <div className="grid grid-cols-3 gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5">
+                    {(
+                      [
+                        ['supervised', m.butler.autonomySupervised],
+                        ['auto_merge_local', m.butler.autonomyAutoMerge],
+                        ['sandbox', m.butler.autonomySandbox],
+                      ] as [ButlerAutonomyLevel, string][]
+                    ).map(([val, label]) => (
+                      <button
+                        key={val}
+                        type="button"
+                        data-autonomy-option={val}
+                        onClick={() => void persistConfig({ ...activeCfg, autonomyLevel: val })}
+                        className={`rounded-md px-1.5 py-1 text-[11px] font-medium truncate transition-colors ${
+                          activeCfg.autonomyLevel === val
+                            ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                            : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-            <div className="space-y-1">
-              <div className="text-[11px] font-medium text-[var(--ink-muted)]">
-                {m.butler.worktreeLabel}
+                <div className="space-y-1">
+                  <div className="text-[11px] font-medium text-[var(--ink-muted)]">
+                    {m.butler.worktreeLabel}
+                  </div>
+                  <div className="grid grid-cols-3 gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5">
+                    {(
+                      [
+                        ['isolated', m.butler.worktreeIsolated],
+                        ['auto', m.butler.worktreeAuto],
+                        ['shared', m.butler.worktreeShared],
+                      ] as [WorktreeMode, string][]
+                    ).map(([val, label]) => (
+                      <button
+                        key={val}
+                        type="button"
+                        data-worktree-option={val}
+                        onClick={() => void persistConfig({ ...activeCfg, worktreePolicy: val })}
+                        className={`rounded-md px-1.5 py-1 text-[11px] font-medium truncate transition-colors ${
+                          activeCfg.worktreePolicy === val
+                            ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                            : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
-              <div className="grid grid-cols-3 gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5">
-                {(
-                  [
-                    ['isolated', m.butler.worktreeIsolated],
-                    ['auto', m.butler.worktreeAuto],
-                    ['shared', m.butler.worktreeShared],
-                  ] as [WorktreeMode, string][]
-                ).map(([val, label]) => (
-                  <button
-                    key={val}
-                    type="button"
-                    data-worktree-option={val}
-                    onClick={() => void persistConfig({ ...activeCfg, worktreePolicy: val })}
-                    className={`rounded-md px-1.5 py-1 text-[11px] font-medium truncate transition-colors ${
-                      activeCfg.worktreePolicy === val
-                        ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
-                        : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
 
-          {accountsForButler.length > 1 && (
-            <div className="flex items-center gap-2 text-[12px]">
-              <span className="text-[var(--ink-muted)]">Nick:</span>
-              <select
-                value={activeCfg.accountId ?? accountsForButler.find((a) => a.active)?.id ?? ''}
-                onChange={(e) =>
-                  void persistConfig({ ...activeCfg, accountId: e.target.value || undefined })
-                }
-                className="h-7 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[12px] text-[var(--ink-primary)]"
+              <label className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/60 px-3 py-2 text-[12px] text-[var(--ink-secondary)] cursor-pointer">
+                <span className="inline-flex items-center gap-2">
+                  <Bell className="h-3.5 w-3.5 opacity-80" />
+                  <span>{m.butler.proactiveToggle}</span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={activeCfg.proactivePings ?? true}
+                  onChange={(e) =>
+                    void persistConfig({ ...activeCfg, proactivePings: e.target.checked })
+                  }
+                  className="h-4 w-4 accent-[var(--ink-primary)]"
+                />
+              </label>
+
+              {accountsForButler.length > 1 && (
+                <div className="flex items-center gap-2 text-[12px]">
+                  <span className="text-[var(--ink-muted)]">Nick:</span>
+                  <select
+                    value={activeCfg.accountId ?? accountsForButler.find((a) => a.active)?.id ?? ''}
+                    onChange={(e) =>
+                      void persistConfig({ ...activeCfg, accountId: e.target.value || undefined })
+                    }
+                    className="h-7 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[12px] text-[var(--ink-primary)]"
+                  >
+                    {accountsForButler.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-3 text-[11.5px] text-[var(--ink-secondary)]">
+                  <label className="inline-flex items-center gap-1.5">
+                    <span>{m.butler.maxWorkers}</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={12}
+                      value={activeCfg.maxParallelWorkers}
+                      onChange={(e) =>
+                        setConfig({
+                          ...activeCfg,
+                          maxParallelWorkers: Math.max(1, Number(e.target.value) || 1),
+                        })
+                      }
+                      className="h-7 w-12 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 text-center tabular-nums text-[12px] text-[var(--ink-primary)]"
+                    />
+                  </label>
+                  <label className="inline-flex items-center gap-1.5">
+                    <span>{m.butler.maxHops}</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={30}
+                      value={activeCfg.maxCrossHops}
+                      onChange={(e) =>
+                        setConfig({
+                          ...activeCfg,
+                          maxCrossHops: Math.max(1, Number(e.target.value) || 1),
+                        })
+                      }
+                      className="h-7 w-12 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 text-center tabular-nums text-[12px] text-[var(--ink-primary)]"
+                    />
+                  </label>
+                </div>
+                <button
+                  type="button"
+                  disabled={savingCfg}
+                  onClick={() => {
+                    void persistConfig(activeCfg);
+                    setSettingsOpen(false);
+                  }}
+                  className="gh-pressable inline-flex items-center gap-1.5 rounded-lg bg-[var(--cta-fill)] px-3 py-1.5 text-[12px] font-medium text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)]"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  <span>{m.butler.saveConfig}</span>
+                </button>
+              </div>
+            </>
+          )}
+
+          {settingsTab === 'memory' && (
+            <div className="space-y-2.5" data-butler-memory-panel>
+              <form
+                onSubmit={(e) => void handleQuickMemoryAdd(e)}
+                className="flex items-center gap-2"
               >
-                {accountsForButler.map((acc) => (
-                  <option key={acc.id} value={acc.id}>
-                    {acc.label}
-                  </option>
-                ))}
-              </select>
+                <input
+                  type="text"
+                  value={quickMemory}
+                  onChange={(e) => setQuickMemory(e.target.value)}
+                  placeholder={m.butler.quickMemoryPlaceholder}
+                  className="h-8 min-w-0 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[12px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+                />
+                <button
+                  type="submit"
+                  disabled={!quickMemory.trim() || savingMemory}
+                  className="gh-pressable inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-[var(--cta-fill)] px-3 text-[11.5px] font-medium text-[var(--cta-ink)] disabled:opacity-45"
+                >
+                  <Brain className="h-3.5 w-3.5" />
+                  <span>{m.butler.addMemoryBtn}</span>
+                </button>
+              </form>
+              <textarea
+                rows={4}
+                value={activeCfg.memoryMd ?? ''}
+                onChange={(e) => setConfig({ ...activeCfg, memoryMd: e.target.value })}
+                placeholder={m.butler.memoryPlaceholder}
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 font-mono text-[11.5px] text-[var(--ink-primary)] outline-none focus:border-[var(--border-focus)]"
+              />
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={savingCfg}
+                  onClick={() => {
+                    void persistConfig(activeCfg);
+                    setSettingsOpen(false);
+                  }}
+                  className="gh-pressable inline-flex items-center gap-1.5 rounded-lg bg-[var(--cta-fill)] px-3 py-1.5 text-[12px] font-medium text-[var(--cta-ink)]"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  <span>{m.butler.saveConfig}</span>
+                </button>
+              </div>
             </div>
           )}
 
-          <textarea
-            rows={3}
-            value={activeCfg.instructionsMd}
-            onChange={(e) => setConfig({ ...activeCfg, instructionsMd: e.target.value })}
-            className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 font-mono text-[11.5px] text-[var(--ink-primary)] outline-none focus:border-[var(--border-focus)]"
-          />
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-3 text-[11.5px] text-[var(--ink-secondary)]">
-              <label className="inline-flex items-center gap-1.5">
-                <span>{m.butler.maxWorkers}</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={12}
-                  value={activeCfg.maxParallelWorkers}
-                  onChange={(e) =>
-                    setConfig({
-                      ...activeCfg,
-                      maxParallelWorkers: Math.max(1, Number(e.target.value) || 1),
-                    })
-                  }
-                  className="h-7 w-12 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 text-center tabular-nums text-[12px] text-[var(--ink-primary)]"
-                />
-              </label>
-              <label className="inline-flex items-center gap-1.5">
-                <span>{m.butler.maxHops}</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={30}
-                  value={activeCfg.maxCrossHops}
-                  onChange={(e) =>
-                    setConfig({
-                      ...activeCfg,
-                      maxCrossHops: Math.max(1, Number(e.target.value) || 1),
-                    })
-                  }
-                  className="h-7 w-12 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 text-center tabular-nums text-[12px] text-[var(--ink-primary)]"
-                />
-              </label>
+          {settingsTab === 'rules' && (
+            <div className="space-y-2.5">
+              <textarea
+                rows={5}
+                value={activeCfg.instructionsMd}
+                onChange={(e) => setConfig({ ...activeCfg, instructionsMd: e.target.value })}
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 font-mono text-[11.5px] text-[var(--ink-primary)] outline-none focus:border-[var(--border-focus)]"
+              />
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={savingCfg}
+                  onClick={() => {
+                    void persistConfig(activeCfg);
+                    setSettingsOpen(false);
+                  }}
+                  className="gh-pressable inline-flex items-center gap-1.5 rounded-lg bg-[var(--cta-fill)] px-3 py-1.5 text-[12px] font-medium text-[var(--cta-ink)]"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  <span>{m.butler.saveConfig}</span>
+                </button>
+              </div>
             </div>
-            <button
-              type="button"
-              disabled={savingCfg}
-              onClick={() => {
-                void persistConfig(activeCfg);
-                setSettingsOpen(false);
-              }}
-              className="gh-pressable inline-flex items-center gap-1.5 rounded-lg bg-[var(--cta-fill)] px-3 py-1.5 text-[12px] font-medium text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)]"
-            >
-              <Check className="h-3.5 w-3.5" />
-              <span>{m.butler.saveConfig}</span>
-            </button>
+          )}
+        </div>
+      )}
+
+      {/* Poke Proactive Pings Strip (ONLY rendered when unread pings > 0 — Inbox Zero stays clean) */}
+      {pings.length > 0 && (
+        <div className="mt-2.5 shrink-0 space-y-1.5" data-butler-pings>
+          <div className="flex items-center justify-between px-0.5 text-[11px] font-medium text-[var(--ink-muted)]">
+            <span className="inline-flex items-center gap-1.5">
+              <Bell className="h-3 w-3" />
+              <span>
+                {m.butler.proactiveTitle} ({pings.length})
+              </span>
+            </span>
+            {pings.length > 1 && (
+              <button
+                type="button"
+                onClick={() => void handleDismissAllPings()}
+                className="hover:text-[var(--ink-primary)]"
+              >
+                {m.butler.dismissAll}
+              </button>
+            )}
           </div>
+          {pings.slice(0, 3).map((ping) => (
+            <div
+              key={ping.id}
+              data-butler-ping-card={ping.id}
+              className="rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)]/85 px-3 py-2.5 space-y-1.5"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--ink-primary)]">
+                    <span
+                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                        ping.priority === 'urgent'
+                          ? 'bg-[var(--status-error)]'
+                          : ping.priority === 'normal'
+                            ? 'bg-[var(--status-online-dot)]'
+                            : 'bg-[var(--ink-muted)]'
+                      }`}
+                    />
+                    <span className="truncate">{ping.title}</span>
+                  </div>
+                  <p className="mt-0.5 line-clamp-2 text-[11.5px] text-[var(--ink-secondary)]">
+                    {ping.body}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleDismissPing(ping.id)}
+                  aria-label={m.butler.dismissAction}
+                  className="shrink-0 rounded-md p-1 text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                {ping.suggestedPrompt && (
+                  <button
+                    type="button"
+                    onClick={() => void handleActOnPing(ping)}
+                    className="gh-pressable inline-flex items-center gap-1 rounded-full bg-[var(--cta-fill)] px-2.5 py-1 text-[11px] font-medium text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)]"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    <span>{m.butler.askButlerAction}</span>
+                  </button>
+                )}
+                {ping.sessionId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void handleDismissPing(ping.id);
+                      onSelectSession(ping.sessionId!);
+                    }}
+                    className="gh-pressable inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
+                  >
+                    <span>{m.butler.openSessionAction}</span>
+                    <ArrowUpRight className="h-3 w-3" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleDismissPing(ping.id)}
+                  className="rounded-full px-2 py-1 text-[11px] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                >
+                  {m.butler.dismissAction}
+                </button>
+              </div>
+            </div>
+          ))}
         </div>
       )}
 
@@ -781,7 +1279,7 @@ export function ButlerView({
       )}
 
       {/* Main Content Canvas: Live Butler Chat OR Calm Orca Welcome */}
-      <div className="flex-1 min-h-0 py-4">
+      <div className="flex-1 min-h-0 overflow-y-auto py-4">
         {hasLiveButlerChat ? (
           <TurnTimeline
             sessionId={status?.butlerSession?.id ?? null}
@@ -802,7 +1300,7 @@ export function ButlerView({
             }}
           />
         ) : (
-          <div className="flex h-full flex-col items-center justify-center text-center px-2 py-8">
+          <div className="flex min-h-full flex-col items-center justify-center text-center px-2 py-6">
             <div className="mb-3.5 flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--ink-primary)]">
               <Bot className="h-6 w-6" />
             </div>
@@ -963,6 +1461,55 @@ export function ButlerView({
             </button>
           </div>
         </form>
+      )}
+
+      {/* Poke 1-Tap Quick Chips right above Composer (messaging-native fast actions) */}
+      {!spawnOpen && !crossOpen && (
+        <div
+          data-butler-quick-chips
+          className="mb-1.5 flex shrink-0 items-center gap-1.5 overflow-x-auto no-scrollbar"
+        >
+          <button
+            type="button"
+            onClick={() =>
+              void sendTextToButler(
+                locale === 'vi'
+                  ? 'Điểm tin cực gọn tình trạng tất cả phiên 5 harness và các máy trong Fleet giúp tôi.'
+                  : 'Give me a crisp status briefing across all 5 harnesses and connected Fleet machines.'
+              )
+            }
+            className="gh-pressable-subtle inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/65 px-2.5 py-1 text-[11px] font-medium text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
+          >
+            <Sparkles className="h-3 w-3 opacity-75" />
+            <span>{m.butler.chipBriefing}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              void sendTextToButler(
+                locale === 'vi'
+                  ? 'Kiểm tra các nhánh git worktree hiện tại, tóm tắt diff và báo nhánh nào sẵn sàng merge.'
+                  : 'Inspect active git worktrees, summarize diffs, and report which branches are ready to merge.'
+              )
+            }
+            className="gh-pressable-subtle inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/65 px-2.5 py-1 text-[11px] font-medium text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
+          >
+            <GitBranch className="h-3 w-3 opacity-75" />
+            <span>{m.butler.chipWorktrees}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setRecipesOpen(false);
+              setSettingsTab('memory');
+              setSettingsOpen(true);
+            }}
+            className="gh-pressable-subtle inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/65 px-2.5 py-1 text-[11px] font-medium text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
+          >
+            <Brain className="h-3 w-3 opacity-75" />
+            <span>{m.butler.chipRemember}</span>
+          </button>
+        </div>
       )}
 
       {/* Native Double-Deck Butler Composer */}

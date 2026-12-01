@@ -490,12 +490,15 @@ export default function App() {
 
   const refreshProviderAccountsAndGates = useCallback(async () => {
     try {
-      const [accRes, gatesRes] = await Promise.all([
+      const [accRes, gatesRes, butlerRes] = await Promise.all([
         api.listProviderAccounts(),
         api.listGates(),
+        api.getButler().catch(() => null),
       ]);
       setProviderAccounts(accRes.accounts);
-      setPendingGatesCount(gatesRes.gates.filter((g) => g.status === 'pending').length);
+      const pendingGates = gatesRes.gates.filter((g) => g.status === 'pending').length;
+      const unreadPings = butlerRes?.unreadPingsCount ?? 0;
+      setPendingGatesCount(pendingGates + unreadPings);
     } catch {
       // ignore offline read errors
     }

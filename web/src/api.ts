@@ -2,6 +2,7 @@ import type {
   ApprovalGate,
   BusMessage,
   ButlerConfig,
+  ButlerRecipe,
   ButlerStatusResponse,
   ConfigOption,
   CreateSessionPayload,
@@ -481,4 +482,54 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  dismissButlerPing: (id: string) =>
+    apiFetch<{ ok: boolean }>(`/api/butler/pings/${encodeURIComponent(id)}/dismiss`, {
+      method: 'POST',
+    }),
+  dismissAllButlerPings: () =>
+    apiFetch<{ ok: boolean; dismissed: number }>('/api/butler/pings/dismiss-all', {
+      method: 'POST',
+    }),
+  appendButlerMemory: (note: string) =>
+    apiFetch<{ ok: boolean; config: ButlerConfig }>('/api/butler/memory/append', {
+      method: 'POST',
+      body: JSON.stringify({ note }),
+    }),
+  createButlerRecipe: (payload: {
+    title: string;
+    instruction: string;
+    intervalMins: number;
+    enabled?: boolean;
+    targetNodeId?: string;
+  }) =>
+    apiFetch<{ ok: boolean; recipe: ButlerRecipe }>('/api/butler/recipes', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateButlerRecipe: (
+    id: string,
+    payload: {
+      title: string;
+      instruction: string;
+      intervalMins: number;
+      enabled: boolean;
+      targetNodeId?: string;
+    }
+  ) =>
+    apiFetch<{ ok: boolean; recipe: ButlerRecipe }>(
+      `/api/butler/recipes/${encodeURIComponent(id)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      }
+    ),
+  deleteButlerRecipe: (id: string) =>
+    apiFetch<{ ok: boolean }>(`/api/butler/recipes/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  runButlerRecipeNow: (id: string) =>
+    apiFetch<{ ok: boolean; session: SessionSummary }>(
+      `/api/butler/recipes/${encodeURIComponent(id)}/run`,
+      { method: 'POST' }
+    ),
 };

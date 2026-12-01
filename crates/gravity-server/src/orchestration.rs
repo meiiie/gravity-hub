@@ -7,8 +7,8 @@ use axum::response::{IntoResponse, Response};
 use chrono::Utc;
 use gravity_core::worktree;
 use gravity_protocol::{
-    ApprovalGate, BusMessage, ButlerAutonomyLevel, ButlerConfig, ButlerStatusResponse,
-    CreateSessionRequest, ProviderKind, WorktreeMode,
+    ApprovalGate, BusMessage, ButlerAutonomyLevel, ButlerConfig, ButlerPing, ButlerRecipe,
+    ButlerStatusResponse, CreateSessionRequest, ProviderKind, WorktreeMode,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -814,6 +814,17 @@ pub(crate) async fn api_get_butler(State(state): State<AppState>) -> Response {
         .list_bus_messages(25)
         .await
         .unwrap_or_default();
+    let pings = state
+        .runtime
+        .list_butler_pings(false, 20)
+        .await
+        .unwrap_or_default();
+    let recipes = state
+        .runtime
+        .list_butler_recipes()
+        .await
+        .unwrap_or_default();
+    let unread_pings_count = pings.len();
 
     Json(ButlerStatusResponse {
         config,
@@ -822,6 +833,9 @@ pub(crate) async fn api_get_butler(State(state): State<AppState>) -> Response {
         pending_gates,
         recent_gates,
         recent_messages,
+        pings,
+        recipes,
+        unread_pings_count,
     })
     .into_response()
 }
@@ -917,23 +931,56 @@ pub(crate) async fn api_butler_message(
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_else(|_| "gravity-hub".to_string());
 
+    // Live Fleet & 5-Harness Routing Awareness (Poke dynamic routing + Multi-Laptop topology)
+    let health = state.runtime.health().await;
+    let avail_harnesses: Vec<String> = health
+        .providers
+        .iter()
+        .filter(|p| p.available)
+        .map(|p| format!("{} ({})", p.name, p.badge))
+        .collect();
+    let peers = state.runtime.list_peer_nodes().await.unwrap_or_default();
+    let fleet_summary = if peers.is_empty() {
+        format!("1 máy cục bộ ({})", health.hostname)
+    } else {
+        let peer_desc: Vec<String> = peers
+            .iter()
+            .map(|p| format!("{} [node_id={}]", p.label, p.id))
+            .collect();
+        format!(
+            "Máy này ({}) + các máy peer: {}",
+            health.hostname,
+            peer_desc.join(", ")
+        )
+    };
+    let memory_section = if cfg.memory_md.trim().is_empty() {
+        "(Chưa có ghi nhớ dài hạn)".to_string()
+    } else {
+        cfg.memory_md.trim().to_string()
+    };
+
     let bootstrap_prompt = format!(
-        "[GRAVITYHUB BUTLER SYSTEM BRIEF]\n\
-         Bạn đang vận hành với vai trò Quản gia (Butler) của GravityHub.\n\
+        "[GRAVITYHUB CHIEF-OF-STAFF BRIEF · POKE + ORCA PROTOCOL]\n\
+         Bạn là Quản gia (Chief-of-Staff) của GravityHub — giao tiếp ngắn gọn, đi thẳng vào trọng tâm kiểu tin nhắn, chủ động đề xuất 1-2 hành động cụ thể.\n\
          - Mức tự chủ Git: {autonomy_desc}\n\
-         - Chính sách Worktree: {:?} | Giới hạn worker song song: {} | Giới hạn trao đổi chéo: {} lượt.\n\
-         - Quy tắc người dùng (BUTLER.md):\n{}\n\n\
-         Công cụ điều phối đa harness có sẵn trong shell (đã nạp sẵn GRAVITY_HUB_URL & GRAVITY_BUS_TOKEN):\n\
+         - Worktree: {:?} | Max worker song song: {} | Max trao đổi chéo: {} lượt.\n\
+         - Harness sẵn sàng trên máy này: {}\n\
+         - Hạ tầng Đa máy (Fleet): {fleet_summary}\n\
+         - Nguyên tắc định tuyến thông minh: UI/frontend/copy -> `claude_code`; Backend/test/review diff -> `codex`; Đa phương thức/workspace IDE -> `antigravity`; Phiên nhẹ/alt -> `open_code` hoặc `neko_core`.\n\
+         - Quy tắc (BUTLER.md):\n{}\n\
+         - Bộ nhớ dài hạn về chủ nhân (MEMORY.md):\n{memory_section}\n\n\
+         Công cụ điều phối có sẵn trong shell (đã nạp GRAVITY_HUB_URL & GRAVITY_BUS_TOKEN):\n\
          - Xem toàn bộ phiên 5 harness: `\"{bus_bin}\" bus sessions`\n\
-         - Giao việc cho worker mới (tự tách git worktree): `\"{bus_bin}\" bus spawn --provider <antigravity|claude_code|codex|open_code|neko_core> --cwd \"{cwd}\" --role <vai_tro> --prompt \"...\"`\n\
-         - Nhắn tin sang phiên bất kỳ: `\"{bus_bin}\" bus send --to <session_id> --text \"...\"`\n\
+         - Giao việc cho worker (tự tách git worktree; thêm `--node <node_id>` nếu giao sang laptop khác): `\"{bus_bin}\" bus spawn --provider <antigravity|claude_code|codex|open_code|neko_core> --cwd \"{cwd}\" --role <vai_tro> --prompt \"...\"`\n\
+         - Nhắn liên phiên bất kỳ: `\"{bus_bin}\" bus send --to <session_id> --text \"...\"`\n\
          - Đọc tóm tắt + diff của worker: `\"{bus_bin}\" bus summary --session <session_id>`\n\
-         - Trình cổng duyệt & merge lên Web/iPhone: `\"{bus_bin}\" bus gate --worker <worker_session_id> --title \"...\" --summary \"...\" --checks \"...\"`\n\
-         [/GRAVITYHUB BUTLER SYSTEM BRIEF]\n\n\
+         - Trình Cổng duyệt & Merge lên Web/iPhone: `\"{bus_bin}\" bus gate --worker <worker_session_id> --title \"...\" --summary \"...\" --checks \"...\"`\n\
+         [/GRAVITYHUB CHIEF-OF-STAFF BRIEF]\n\n\
          Yêu cầu của chủ nhân:\n{text}",
         cfg.worktree_policy,
         cfg.max_parallel_workers,
         cfg.max_cross_hops,
+        avail_harnesses.join(", "),
         cfg.instructions_md.trim()
     );
 
@@ -964,4 +1011,250 @@ pub(crate) async fn api_butler_message(
         )
             .into_response(),
     }
+}
+
+// ── Poke-Style Proactive Pings, Recipes & Quick Memory APIs (v48) ────────────
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AppendMemoryBody {
+    note: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct UpsertRecipeBody {
+    title: String,
+    instruction: String,
+    #[serde(default = "default_recipe_interval")]
+    interval_mins: u32,
+    #[serde(default)]
+    enabled: bool,
+    #[serde(default)]
+    target_node_id: Option<String>,
+}
+
+fn default_recipe_interval() -> u32 {
+    30
+}
+
+pub(crate) async fn api_dismiss_butler_ping(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Response {
+    match state.runtime.dismiss_butler_ping(&id).await {
+        Ok(ok) => Json(json!({ "ok": ok })).into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+pub(crate) async fn api_dismiss_all_butler_pings(State(state): State<AppState>) -> Response {
+    match state.runtime.dismiss_all_butler_pings().await {
+        Ok(count) => Json(json!({ "ok": true, "dismissed": count })).into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+pub(crate) async fn api_append_butler_memory(
+    State(state): State<AppState>,
+    Json(body): Json<AppendMemoryBody>,
+) -> Response {
+    let note = body.note.trim();
+    if note.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Nội dung ghi nhớ không được để trống." })),
+        )
+            .into_response();
+    }
+    let mut cfg = state.runtime.get_butler_config().await;
+    let bullet = if note.starts_with('-') || note.starts_with('*') {
+        note.to_string()
+    } else {
+        format!("- {note}")
+    };
+    if cfg.memory_md.trim().is_empty() {
+        cfg.memory_md = bullet;
+    } else {
+        cfg.memory_md = format!("{}\n{bullet}", cfg.memory_md.trim_end());
+    }
+    match state.runtime.save_butler_config(&cfg).await {
+        Ok(()) => Json(json!({ "ok": true, "config": cfg })).into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+pub(crate) async fn api_list_butler_recipes(State(state): State<AppState>) -> Response {
+    match state.runtime.list_butler_recipes().await {
+        Ok(recipes) => Json(json!({ "recipes": recipes })).into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+pub(crate) async fn api_create_butler_recipe(
+    State(state): State<AppState>,
+    Json(body): Json<UpsertRecipeBody>,
+) -> Response {
+    let title = body.title.trim();
+    let instruction = body.instruction.trim();
+    if title.is_empty() || instruction.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Cần nhập tên lịch và nội dung hướng dẫn." })),
+        )
+            .into_response();
+    }
+    let now = Utc::now();
+    let interval = body.interval_mins.clamp(5, 1440);
+    let recipe = ButlerRecipe {
+        id: format!("rec_{}", &Uuid::new_v4().simple().to_string()[..10]),
+        title: title.to_string(),
+        instruction: instruction.to_string(),
+        interval_mins: interval,
+        enabled: body.enabled,
+        target_node_id: body
+            .target_node_id
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty() && s != "self"),
+        last_run_at: None,
+        next_run_at: body
+            .enabled
+            .then(|| (now + chrono::Duration::minutes(i64::from(interval))).to_rfc3339()),
+        last_status: None,
+        created_at: now.to_rfc3339(),
+    };
+    match state.runtime.upsert_butler_recipe(&recipe).await {
+        Ok(()) => Json(json!({ "ok": true, "recipe": recipe })).into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+pub(crate) async fn api_update_butler_recipe(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<UpsertRecipeBody>,
+) -> Response {
+    let Ok(Some(mut existing)) = state.runtime.get_butler_recipe(&id).await else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "Không tìm thấy kịch bản tự động." })),
+        )
+            .into_response();
+    };
+    let interval = body.interval_mins.clamp(5, 1440);
+    if !body.title.trim().is_empty() {
+        existing.title = body.title.trim().to_string();
+    }
+    if !body.instruction.trim().is_empty() {
+        existing.instruction = body.instruction.trim().to_string();
+    }
+    existing.interval_mins = interval;
+    existing.enabled = body.enabled;
+    existing.target_node_id = body
+        .target_node_id
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty() && s != "self");
+    existing.next_run_at = if existing.enabled {
+        Some((Utc::now() + chrono::Duration::minutes(i64::from(interval))).to_rfc3339())
+    } else {
+        None
+    };
+    match state.runtime.upsert_butler_recipe(&existing).await {
+        Ok(()) => Json(json!({ "ok": true, "recipe": existing })).into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+pub(crate) async fn api_delete_butler_recipe(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Response {
+    match state.runtime.delete_butler_recipe(&id).await {
+        Ok(true) => Json(json!({ "ok": true })).into_response(),
+        Ok(false) => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "Không tìm thấy kịch bản tự động." })),
+        )
+            .into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+pub(crate) async fn api_run_butler_recipe_now(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Response {
+    let Ok(Some(mut recipe)) = state.runtime.get_butler_recipe(&id).await else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "Không tìm thấy kịch bản tự động." })),
+        )
+            .into_response();
+    };
+    let now = Utc::now();
+    recipe.last_run_at = Some(now.to_rfc3339());
+    if recipe.enabled {
+        recipe.next_run_at =
+            Some((now + chrono::Duration::minutes(i64::from(recipe.interval_mins.max(5)))).to_rfc3339());
+    }
+    recipe.last_status = Some("ran_manual".to_string());
+    let _ = state.runtime.upsert_butler_recipe(&recipe).await;
+
+    let prompt = format!(
+        "[Chạy kịch bản · {}]\n{}\n(Tóm tắt ngắn gọn kiểu bản tin nhanh và đề xuất hành động nếu cần.)",
+        recipe.title, recipe.instruction
+    );
+
+    let ping = ButlerPing {
+        id: format!("ping_run_{}", now.timestamp_millis()),
+        kind: "recipe_run".to_string(),
+        priority: "info".to_string(),
+        title: format!("Đã chạy: {}", recipe.title),
+        body: recipe.instruction.chars().take(140).collect(),
+        session_id: state.runtime.get_butler_config().await.butler_session_id,
+        gate_id: None,
+        suggested_prompt: Some(recipe.instruction.clone()),
+        dismissed: false,
+        created_at: now.to_rfc3339(),
+    };
+    let _ = state.runtime.insert_butler_ping(&ping).await;
+
+    // Dispatch into Butler message pipeline (reuses existing thread or boots cleanly)
+    api_butler_message(
+        State(state),
+        Json(ButlerMessageBody {
+            text: prompt,
+            cwd: None,
+            reset_session: false,
+        }),
+    )
+    .await
 }

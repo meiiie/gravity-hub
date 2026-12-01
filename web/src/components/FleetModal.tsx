@@ -39,6 +39,9 @@ const HARNESS_TABS: { id: ProviderKind; label: string; badge: string }[] = [
 const PARALLEL_SLOT_CMD =
   'powershell -ExecutionPolicy Bypass -File .\\tools\\add-account-slot.ps1 -SlotName acc2 -Port 7421 -Subdomain hub2.holilihu.online';
 
+const PEER_INSTALL_CMD =
+  'irm https://raw.githubusercontent.com/meiiie/gravity-hub/main/tools/install-peer.ps1 | iex';
+
 export function FleetModal({
   open,
   health,
@@ -88,6 +91,7 @@ export function FleetModal({
   const [savingAcc, setSavingAcc] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [copiedCmd, setCopiedCmd] = useState(false);
+  const [copiedPeerCmd, setCopiedPeerCmd] = useState(false);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -574,14 +578,33 @@ export function FleetModal({
                 )}
               </form>
 
-              {/* 2-Laptop Unified Control Tip */}
-              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/40 px-3.5 py-2.5 space-y-1">
-                <div className="text-[12px] font-medium text-[var(--ink-primary)]">
-                  {m.fleet.twoLaptopTitle}
+              {/* 2-Laptop Unified Control 1-Line Installer */}
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/45 p-3 space-y-2">
+                <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--ink-primary)]">
+                  <Terminal className="h-3.5 w-3.5 opacity-80" />
+                  <span>{m.fleet.twoLaptopTitle}</span>
                 </div>
                 <p className="text-[11.5px] leading-relaxed text-[var(--ink-muted)]">
                   {m.fleet.twoLaptopDesc}
                 </p>
+                <div className="flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2">
+                  <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[11px] text-[var(--ink-secondary)]">
+                    {PEER_INSTALL_CMD}
+                  </code>
+                  <button
+                    type="button"
+                    data-copy-peer-install
+                    onClick={() => {
+                      void copyTextUniversal(PEER_INSTALL_CMD);
+                      setCopiedPeerCmd(true);
+                      window.setTimeout(() => setCopiedPeerCmd(false), 1600);
+                    }}
+                    className="gh-pressable inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] font-medium text-[var(--ink-primary)] hover:border-[var(--border-strong)]"
+                  >
+                    {copiedPeerCmd ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                    <span>{copiedPeerCmd ? m.common.copied : m.fleet.copyCmd}</span>
+                  </button>
+                </div>
               </div>
             </>
           ) : (

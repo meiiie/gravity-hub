@@ -83,6 +83,8 @@ enum BusAction {
         account_id: Option<String>,
         #[arg(long)]
         model: Option<String>,
+        #[arg(long)]
+        node: Option<String>,
         #[arg(long, default_value = "isolated")]
         worktree: String,
     },
@@ -411,6 +413,7 @@ async fn run_bus_cli(action: BusAction) -> Result<(), Box<dyn std::error::Error>
             role,
             account_id,
             model,
+            node,
             worktree,
         } => {
             client
@@ -423,6 +426,7 @@ async fn run_bus_cli(action: BusAction) -> Result<(), Box<dyn std::error::Error>
                     "roleLabel": role,
                     "accountId": account_id,
                     "model": model,
+                    "targetNodeId": node,
                     "worktreeMode": worktree,
                     "parentSessionId": self_session,
                 }))
