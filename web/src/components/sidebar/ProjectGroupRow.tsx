@@ -4,13 +4,14 @@ import { formatRelativeTime } from '../../domain/turn-grouping';
 import { useI18n } from '../../i18n';
 import { copyTextUniversal } from '../../lib/nativeBridge';
 import type { ProjectGroup, ProviderKind } from '../../types';
+import { HARNESS_ACCENT_CLASS, HarnessIcon } from '../HarnessIcon';
 import { StatusGlyph } from '../StatusGlyph';
 
-const PROVIDER_BADGE: Partial<Record<ProviderKind, { code: string; label: string }>> = {
-  claude_code: { code: 'CC', label: 'Claude Code' },
-  codex: { code: 'CX', label: 'Codex' },
-  open_code: { code: 'OC', label: 'OpenCode' },
-  neko_core: { code: 'NK', label: 'Neko Core' },
+const PROVIDER_LABEL: Partial<Record<ProviderKind, string>> = {
+  claude_code: 'Claude Code',
+  codex: 'Codex',
+  open_code: 'OpenCode',
+  neko_core: 'Neko Core',
 };
 
 export const ProjectGroupRow = memo(function ProjectGroupRow({
@@ -215,12 +216,16 @@ export const ProjectGroupRow = memo(function ProjectGroupRow({
                     }`}
                   >
                     <span className="min-w-0 flex-1 truncate">{s.title}</span>
-                    {PROVIDER_BADGE[s.provider] && (
+                    {PROVIDER_LABEL[s.provider] && (
                       <span
-                        title={PROVIDER_BADGE[s.provider]?.label}
-                        className="shrink-0 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-1 py-[1px] font-mono text-[9.5px] font-semibold tracking-tight text-[var(--ink-muted)]"
+                        title={PROVIDER_LABEL[s.provider]}
+                        className="inline-flex shrink-0 items-center justify-center opacity-80"
                       >
-                        {PROVIDER_BADGE[s.provider]?.code}
+                        <HarnessIcon
+                          provider={s.provider}
+                          size={12}
+                          className={HARNESS_ACCENT_CLASS[s.provider]}
+                        />
                       </span>
                     )}
                     {isActive ? (

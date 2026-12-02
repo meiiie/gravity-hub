@@ -40,10 +40,21 @@ Measured by `.\target\release\gravity-harness.exe --all` and live Playwright scr
 
 ## Quickstart
 
-### Prerequisites
+### 1-Line Install (Windows — Recommended for Anyone)
+
+Run in PowerShell on your own PC — installs the latest prebuilt `NekoHub`, generates your private token, starts the background service, and opens NekoHub in your browser already logged in:
+
+```powershell
+irm https://raw.githubusercontent.com/meiiie/neko-hub/main/tools/install.ps1 | iex
+```
+
+Works out-of-the-box with **any** AI CLI you already have installed (`Antigravity`, `Claude Code`, `Codex`, `OpenCode`, or `Neko Core`) — no manual config required.
+
+### Build from Source
+
 - Rust `1.97.1` (auto-selected via `rust-toolchain.toml`)
 - Node.js 22+ & `pnpm` 12+ (for rebuilding `web/dist`)
-- Google Antigravity CLI (`agy` 1.5.x+, authenticated)
+- At least one supported AI CLI (`agy`, `claude`, `codex`, `opencode`, or `neko`)
 
 ### Build & Run
 

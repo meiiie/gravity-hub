@@ -3,15 +3,15 @@
   GravityHub Multi-Account Parallel Slot Provisioner (Windows PC).
   Spins up an isolated GravityHub + agy acp instance (Account Slot #2, #3, ...)
   so multiple Google Antigravity accounts run in parallel on one PC while sharing
-  local code workspaces (e.g. E:\Sach\Test) and a single Cloudflare Named Tunnel.
+  local code workspaces and an optional Cloudflare Named Tunnel.
 
 .EXAMPLE
   # Create Slot 2 on port 7421 using a dedicated Windows Local User (recommended for native Windows tools):
-  .\tools\add-account-slot.ps1 -Slot 2 -Mode LocalUser -Port 7421 -ProfileLabel "PC Nha · Ultra" -Subdomain "hub2.holilihu.online"
+  .\tools\add-account-slot.ps1 -Slot 2 -Mode LocalUser -Port 7421 -ProfileLabel "PC · Acc 2" -Subdomain "hub2.your-domain.com"
 
 .EXAMPLE
   # Create Slot 2 on port 7421 using WSL2 Ubuntu (lightweight Linux isolation):
-  .\tools\add-account-slot.ps1 -Slot 2 -Mode WSL2 -Port 7421 -ProfileLabel "PC Nha · Acc 2" -Subdomain "hub2.holilihu.online"
+  .\tools\add-account-slot.ps1 -Slot 2 -Mode WSL2 -Port 7421 -ProfileLabel "PC · Acc 2" -Subdomain "hub2.your-domain.com"
 #>
 param(
   [ValidateRange(2, 16)]
@@ -23,12 +23,12 @@ param(
   [string]$AccountEmail = "",
   [string]$Subdomain = "",
   [string]$GravityHubBin = "$env:USERPROFILE\.gravity-hub\bin\gravity-hub.exe",
-  [string]$WorkspaceShare = "E:\Sach\Test"
+  [string]$WorkspaceShare = "$env:USERPROFILE\Projects"
 )
 
 $ErrorActionPreference = "Stop"
 if (-not $ProfileLabel) { $ProfileLabel = "PC Slot #$Slot" }
-if (-not $Subdomain) { $Subdomain = "hub$Slot.holilihu.online" }
+if (-not $Subdomain) { $Subdomain = "hub$Slot.your-domain.com" }
 $publicUrl = "https://$Subdomain"
 
 Write-Host "============================================================" -ForegroundColor Cyan

@@ -678,7 +678,7 @@ export const en: Messages = {
     calls5hShort: (n) => `${n} calls / 5h`,
     quota5hShort: (pct) => `${pct}% left (5h)`,
     addPeerTitle: 'Connect another computer',
-    pairUrlPlaceholder: 'https://hub2.holilihu.online/#token=... or http://192.168.1.x:7421',
+    pairUrlPlaceholder: 'http://192.168.1.x:7420/#token=... or https://hub2.example.com/#token=...',
     labelPlaceholder: 'Nickname (e.g. Work Laptop, Studio PC)',
     groupPlaceholder: 'Group (optional, e.g. Work, Personal)',
     addPeerBtn: 'Connect device',

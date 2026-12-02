@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BrandMark } from './BrandMark';
-import { Bookmark, Bot, FolderPlus, ListFilter, Plus, Search, X } from 'lucide-react';
+import { HARNESS_ACCENT_CLASS, HarnessIcon } from './HarnessIcon';
+import { Bookmark, FolderPlus, ListFilter, Plus, Search, X } from 'lucide-react';
 import { useDismissible } from '../hooks/useDismissible';
 import { useI18n } from '../i18n';
 import type { FleetNodeProjects, HubHealthResponse, ProjectGroup } from '../types';
@@ -425,7 +426,7 @@ export const Sidebar = memo(function Sidebar({
               : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--ink-primary)]'
           }`}
         >
-          <Bot className="h-[16px] w-[16px] md:h-[15px] md:w-[15px] text-[var(--ink-muted)]" />
+          <BrandMark size={15} variant="mono" className="text-[var(--ink-muted)]" />
           <span className="min-w-0 flex-1 truncate text-left">{m.sidebar.butler}</span>
           {pendingGatesCount > 0 && (
             <span className="rounded bg-[var(--status-approval-bg)] px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[var(--status-approval-ink)]">
@@ -550,13 +551,13 @@ export const Sidebar = memo(function Sidebar({
                     {(
                       [
                         ['all', m.sidebar.filterAllBadge, counts.total],
-                        ['antigravity', 'AGY', counts.byProvider.antigravity],
-                        ['claude_code', 'CC', counts.byProvider.claude_code],
-                        ['codex', 'CX', counts.byProvider.codex],
-                        ['open_code', 'OC', counts.byProvider.open_code],
-                        ['neko_core', 'NK', counts.byProvider.neko_core],
+                        ['antigravity', 'Antigravity', counts.byProvider.antigravity],
+                        ['claude_code', 'Claude', counts.byProvider.claude_code],
+                        ['codex', 'Codex', counts.byProvider.codex],
+                        ['open_code', 'OpenCode', counts.byProvider.open_code],
+                        ['neko_core', 'Neko Core', counts.byProvider.neko_core],
                       ] as const
-                    ).map(([pid, badge, cnt]) => (
+                    ).map(([pid, label, cnt]) => (
                       <button
                         key={pid}
                         type="button"
@@ -571,7 +572,16 @@ export const Sidebar = memo(function Sidebar({
                             : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
                         }`}
                       >
-                        <span className={pid === 'all' ? 'font-medium' : 'font-mono'}>{badge}</span>
+                        <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
+                          {pid !== 'all' && (
+                            <HarnessIcon
+                              provider={pid}
+                              size={12}
+                              className={HARNESS_ACCENT_CLASS[pid]}
+                            />
+                          )}
+                          <span className="truncate font-medium">{label}</span>
+                        </span>
                         <span className="text-[10px] opacity-65">{cnt}</span>
                       </button>
                     ))}

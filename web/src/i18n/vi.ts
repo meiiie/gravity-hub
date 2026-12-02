@@ -678,7 +678,7 @@ export const vi: Messages = {
     calls5hShort: (n) => `${n} lượt / 5g`,
     quota5hShort: (pct) => `Còn ${pct}% (5g)`,
     addPeerTitle: 'Kết nối thêm máy tính',
-    pairUrlPlaceholder: 'https://hub2.holilihu.online/#token=... hoặc http://192.168.1.x:7421',
+    pairUrlPlaceholder: 'http://192.168.1.x:7420/#token=... hoặc https://hub2.example.com/#token=...',
     labelPlaceholder: 'Tên gợi nhớ (VD: Laptop Công việc, PC Phòng khách)',
     groupPlaceholder: 'Nhóm (không bắt buộc, VD: Công việc, Cá nhân)',
     addPeerBtn: 'Kết nối máy này',

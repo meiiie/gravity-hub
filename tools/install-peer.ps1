@@ -113,7 +113,7 @@ try { Set-Clipboard -Value $primaryUrl } catch {}
 
 Write-Host ""
 Write-Host "=================================================================" -ForegroundColor Cyan
-Write-Host " GravityHub Peer Node is LIVE on $Label!" -ForegroundColor Green
+Write-Host " NekoHub Peer Node is LIVE on $Label!" -ForegroundColor Green
 Write-Host "=================================================================" -ForegroundColor Cyan
 if ($lanIp) {
     Write-Host " Same Wi-Fi (LAN) Pair URL : http://${lanIp}:${Port}/#token=$token"

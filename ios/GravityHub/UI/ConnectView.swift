@@ -278,7 +278,7 @@ struct ConnectView: View {
                 .padding(.horizontal, 4)
 
             VStack(spacing: 10) {
-                TextField("https://hub2.holilihu.online/#token=...", text: $manualLink)
+                TextField("https://your-hub.example.com/#token=...", text: $manualLink)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
