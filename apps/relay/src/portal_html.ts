@@ -1,10 +1,10 @@
 /**
- * Calm, zero-dependency NekoHub Cloud Portal UI served directly from Cloudflare Edge.
+ * Calm, zero-dependency NekoHub Cloud Portal & Download Hub UI served from Cloudflare Edge.
  * Features:
  * - Authentic Neko Peek SVG brand mark on Obsidian Dark canvas
- * - Sign In / Create Account (10s onboarding, zero OAuth keys required)
- * - Live My Computers Dashboard (Real-time Online/Offline status + 1-click Open NekoHub)
- * - 6-char Device Code Approval (/pair?code=NEKO-XXXXXX) + 1-line Windows/macOS/Linux installers
+ * - Public direct download buttons (Windows .exe, macOS Apple Silicon, Linux x64)
+ * - 1-Line Zero-Code Auto-Pair installer for signed-in users (auto-mints 10-min one-time key)
+ * - Live My Computers Dashboard with 1-click "Mở NekoHub →" + collapsible manual 6-char code
  */
 export function renderPortalHtml(origin: string, prefillCode = ''): string {
   const safeOrigin = origin.replace(/"/g, '&quot;');
@@ -18,7 +18,7 @@ export function renderPortalHtml(origin: string, prefillCode = ''): string {
   <meta name="theme-color" content="#111114" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="NekoHub" />
-  <title>NekoHub Cloud — Điều khiển AI đa máy tính</title>
+  <title>NekoHub — Điều khiển AI đa máy tính</title>
   <style>
     :root {
       --bg: #111114;
@@ -80,30 +80,27 @@ export function renderPortalHtml(origin: string, prefillCode = ''): string {
       margin-bottom: 14px;
     }
     h1 { margin: 0 0 6px; font-size: 20px; letter-spacing: -0.025em; font-weight: 600; }
-    h2 { margin: 0 0 12px; font-size: 14.5px; font-weight: 600; }
-    p.sub { margin: 0 0 16px; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+    h2 { margin: 0 0 8px; font-size: 15px; font-weight: 600; letter-spacing: -0.015em; }
+    p.sub { margin: 0 0 14px; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
     .tabs {
       display: inline-flex;
       background: var(--bg);
       border: 1px solid var(--border);
       border-radius: 10px;
       padding: 3px;
-      margin-bottom: 16px;
+      margin-bottom: 14px;
     }
     .tabs button {
       border: 0;
       background: transparent;
       color: var(--muted);
-      padding: 6px 14px;
+      padding: 6px 13px;
       border-radius: 7px;
       font-size: 12.5px;
       font-weight: 500;
       cursor: pointer;
     }
-    .tabs button.active {
-      background: var(--elev2);
-      color: var(--ink);
-    }
+    .tabs button.active { background: var(--elev2); color: var(--ink); }
     label { display: block; font-size: 12px; color: var(--muted); margin: 0 0 6px; }
     input {
       width: 100%;
@@ -129,7 +126,8 @@ export function renderPortalHtml(origin: string, prefillCode = ''): string {
       font-weight: 600;
       cursor: pointer;
       text-decoration: none;
-      transition: opacity .15s, background .15s;
+      white-space: nowrap;
+      transition: opacity .15s, border-color .15s;
     }
     .btn-primary { background: var(--cta); color: var(--cta-ink); }
     .btn-primary:hover { opacity: .92; }
@@ -151,6 +149,29 @@ export function renderPortalHtml(origin: string, prefillCode = ''): string {
     }
     .btn-danger:hover { color: var(--red); border-color: rgba(248,113,113,0.4); }
     .btn-full { width: 100%; }
+    .dl-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 10px;
+    }
+    @media (max-width: 520px) { .dl-grid { grid-template-columns: 1fr; } }
+    .dl-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+      padding: 10px 12px;
+      border-radius: 11px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--ink);
+      text-decoration: none;
+      transition: border-color .15s;
+    }
+    .dl-btn:hover { border-color: var(--border-strong); }
+    .dl-btn strong { font-size: 13px; font-weight: 600; }
+    .dl-btn span { font-size: 11.5px; color: var(--muted); }
     .err {
       color: var(--red);
       background: rgba(248,113,113,0.1);
@@ -184,13 +205,7 @@ export function renderPortalHtml(origin: string, prefillCode = ''): string {
       padding: 13px 14px;
     }
     .dev-left { min-width: 0; flex: 1; }
-    .dev-title {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-weight: 600;
-      font-size: 14px;
-    }
+    .dev-title { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; }
     .dot { width: 8px; height: 8px; border-radius: 99px; background: #52525b; flex-shrink: 0; }
     .dot.on { background: var(--green); box-shadow: 0 0 8px rgba(52,211,153,0.55); }
     .dev-meta { color: var(--muted); font-size: 12px; margin-top: 3px; }
@@ -216,11 +231,22 @@ export function renderPortalHtml(origin: string, prefillCode = ''): string {
     }
     .row { display: flex; gap: 8px; align-items: center; }
     .row input { margin-bottom: 0; font-family: ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.08em; }
+    details.subtle {
+      margin-top: 10px;
+      border-top: 1px solid var(--border);
+      padding-top: 10px;
+    }
+    details.subtle summary {
+      cursor: pointer;
+      color: var(--muted);
+      font-size: 12.5px;
+      list-style: none;
+    }
+    details.subtle summary:hover { color: var(--ink); }
     .hidden { display: none !important; }
     .user-pill { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
-    .user-pill button { white-space: nowrap; }
     @media (max-width: 540px) { #userEmail { display: none; } }
-    .empty { text-align: center; padding: 24px 12px; color: var(--muted); font-size: 13px; }
+    .empty { text-align: center; padding: 20px 12px; color: var(--muted); font-size: 13px; }
     .foot { text-align: center; color: var(--muted); font-size: 11.5px; margin-top: 18px; opacity: .75; }
   </style>
 </head>
@@ -236,7 +262,7 @@ export function renderPortalHtml(origin: string, prefillCode = ''): string {
           <ellipse cx="157" cy="100" rx="10" ry="15" fill="#2A2928"/>
         </svg>
         <span>NekoHub</span>
-        <span class="badge">Cloud Relay</span>
+        <span class="badge">Cloud</span>
       </div>
       <div id="userBar" class="user-pill hidden">
         <span id="userEmail"></span>
@@ -245,42 +271,47 @@ export function renderPortalHtml(origin: string, prefillCode = ''): string {
     </div>
 
     <!-- Auth View -->
-    <div id="authView" class="card hidden">
-      <h1>Điều khiển AI trên máy tính từ mọi nơi</h1>
-      <p class="sub">Code, lịch sử và tài khoản AI nằm 100% trên máy tính của bạn. Đăng nhập để kết nối điện thoại mà không cần cấu hình Tunnel hay mở cổng mạng.</p>
-      <div class="tabs">
-        <button id="tabLogin" class="active" type="button">Đăng nhập</button>
-        <button id="tabReg" type="button">Tạo tài khoản</button>
-      </div>
-      <div id="authErr" class="err"></div>
-      <form id="authForm">
-        <div id="nameField" class="hidden">
-          <label for="displayName">Tên hiển thị</label>
-          <input id="displayName" type="text" placeholder="VD: Hùng" autocomplete="name" />
+    <div id="authView" class="hidden">
+      <div class="card">
+        <h1>Điều khiển AI trên máy tính từ mọi nơi</h1>
+        <p class="sub">Dùng chung Antigravity, Claude Code, Codex, OpenCode &amp; Neko Core trên máy tính của bạn từ điện thoại. Code và tài khoản AI nằm 100% trên máy bạn.</p>
+        <div class="tabs">
+          <button id="tabLogin" class="active" type="button">Đăng nhập</button>
+          <button id="tabReg" type="button">Tạo tài khoản</button>
         </div>
-        <label for="email">Email</label>
-        <input id="email" type="email" required placeholder="ban@example.com" autocomplete="email" />
-        <label for="password">Mật khẩu (tối thiểu 8 ký tự)</label>
-        <input id="password" type="password" required minlength="8" autocomplete="current-password" />
-        <button class="btn btn-primary btn-full" id="authSubmit" type="submit">Đăng nhập</button>
-      </form>
+        <div id="authErr" class="err"></div>
+        <form id="authForm">
+          <div id="nameField" class="hidden">
+            <label for="displayName">Tên hiển thị</label>
+            <input id="displayName" type="text" placeholder="VD: Hùng" autocomplete="name" />
+          </div>
+          <label for="email">Email</label>
+          <input id="email" type="email" required placeholder="ban@example.com" autocomplete="email" />
+          <label for="password">Mật khẩu (tối thiểu 8 ký tự)</label>
+          <input id="password" type="password" required minlength="8" autocomplete="current-password" />
+          <button class="btn btn-primary btn-full" id="authSubmit" type="submit">Đăng nhập</button>
+        </form>
+      </div>
+
+      <!-- Public Download Card (Available without sign-in for local/self-hosted users too!) -->
+      <div class="card">
+        <h2>Tải NekoHub cho máy tính của bạn</h2>
+        <p class="sub" style="margin-bottom:10px">Cài 1 dòng lệnh (khuyên dùng) hoặc tải trực tiếp tệp thực thi:</p>
+        <div class="code-box">
+          <code id="pubCmdWin">irm ${safeOrigin}/install.ps1 | iex</code>
+          <button class="btn btn-ghost" data-copy="pubCmdWin" type="button">Chép (Windows)</button>
+        </div>
+        <div class="dl-grid">
+          <a class="dl-btn" href="/dl/windows"><strong>Windows (x64)</strong><span>nekohub.exe</span></a>
+          <a class="dl-btn" href="/dl/macos"><strong>macOS (M1–M4)</strong><span>nekohub arm64</span></a>
+          <a class="dl-btn" href="/dl/linux"><strong>Linux (x64)</strong><span>nekohub linux</span></a>
+        </div>
+      </div>
     </div>
 
     <!-- Dashboard View -->
     <div id="dashView" class="hidden">
-      <!-- Approve Device Code Card -->
-      <div class="card" id="pairCard">
-        <h2>Ghép nối máy tính bằng mã 6 ký tự</h2>
-        <p class="sub" style="margin-bottom:12px">Chạy <code style="color:#f4f4f6">gravity-hub login --relay ${safeOrigin}</code> trên PC rồi nhập mã hiện ra vào đây:</p>
-        <div id="pairErr" class="err"></div>
-        <div id="pairOk" class="ok"></div>
-        <form id="pairForm" class="row">
-          <input id="pairCode" type="text" placeholder="NEKO-XXXXXX" value="${safeCode}" required />
-          <button class="btn btn-primary" type="submit" style="white-space:nowrap">Xác nhận</button>
-        </form>
-      </div>
-
-      <!-- Devices List -->
+      <!-- Live Computers List (Primary Focus) -->
       <div class="card">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
           <h2 style="margin:0">Máy tính của bạn</h2>
@@ -289,34 +320,48 @@ export function renderPortalHtml(origin: string, prefillCode = ''): string {
         <div id="devList" class="dev-list"></div>
       </div>
 
-      <!-- 1-Line Install Helper -->
+      <!-- 1-Line Auto-Pair Installer (Zero 6-Char Code Needed!) -->
       <div class="card">
-        <h2>Cài đặt nhanh trên máy mới (Windows / macOS / Linux)</h2>
-        <p class="sub" style="margin-bottom:10px">Sau khi cài xong, chạy lệnh ghép nối để máy tự xuất hiện ở danh sách trên:</p>
-        <label>Windows (PowerShell)</label>
-        <div class="code-box">
-          <code id="cmdWin">irm https://raw.githubusercontent.com/meiiie/neko-hub/main/tools/install.ps1 | iex</code>
-          <button class="btn btn-ghost" data-copy="cmdWin" type="button">Chép</button>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+          <h2 style="margin:0">Cài &amp; Kết nối máy tính mới (1 dòng lệnh)</h2>
+          <button class="btn btn-ghost" id="btnNewKey" type="button">Tạo lệnh mới</button>
         </div>
-        <label>macOS / Linux (Terminal)</label>
-        <div class="code-box">
-          <code id="cmdUnix">curl -fsSL https://raw.githubusercontent.com/meiiie/neko-hub/main/tools/install.sh | sh</code>
-          <button class="btn btn-ghost" data-copy="cmdUnix" type="button">Chép</button>
+        <p class="sub" style="margin-bottom:10px">Dán 1 lệnh dưới đây lên máy tính của bạn — hệ thống tự tải <strong>nekohub</strong>, tự kết nối vào tài khoản này và xuất hiện ở danh sách trên sau 10 giây:</p>
+        <div class="tabs" style="margin-bottom:10px">
+          <button id="osWin" class="active" type="button">Windows (PowerShell)</button>
+          <button id="osUnix" type="button">macOS / Linux</button>
         </div>
-        <label>Kết nối máy vào tài khoản Cloud này</label>
         <div class="code-box">
-          <code id="cmdLogin">gravity-hub login --relay ${safeOrigin}</code>
-          <button class="btn btn-ghost" data-copy="cmdLogin" type="button">Chép</button>
+          <code id="autoPairCmd">Đang tạo lệnh ghép nối một lần…</code>
+          <button class="btn btn-primary" id="btnCopyAuto" type="button" style="padding:7px 12px;font-size:12.5px">Chép lệnh</button>
         </div>
+
+        <details class="subtle" ${safeCode ? 'open' : ''}>
+          <summary>Hoặc tải tệp trực tiếp / nhập mã 6 ký tự (NEKO-XXXXXX) ▾</summary>
+          <div style="margin-top:12px">
+            <div id="pairErr" class="err"></div>
+            <div id="pairOk" class="ok"></div>
+            <form id="pairForm" class="row" style="margin-bottom:12px">
+              <input id="pairCode" type="text" placeholder="NEKO-XXXXXX" value="${safeCode}" required />
+              <button class="btn btn-primary" type="submit">Xác nhận mã</button>
+            </form>
+            <div class="dl-grid">
+              <a class="dl-btn" href="/dl/windows"><strong>Tải Windows (.exe)</strong><span>nekohub-windows-x86_64.exe</span></a>
+              <a class="dl-btn" href="/dl/macos"><strong>Tải macOS (M1–M4)</strong><span>nekohub-macos-arm64</span></a>
+              <a class="dl-btn" href="/dl/linux"><strong>Tải Linux (x64)</strong><span>nekohub-linux-x86_64</span></a>
+            </div>
+          </div>
+        </details>
       </div>
     </div>
 
-    <div class="foot">NekoHub Zero-Trust Relay · Mã nguồn & AI chạy cục bộ 100% trên máy bạn</div>
+    <div class="foot">NekoHub · Zero-Trust Relay · Mã nguồn &amp; AI chạy 100% cục bộ trên máy bạn</div>
   </div>
 
   <script>
-    const ORIGIN = "${safeOrigin}";
     let authMode = "login";
+    let osMode = "win";
+    let setupCmds = { win: "", unix: "" };
     const $ = (id) => document.getElementById(id);
 
     function showErr(el, msg) { el.textContent = msg; el.style.display = msg ? "block" : "none"; }
@@ -336,6 +381,41 @@ export function renderPortalHtml(origin: string, prefillCode = ''): string {
       $("nameField").classList.remove("hidden");
       $("authSubmit").textContent = "Tạo tài khoản & Bắt đầu";
       showErr($("authErr"), "");
+    };
+
+    function renderSetupCmd() {
+      $("autoPairCmd").textContent = osMode === "win" ? setupCmds.win : setupCmds.unix;
+    }
+    $("osWin").onclick = () => {
+      osMode = "win";
+      $("osWin").classList.add("active");
+      $("osUnix").classList.remove("active");
+      renderSetupCmd();
+    };
+    $("osUnix").onclick = () => {
+      osMode = "unix";
+      $("osUnix").classList.add("active");
+      $("osWin").classList.remove("active");
+      renderSetupCmd();
+    };
+
+    async function mintSetupKey() {
+      $("autoPairCmd").textContent = "Đang tạo lệnh một lần…";
+      const res = await fetch("/api/relay/setup-key", { method: "POST" });
+      if (!res.ok) return;
+      const data = await res.json();
+      setupCmds.win = data.windowsCmd;
+      setupCmds.unix = data.unixCmd;
+      renderSetupCmd();
+    }
+
+    $("btnNewKey").onclick = mintSetupKey;
+    $("btnCopyAuto").onclick = () => {
+      const text = $("autoPairCmd").textContent;
+      navigator.clipboard?.writeText(text);
+      const old = $("btnCopyAuto").textContent;
+      $("btnCopyAuto").textContent = "Đã chép ✓";
+      setTimeout(() => ($("btnCopyAuto").textContent = old), 1500);
     };
 
     $("authForm").onsubmit = async (e) => {
@@ -393,7 +473,7 @@ export function renderPortalHtml(origin: string, prefillCode = ''): string {
         const text = $(btn.dataset.copy).textContent;
         navigator.clipboard?.writeText(text);
         const old = btn.textContent;
-        btn.textContent = "Đã chép";
+        btn.textContent = "Đã chép ✓";
         setTimeout(() => (btn.textContent = old), 1400);
       };
     });
@@ -404,7 +484,7 @@ export function renderPortalHtml(origin: string, prefillCode = ''): string {
       const data = await res.json();
       const list = $("devList");
       if (!data.devices || data.devices.length === 0) {
-        list.innerHTML = '<div class="empty">Chưa có máy tính nào được ghép nối. Chạy lệnh bên dưới rồi nhập mã 6 ký tự ở trên.</div>';
+        list.innerHTML = '<div class="empty">Chưa có máy tính nào. Chép 1 dòng lệnh bên dưới dán vào máy tính của bạn để tự kết nối.</div>';
         return;
       }
       list.innerHTML = "";
@@ -454,7 +534,7 @@ export function renderPortalHtml(origin: string, prefillCode = ''): string {
       $("userBar").classList.remove("hidden");
       $("authView").classList.add("hidden");
       $("dashView").classList.remove("hidden");
-      await loadDevices();
+      await Promise.all([loadDevices(), mintSetupKey()]);
     }
 
     boot();

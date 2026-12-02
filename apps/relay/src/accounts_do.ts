@@ -82,6 +82,11 @@ export class AccountsDO extends DurableObject<unknown> {
           issued_token TEXT,
           expires_at INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS setup_keys (
+          key_hash TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          expires_at INTEGER NOT NULL
+        );
       `);
     });
   }
@@ -198,6 +203,72 @@ export class AccountsDO extends DurableObject<unknown> {
     if (!rawToken) return;
     const hash = await sha256Hex(rawToken);
     this.ctx.storage.sql.exec('DELETE FROM sessions WHERE token_hash = ?', hash);
+  }
+
+  async createSetupKey(userId: string): Promise<{ key: string; expiresAt: number }> {
+    const now = Date.now();
+    this.ctx.storage.sql.exec('DELETE FROM setup_keys WHERE expires_at < ?', now);
+    const key = randomHex(20);
+    const keyHash = await sha256Hex(key);
+    const expiresAt = now + CODE_TTL_MS;
+    this.ctx.storage.sql.exec(
+      'INSERT INTO setup_keys (key_hash, user_id, expires_at) VALUES (?, ?, ?)',
+      keyHash,
+      userId,
+      expiresAt
+    );
+    return { key, expiresAt };
+  }
+
+  async redeemSetupKey(
+    rawKey: string,
+    meta: { deviceName: string; os: string; arch: string; version: string }
+  ): Promise<
+    | { ok: true; deviceId: string; deviceToken: string; deviceName: string }
+    | { ok: false; error: string }
+  > {
+    const trimmed = rawKey.trim();
+    if (trimmed.length < 24) {
+      return { ok: false, error: 'Setup key không hợp lệ.' };
+    }
+    const now = Date.now();
+    const keyHash = await sha256Hex(trimmed);
+    const rows = this.ctx.storage.sql
+      .exec<{ user_id: string; expires_at: number }>(
+        'SELECT user_id, expires_at FROM setup_keys WHERE key_hash = ?',
+        keyHash
+      )
+      .toArray();
+    if (rows.length === 0) {
+      return { ok: false, error: 'Setup key không tồn tại hoặc đã được sử dụng.' };
+    }
+    // Single-use: burn immediately regardless of expiry
+    this.ctx.storage.sql.exec('DELETE FROM setup_keys WHERE key_hash = ?', keyHash);
+    if (rows[0].expires_at < now) {
+      return { ok: false, error: 'Setup key đã hết hạn (quá 10 phút). Hãy tạo lệnh mới trên web.' };
+    }
+
+    const userId = rows[0].user_id;
+    const deviceId = crypto.randomUUID();
+    const deviceToken = randomHex(32);
+    const tokenHash = await sha256Hex(deviceToken);
+    const finalName = (meta.deviceName.trim() || 'My Computer').slice(0, 80);
+
+    this.ctx.storage.sql.exec(
+      `INSERT INTO devices (id, user_id, name, os, arch, version, token_hash, created_at, last_seen_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      deviceId,
+      userId,
+      finalName,
+      meta.os.slice(0, 32) || 'unknown',
+      meta.arch.slice(0, 32) || 'unknown',
+      meta.version.slice(0, 32) || '0.1.0',
+      tokenHash,
+      now,
+      now
+    );
+
+    return { ok: true, deviceId, deviceToken, deviceName: finalName };
   }
 
   async createDeviceCode(meta: {

@@ -11,6 +11,8 @@ export interface Env {
 }
 
 const SESSION_COOKIE = 'neko_relay_session';
+const GITHUB_REPO = 'meiiie/neko-hub';
+const RELEASE_BASE = `https://github.com/${GITHUB_REPO}/releases/latest/download`;
 
 function parseCookie(header: string | null, name: string): string | null {
   if (!header) return null;
@@ -53,19 +55,201 @@ function rewriteIndexHtmlForRelay(html: string, basePath: string): string {
   return out;
 }
 
+function renderWindowsInstallScript(origin: string, setupKey: string): string {
+  const safeKey = setupKey.replace(/[^a-fA-F0-9]/g, '');
+  const safeOrigin = origin.replace(/"/g, '');
+  const connectBlock = safeKey
+    ? `Write-Host "[2/4] Connecting this PC to NekoHub Cloud (${safeOrigin})..." -ForegroundColor Yellow
+& $ExePath connect --key "${safeKey}" --relay "${safeOrigin}" --name $Label
+if ($LASTEXITCODE -ne 0) { throw "Setup key expired or invalid. Copy a fresh command from ${safeOrigin}." }`
+    : `Write-Host "[2/4] Configuring background auto-start..." -ForegroundColor Yellow`;
+
+  const footerNote = safeKey
+    ? `Write-Host " Cloud Portal : ${safeOrigin} (your PC is ONLINE now!)" -ForegroundColor Green`
+    : `Write-Host " Local URL    : http://127.0.0.1:7420/#token=$token"
+Write-Host " Cloud Relay  : Run 'nekohub login' anytime to access from your phone" -ForegroundColor Yellow`;
+
+  const autoOpen = safeKey ? '' : `Start-Process "http://127.0.0.1:7420/#token=$token"`;
+
+  return `$ErrorActionPreference = "Stop"
+$Port = 7420
+$Label = $env:COMPUTERNAME
+$HubRoot = Join-Path $env:USERPROFILE ".gravity-hub"
+$BinDir = Join-Path $HubRoot "bin"
+$LogDir = Join-Path $HubRoot "logs"
+$ExePath = Join-Path $BinDir "nekohub.exe"
+$VbsPath = Join-Path $HubRoot "run-server.vbs"
+$TokenPath = Join-Path $HubRoot "auth.token"
+
+New-Item -ItemType Directory -Force -Path $BinDir, $LogDir | Out-Null
+Write-Host ""
+Write-Host "=== NekoHub Installer (Windows) ===" -ForegroundColor Cyan
+
+foreach ($t in @("NekoHub-Server", "GravityHub-Server")) {
+  Stop-ScheduledTask -TaskName $t -ErrorAction SilentlyContinue
+}
+Get-CimInstance Win32_Process -Filter "Name='wscript.exe'" -ErrorAction SilentlyContinue |
+  Where-Object { $_.CommandLine -like "*run-server.vbs*" } |
+  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Get-Process -Name "nekohub", "gravity-hub" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 800
+
+Write-Host "[1/4] Downloading latest nekohub.exe..." -ForegroundColor Yellow
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+Invoke-WebRequest -Uri "${safeOrigin}/dl/windows" -OutFile $ExePath -UseBasicParsing
+if (-not (Test-Path $ExePath) -or (Get-Item $ExePath).Length -lt 1000000) {
+  throw "Download failed at $ExePath"
+}
+Write-Host "      Saved ($([math]::Round((Get-Item $ExePath).Length / 1MB, 1)) MB)" -ForegroundColor Green
+
+$userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+if ($userPath -notlike "*$BinDir*") {
+  $newPath = if ([string]::IsNullOrWhiteSpace($userPath)) { $BinDir } else { "$userPath;$BinDir" }
+  [Environment]::SetEnvironmentVariable("Path", $newPath, "User")
+  $env:Path = "$env:Path;$BinDir"
+}
+
+${connectBlock}
+
+$safeLabel = $Label.Replace('"', '')
+$logFile = Join-Path $LogDir "nekohub.log"
+$cmdLine = "cmd.exe /c \`"\`"\`"$ExePath\`" serve --bind 0.0.0.0:$Port --profile-label \`"$safeLabel\`" >> \`"$logFile\`" 2>&1\`"\`""
+Set-Content -Path $VbsPath -Encoding ASCII -Value ("Set sh = CreateObject(\`"WScript.Shell\`")\`r\`nsh.Run \`"" + $cmdLine.Replace('"', '""') + "\`", 0, True")
+
+$action = New-ScheduledTaskAction -Execute "wscript.exe" -Argument "\`"$VbsPath\`""
+$trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Days 365) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+Register-ScheduledTask -TaskName "NekoHub-Server" -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
+Unregister-ScheduledTask -TaskName "GravityHub-Server" -Confirm:$false -ErrorAction SilentlyContinue
+
+Write-Host "[3/4] Starting NekoHub-Server..." -ForegroundColor Yellow
+Start-ScheduledTask -TaskName "NekoHub-Server"
+
+$ready = $false
+for ($i = 0; $i -lt 30; $i++) {
+  Start-Sleep -Milliseconds 400
+  try {
+    $r = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/healthz" -UseBasicParsing -TimeoutSec 2
+    if ($r.StatusCode -eq 200) { $ready = $true; break }
+  } catch {}
+}
+if (-not $ready) { throw "NekoHub did not start on :$Port — check $logFile" }
+
+Write-Host "[4/4] NekoHub is LIVE!" -ForegroundColor Green
+$token = (Get-Content $TokenPath -Raw).Trim()
+Write-Host ""
+Write-Host "=================================================================" -ForegroundColor Cyan
+Write-Host " NekoHub is LIVE on $Label!" -ForegroundColor Green
+${footerNote}
+Write-Host "=================================================================" -ForegroundColor Cyan
+${autoOpen}
+`;
+}
+
+function renderUnixInstallScript(origin: string, setupKey: string): string {
+  const safeKey = setupKey.replace(/[^a-fA-F0-9]/g, '');
+  const safeOrigin = origin.replace(/"/g, '');
+  return `#!/usr/bin/env sh
+set -eu
+PORT="\${NEKOHUB_PORT:-7420}"
+HUB_ROOT="\${HOME}/.gravity-hub"
+BIN_DIR="\${HUB_ROOT}/bin"
+BIN_PATH="\${BIN_DIR}/nekohub"
+OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
+ARCH="$(uname -m)"
+
+case "\${OS}/\${ARCH}" in
+  darwin/arm64|darwin/aarch64) DL="${safeOrigin}/dl/macos" ;;
+  linux/x86_64|linux/amd64)    DL="${safeOrigin}/dl/linux" ;;
+  *) echo "Unsupported platform: \${OS}/\${ARCH}" >&2; exit 1 ;;
+esac
+
+mkdir -p "\${BIN_DIR}" "\${HUB_ROOT}/logs"
+echo "=== NekoHub Installer (\${OS}/\${ARCH}) ==="
+echo "[1/3] Downloading latest nekohub..."
+curl -fL --progress-bar "\${DL}" -o "\${BIN_PATH}"
+chmod +x "\${BIN_PATH}"
+
+if [ -d "/usr/local/bin" ] && [ -w "/usr/local/bin" ]; then
+  ln -sf "\${BIN_PATH}" /usr/local/bin/nekohub
+elif [ -d "\${HOME}/.local/bin" ] || mkdir -p "\${HOME}/.local/bin" 2>/dev/null; then
+  ln -sf "\${BIN_PATH}" "\${HOME}/.local/bin/nekohub"
+fi
+
+${
+  safeKey
+    ? `echo "[2/3] Connecting to NekoHub Cloud (${safeOrigin})..."
+"\${BIN_PATH}" connect --key "${safeKey}" --relay "${safeOrigin}"`
+    : `echo "[2/3] Starting NekoHub..."`
+}
+
+pkill -f "\${BIN_PATH} serve" 2>/dev/null || true
+nohup "\${BIN_PATH}" serve --bind "0.0.0.0:\${PORT}" >"\${HUB_ROOT}/logs/nekohub.log" 2>&1 &
+
+READY=0
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+  if curl -fsS "http://127.0.0.1:\${PORT}/healthz" >/dev/null 2>&1; then READY=1; break; fi
+  sleep 0.4
+done
+[ "\${READY}" -eq 1 ] || { echo "Failed to start NekoHub" >&2; exit 1; }
+
+TOKEN="$(tr -d '\\r\\n' < "\${HUB_ROOT}/auth.token")"
+echo ""
+echo "================================================================="
+echo " NekoHub is LIVE!"
+${
+  safeKey
+    ? `echo " Cloud Portal : ${safeOrigin} (your computer is ONLINE now!)"`
+    : `echo " Local URL    : http://127.0.0.1:\${PORT}/#token=\${TOKEN}"
+echo " Cloud Relay  : Run 'nekohub login' anytime for phone/4G access"`
+}
+echo "================================================================="
+`;
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
     const accounts = env.ACCOUNTS.getByName('global');
 
-    // Health check
     if (path === '/healthz') {
       return Response.json({ status: 'ok', service: 'nekohub-relay' });
     }
 
-    // Portal UI (Home & Device Code Approval shortcut)
-    if (request.method === 'GET' && (path === '/' || path === '/pair')) {
+    // ─── Branded 1-Line Installers & Direct Binary Downloads ────────────────
+    if (request.method === 'GET' && path === '/install.ps1') {
+      const key = url.searchParams.get('key') ?? '';
+      return new Response(renderWindowsInstallScript(url.origin, key), {
+        headers: {
+          'content-type': 'text/plain; charset=utf-8',
+          'cache-control': 'no-store',
+        },
+      });
+    }
+
+    if (request.method === 'GET' && path === '/install.sh') {
+      const key = url.searchParams.get('key') ?? '';
+      return new Response(renderUnixInstallScript(url.origin, key), {
+        headers: {
+          'content-type': 'text/x-shellscript; charset=utf-8',
+          'cache-control': 'no-store',
+        },
+      });
+    }
+
+    if (request.method === 'GET' && path === '/dl/windows') {
+      return Response.redirect(`${RELEASE_BASE}/nekohub-windows-x86_64.exe`, 302);
+    }
+    if (request.method === 'GET' && path === '/dl/macos') {
+      return Response.redirect(`${RELEASE_BASE}/nekohub-macos-arm64`, 302);
+    }
+    if (request.method === 'GET' && path === '/dl/linux') {
+      return Response.redirect(`${RELEASE_BASE}/nekohub-linux-x86_64`, 302);
+    }
+
+    // Portal UI (Home, Download, & Device Code Approval shortcut)
+    if (request.method === 'GET' && (path === '/' || path === '/pair' || path === '/download')) {
       const code = url.searchParams.get('code') ?? '';
       return new Response(renderPortalHtml(url.origin, code), {
         headers: {
@@ -120,6 +304,41 @@ export default {
       const user = await getAuthedUser(request, env);
       if (!user) return Response.json({ error: 'unauthorized' }, { status: 401 });
       return Response.json({ user });
+    }
+
+    // ─── One-Time Setup Key Flow (1-Line Zero-Code Install + Auto-Pair) ─────
+    if (request.method === 'POST' && path === '/api/relay/setup-key') {
+      const user = await getAuthedUser(request, env);
+      if (!user) return Response.json({ error: 'unauthorized' }, { status: 401 });
+      const issued = await accounts.createSetupKey(user.id);
+      return Response.json({
+        key: issued.key,
+        expiresAt: issued.expiresAt,
+        windowsCmd: `irm "${url.origin}/install.ps1?key=${issued.key}" | iex`,
+        unixCmd: `curl -fsSL "${url.origin}/install.sh?key=${issued.key}" | sh`,
+      });
+    }
+
+    if (request.method === 'POST' && path === '/api/relay/setup-key/redeem') {
+      const body = (await request.json().catch(() => ({}))) as {
+        key?: string;
+        deviceName?: string;
+        os?: string;
+        arch?: string;
+        version?: string;
+      };
+      const res = await accounts.redeemSetupKey(body.key ?? '', {
+        deviceName: body.deviceName ?? 'My Computer',
+        os: body.os ?? 'unknown',
+        arch: body.arch ?? 'unknown',
+        version: body.version ?? '0.1.0',
+      });
+      if (!res.ok) return Response.json({ error: res.error }, { status: 400 });
+      return Response.json({
+        deviceId: res.deviceId,
+        deviceToken: res.deviceToken,
+        deviceName: res.deviceName,
+      });
     }
 
     // ─── Device Code Pairing Flow (PC CLI <-> Browser Approval) ─────────────
@@ -231,7 +450,6 @@ export default {
 
       const relay = env.DEVICE_RELAY.getByName(deviceId);
 
-      // WebSocket upgrade (/d/<device_id>/ws)
       if (
         subPath === '/ws' &&
         request.headers.get('Upgrade')?.toLowerCase() === 'websocket'
@@ -242,7 +460,6 @@ export default {
         return relay.fetch(new Request(doUrl.toString(), request));
       }
 
-      // HTTP proxy over agent's outbound WSS
       const fwdHeaders: Record<string, string> = {};
       for (const [k, v] of request.headers.entries()) {
         const lk = k.toLowerCase();

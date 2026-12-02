@@ -22,7 +22,7 @@ param(
   [string]$ProfileLabel = "",
   [string]$AccountEmail = "",
   [string]$Subdomain = "",
-  [string]$GravityHubBin = "$env:USERPROFILE\.gravity-hub\bin\gravity-hub.exe",
+  [string]$GravityHubBin = "$env:USERPROFILE\.gravity-hub\bin\nekohub.exe",
   [string]$WorkspaceShare = "$env:USERPROFILE\Projects"
 )
 
@@ -32,7 +32,7 @@ if (-not $Subdomain) { $Subdomain = "hub$Slot.your-domain.com" }
 $publicUrl = "https://$Subdomain"
 
 Write-Host "============================================================" -ForegroundColor Cyan
-Write-Host " GravityHub Multi-Account Slot Provisioner (Slot #$Slot)" -ForegroundColor Cyan
+Write-Host " NekoHub Multi-Account Slot Provisioner (Slot #$Slot)" -ForegroundColor Cyan
 Write-Host " Mode         : $Mode"
 Write-Host " Port         : 0.0.0.0:$Port"
 Write-Host " ProfileLabel : $ProfileLabel"
@@ -40,7 +40,7 @@ Write-Host " Public URL   : $publicUrl"
 Write-Host "============================================================" -ForegroundColor Cyan
 
 if (-not (Test-Path $GravityHubBin)) {
-  throw "gravity-hub.exe not found at $GravityHubBin. Build or copy release binary first."
+  throw "nekohub.exe not found at $GravityHubBin. Build or copy release binary first."
 }
 
 $slotDataDir = "$env:USERPROFILE\.gravity-hub-slot$Slot"

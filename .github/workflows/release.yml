@@ -41,14 +41,14 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            bin: target/release/gravity-hub.exe
-            asset: gravity-hub-windows-x86_64.exe
+            bin: target/release/nekohub.exe
+            asset: nekohub-windows-x86_64.exe
           - os: macos-latest
-            bin: target/release/gravity-hub
-            asset: gravity-hub-macos-arm64
+            bin: target/release/nekohub
+            asset: nekohub-macos-arm64
           - os: ubuntu-latest
-            bin: target/release/gravity-hub
-            asset: gravity-hub-linux-x86_64
+            bin: target/release/nekohub
+            asset: nekohub-linux-x86_64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

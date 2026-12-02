@@ -20,7 +20,7 @@ $ErrorActionPreference = "Stop"
 $HubRoot = Join-Path $env:USERPROFILE ".gravity-hub"
 $BinDir = Join-Path $HubRoot "bin"
 $LogDir = Join-Path $HubRoot "logs"
-$ExePath = Join-Path $BinDir "gravity-hub.exe"
+$ExePath = Join-Path $BinDir "nekohub.exe"
 $VbsPath = Join-Path $HubRoot "run-server.vbs"
 $TokenPath = Join-Path $HubRoot "auth.token"
 
@@ -34,18 +34,20 @@ Write-Host "Bind address   : 0.0.0.0:$Port"
 Write-Host ""
 
 # 1. Stop any running instance cleanly
-Stop-ScheduledTask -TaskName "GravityHub-Server" -ErrorAction SilentlyContinue
+foreach ($t in @("NekoHub-Server", "GravityHub-Server")) {
+    Stop-ScheduledTask -TaskName $t -ErrorAction SilentlyContinue
+}
 Get-CimInstance Win32_Process -Filter "Name='wscript.exe'" -ErrorAction SilentlyContinue |
     Where-Object { $_.CommandLine -like "*run-server.vbs*" } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-Get-Process gravity-hub -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-Process -Name "nekohub", "gravity-hub" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Milliseconds 800
 
 # 2. Download prebuilt Windows binary from GitHub Releases
 if ([string]::IsNullOrWhiteSpace($DownloadUrl)) {
-    $DownloadUrl = "https://github.com/$Repo/releases/latest/download/gravity-hub-windows-x86_64.exe"
+    $DownloadUrl = "https://github.com/$Repo/releases/latest/download/nekohub-windows-x86_64.exe"
 }
-Write-Host "[1/4] Downloading gravity-hub.exe from $DownloadUrl ..." -ForegroundColor Yellow
+Write-Host "[1/4] Downloading nekohub.exe from $DownloadUrl ..." -ForegroundColor Yellow
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 Invoke-WebRequest -Uri $DownloadUrl -OutFile $ExePath -UseBasicParsing
 if (-not (Test-Path $ExePath) -or (Get-Item $ExePath).Length -lt 1000000) {

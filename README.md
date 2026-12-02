@@ -44,23 +44,25 @@ Measured by `.\target\release\gravity-harness.exe --all` and live Playwright scr
 
 **Windows (PowerShell):**
 ```powershell
-irm https://raw.githubusercontent.com/meiiie/neko-hub/main/tools/install.ps1 | iex
+irm https://nekohub.holilihu.online/install.ps1 | iex
 ```
 
 **macOS (Apple Silicon) / Linux (x86_64):**
 ```bash
-curl -fsSL https://raw.githubusercontent.com/meiiie/neko-hub/main/tools/install.sh | sh
+curl -fsSL https://nekohub.holilihu.online/install.sh | sh
 ```
 
-### Optional: Connect to NekoHub Cloud Relay (4G / Phone Access Without Tunnel)
+Or download prebuilt binaries directly from **https://nekohub.holilihu.online** (`/dl/windows`, `/dl/macos`, `/dl/linux`).
 
-Keep 100% of your code, transcripts, and AI accounts on your own PC while accessing all your computers from any browser or phone over 4G:
+### Cloud Relay Mode (4G / Phone Access Without Tunnel)
+
+Sign in at **https://nekohub.holilihu.online** → copy the 1-line auto-connect command (downloads `nekohub` and links your PC automatically in 10 seconds), or run:
 
 ```bash
-gravity-hub login --relay https://nekohub-relay.hungkhp888.workers.dev
+nekohub login
 ```
 
-Enter the 6-character code (`NEKO-XXXXXX`) in the Cloud Portal — zero Cloudflare Tunnel, zero Tailscale, zero port forwarding required. Self-hosting your own relay on Cloudflare Workers Free (`$0/month`) is 1 command in [`apps/relay/`](apps/relay/): `wrangler deploy`.
+Keep 100% of your code, transcripts, and AI accounts on your own PC while accessing all your computers from any browser or phone over 4G — zero Cloudflare Tunnel, zero Tailscale, zero port forwarding required. Self-hosting your own relay on Cloudflare Workers Free (`$0/month`) is 1 command in [`apps/relay/`](apps/relay/): `wrangler deploy`.
 
 Works out-of-the-box with **any** AI CLI you already have installed (`Antigravity`, `Claude Code`, `Codex`, `OpenCode`, or `Neko Core`) — no manual config required.
 

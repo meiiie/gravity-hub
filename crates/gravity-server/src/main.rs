@@ -20,9 +20,9 @@ use tracing_subscriber::EnvFilter;
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "gravity-hub",
+    name = "nekohub",
     version,
-    about = "High-performance Rust remote control hub for Antigravity and multi-agent coding sessions"
+    about = "NekoHub — Multi-harness AI control plane for Antigravity, Claude Code, Codex, OpenCode & Neko Core"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -60,10 +60,33 @@ enum Commands {
         #[arg(long, env = "GRAVITY_HUB_AGY_BIN")]
         agy_bin: Option<PathBuf>,
     },
-    /// Connect this computer to a NekoHub Cloud Relay (6-character pairing code)
+    /// Connect this computer to NekoHub Cloud Relay (6-character pairing code)
     Login {
-        /// NekoHub Cloud Relay URL (e.g. https://nekohub-relay.<subdomain>.workers.dev)
-        #[arg(long, env = "NEKOHUB_RELAY_URL")]
+        /// NekoHub Cloud Relay URL
+        #[arg(
+            long,
+            env = "NEKOHUB_RELAY_URL",
+            default_value = "https://nekohub.holilihu.online"
+        )]
+        relay: String,
+        /// Optional display name for this computer in the Cloud Portal
+        #[arg(long, env = "GRAVITY_HUB_PROFILE_LABEL")]
+        name: Option<String>,
+        /// Data directory for NekoHub relay credentials
+        #[arg(long, env = "GRAVITY_HUB_DATA_DIR")]
+        data_dir: Option<PathBuf>,
+    },
+    /// Auto-pair this computer using a one-time setup key from NekoHub Cloud Portal
+    Connect {
+        /// One-time setup key issued by the Cloud Portal
+        #[arg(long)]
+        key: String,
+        /// NekoHub Cloud Relay URL
+        #[arg(
+            long,
+            env = "NEKOHUB_RELAY_URL",
+            default_value = "https://nekohub.holilihu.online"
+        )]
         relay: String,
         /// Optional display name for this computer in the Cloud Portal
         #[arg(long, env = "GRAVITY_HUB_PROFILE_LABEL")]
@@ -192,6 +215,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .join(".gravity-hub")
             });
             relay_client::run_device_login(&relay, name, &data_root).await?;
+        }
+        Commands::Connect {
+            key,
+            relay,
+            name,
+            data_dir,
+        } => {
+            let data_root = data_dir.unwrap_or_else(|| {
+                dirs::home_dir()
+                    .unwrap_or_else(|| PathBuf::from("."))
+                    .join(".gravity-hub")
+            });
+            relay_client::run_setup_key_connect(&relay, &key, name, &data_root).await?;
         }
         Commands::Logout { data_dir } => {
             let data_root = data_dir.unwrap_or_else(|| {

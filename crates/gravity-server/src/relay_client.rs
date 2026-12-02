@@ -99,7 +99,64 @@ struct PollResponse {
     device_name: Option<String>,
 }
 
-/// Interactive 6-character Device Code pairing flow (`gravity-hub login --relay <url>`).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SetupRedeemResponse {
+    device_id: String,
+    device_token: String,
+    device_name: String,
+}
+
+/// Non-interactive 1-line setup key redemption (`nekohub connect --key <key> --relay <url>`).
+pub async fn run_setup_key_connect(
+    relay_url: &str,
+    setup_key: &str,
+    device_name: Option<String>,
+    data_root: &Path,
+) -> Result<RelayConfig, Box<dyn std::error::Error>> {
+    let base = relay_url.trim().trim_end_matches('/').to_string();
+    let name = device_name
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| std::env::var("COMPUTERNAME").ok())
+        .or_else(|| std::env::var("HOSTNAME").ok())
+        .unwrap_or_else(|| "My Computer".to_string());
+
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()?;
+
+    let resp = client
+        .post(format!("{base}/api/relay/setup-key/redeem"))
+        .json(&serde_json::json!({
+            "key": setup_key.trim(),
+            "deviceName": name,
+            "os": std::env::consts::OS,
+            "arch": std::env::consts::ARCH,
+            "version": env!("CARGO_PKG_VERSION"),
+        }))
+        .send()
+        .await?;
+
+    if !resp.status().is_success() {
+        let code = resp.status().as_u16();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("Relay setup key rejected (HTTP {code}): {body}").into());
+    }
+    let redeemed: SetupRedeemResponse = resp.json().await?;
+    let cfg = RelayConfig {
+        relay_url: base,
+        device_id: redeemed.device_id,
+        device_token: redeemed.device_token,
+        device_name: redeemed.device_name,
+    };
+    let saved_path = cfg.save(data_root)?;
+    println!("Connected to NekoHub Cloud Relay as \"{}\"!", cfg.device_name);
+    println!("Saved credentials : {}", saved_path.display());
+    println!("Remote URL        : {}/d/{}/", cfg.relay_url, cfg.device_id);
+    Ok(cfg)
+}
+
+/// Interactive 6-character Device Code pairing flow (`nekohub login --relay <url>`).
 pub async fn run_device_login(
     relay_url: &str,
     device_name: Option<String>,
@@ -180,11 +237,11 @@ pub async fn run_device_login(
                     "Remote URL: {}/d/{}/",
                     cfg.relay_url, cfg.device_id
                 );
-                println!("Restart NekoHub (or run `gravity-hub serve`) to go online.");
+                println!("Restart NekoHub (or run `nekohub serve`) to go online.");
                 return Ok(cfg);
             }
             "expired" => {
-                return Err("Pairing code expired. Please run `gravity-hub login` again.".into());
+                return Err("Pairing code expired. Please run `nekohub login` again.".into());
             }
             _ => {}
         }

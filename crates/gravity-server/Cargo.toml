@@ -8,7 +8,7 @@ license.workspace = true
 workspace = true
 
 [[bin]]
-name = "gravity-hub"
+name = "nekohub"
 path = "src/main.rs"
 
 [dependencies]

@@ -3,6 +3,12 @@
   "name": "nekohub-relay",
   "main": "src/index.ts",
   "compatibility_date": "2026-04-01",
+  "routes": [
+    {
+      "pattern": "nekohub.holilihu.online",
+      "custom_domain": true
+    }
+  ],
   "observability": {
     "enabled": true,
     "traces": {
