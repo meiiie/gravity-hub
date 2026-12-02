@@ -26,13 +26,15 @@ import type {
   WorkspaceGitInfo,
 } from './types';
 
+import { withBasePath } from './lib/basePath';
+
 function nodeApiBase(nodeId?: string | null): string {
   if (!nodeId || nodeId === 'self') return '/api';
   return `/api/nodes/${encodeURIComponent(nodeId)}`;
 }
 
 async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
+  const res = await fetch(withBasePath(url), {
     credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
@@ -192,7 +194,7 @@ export const api = {
   iosUploadIpa: async (file: File): Promise<{ ok: boolean; ipa: LocalIpaInfo | null }> => {
     const form = new FormData();
     form.append('file', file, file.name);
-    const res = await fetch('/api/ios/upload-ipa', {
+    const res = await fetch(withBasePath('/api/ios/upload-ipa'), {
       method: 'POST',
       credentials: 'include',
       body: form,
@@ -312,7 +314,9 @@ export const api = {
   ): Promise<SessionFetchResult> => {
     const headers: Record<string, string> = {};
     if (ifNoneMatch) headers['If-None-Match'] = ifNoneMatch;
-    const res = await fetch(`${nodeApiBase(nodeId)}/sessions/${encodeURIComponent(id)}`, {
+    const res = await fetch(
+      withBasePath(`${nodeApiBase(nodeId)}/sessions/${encodeURIComponent(id)}`),
+      {
       credentials: 'include',
       headers,
     });

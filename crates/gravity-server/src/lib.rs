@@ -4,6 +4,7 @@ pub mod fleet;
 mod handlers;
 pub mod ios_installer;
 pub mod orchestration;
+pub mod relay_client;
 mod ws;
 
 use std::net::{IpAddr, SocketAddr, UdpSocket};

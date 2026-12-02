@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { stripInternalButlerBrief } from '../domain/turn-grouping';
+import { withBasePath } from '../lib/basePath';
 import { sendNativeNotification, triggerNativeHaptic } from '../lib/nativeBridge';
 import type {
   ApprovalRequest,
@@ -265,7 +266,7 @@ export function useHubRealtime({
         reconnectTimer = undefined;
       }
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const ws = new WebSocket(`${proto}//${window.location.host}/ws`);
+      const ws = new WebSocket(`${proto}//${window.location.host}${withBasePath('/ws')}`);
       wsRef.current = ws;
 
       ws.onopen = () => {

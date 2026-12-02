@@ -10,7 +10,9 @@ use gravity_adapter::{
 };
 use gravity_core::{ExtraRuntimeConfig, HubRuntime};
 use gravity_protocol::{ProviderKind, ProviderStatusInfo};
-use gravity_server::{AppState, AuthConfig, IosInstallerState, NetworkInfo, build_router};
+use gravity_server::{
+    AppState, AuthConfig, IosInstallerState, NetworkInfo, build_router, relay_client,
+};
 use gravity_vault::VaultRoots;
 use tokio::sync::mpsc;
 use tracing::{info, warn};
@@ -57,6 +59,23 @@ enum Commands {
     Status {
         #[arg(long, env = "GRAVITY_HUB_AGY_BIN")]
         agy_bin: Option<PathBuf>,
+    },
+    /// Connect this computer to a NekoHub Cloud Relay (6-character pairing code)
+    Login {
+        /// NekoHub Cloud Relay URL (e.g. https://nekohub-relay.<subdomain>.workers.dev)
+        #[arg(long, env = "NEKOHUB_RELAY_URL")]
+        relay: String,
+        /// Optional display name for this computer in the Cloud Portal
+        #[arg(long, env = "GRAVITY_HUB_PROFILE_LABEL")]
+        name: Option<String>,
+        /// Data directory for NekoHub relay credentials
+        #[arg(long, env = "GRAVITY_HUB_DATA_DIR")]
+        data_dir: Option<PathBuf>,
+    },
+    /// Disconnect this computer from NekoHub Cloud Relay (returns to local-only mode)
+    Logout {
+        #[arg(long, env = "GRAVITY_HUB_DATA_DIR")]
+        data_dir: Option<PathBuf>,
     },
     /// Cross-Harness Orchestration Bus CLI (called by Butler or any worker harness)
     Bus {
@@ -161,6 +180,30 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     "cliVault": vault.as_ref().map(|v| &v.cli_root),
                 }))?
             );
+        }
+        Commands::Login {
+            relay,
+            name,
+            data_dir,
+        } => {
+            let data_root = data_dir.unwrap_or_else(|| {
+                dirs::home_dir()
+                    .unwrap_or_else(|| PathBuf::from("."))
+                    .join(".gravity-hub")
+            });
+            relay_client::run_device_login(&relay, name, &data_root).await?;
+        }
+        Commands::Logout { data_dir } => {
+            let data_root = data_dir.unwrap_or_else(|| {
+                dirs::home_dir()
+                    .unwrap_or_else(|| PathBuf::from("."))
+                    .join(".gravity-hub")
+            });
+            if relay_client::RelayConfig::remove(&data_root)? {
+                println!("Disconnected from NekoHub Cloud Relay (removed relay.json).");
+            } else {
+                println!("This computer is not connected to a NekoHub Cloud Relay.");
+            }
         }
         Commands::Bus { action } => {
             run_bus_cli(action).await?;
@@ -351,8 +394,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 format!("http://{actual_addr}")
             };
 
+            let active_relay = relay_client::RelayConfig::load(&data_root);
+            if let Some(ref relay_cfg) = active_relay {
+                let local_ws_base = if actual_addr.ip().is_unspecified() {
+                    format!("ws://127.0.0.1:{}", actual_addr.port())
+                } else {
+                    format!("ws://{actual_addr}")
+                };
+                relay_client::spawn_relay_loop(
+                    relay_cfg.clone(),
+                    app.clone(),
+                    auth.token().to_string(),
+                    local_ws_base,
+                );
+            }
+
             println!("============================================================");
-            println!("GravityHub v{} ready", env!("CARGO_PKG_VERSION"));
+            println!("NekoHub v{} ready", env!("CARGO_PKG_VERSION"));
             println!("Local Endpoint   : {local_origin}");
             println!("Local Pair URL   : {local_origin}/#token={}", auth.token());
             if !network.is_loopback_only
@@ -362,6 +420,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             if let Some(ref pub_url) = network.public_origin {
                 println!("Public Pair URL  : {pub_url}/#token={}", auth.token());
+            }
+            if let Some(ref relay_cfg) = active_relay {
+                println!(
+                    "Cloud Relay URL  : {}/d/{}/",
+                    relay_cfg.relay_url.trim_end_matches('/'),
+                    relay_cfg.device_id
+                );
             }
             println!("Token File       : {}", token_path.display());
             println!("============================================================");

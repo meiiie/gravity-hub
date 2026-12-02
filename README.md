@@ -40,13 +40,27 @@ Measured by `.\target\release\gravity-harness.exe --all` and live Playwright scr
 
 ## Quickstart
 
-### 1-Line Install (Windows — Recommended for Anyone)
+### 1-Line Install (Windows · macOS · Linux)
 
-Run in PowerShell on your own PC — installs the latest prebuilt `NekoHub`, generates your private token, starts the background service, and opens NekoHub in your browser already logged in:
-
+**Windows (PowerShell):**
 ```powershell
 irm https://raw.githubusercontent.com/meiiie/neko-hub/main/tools/install.ps1 | iex
 ```
+
+**macOS (Apple Silicon) / Linux (x86_64):**
+```bash
+curl -fsSL https://raw.githubusercontent.com/meiiie/neko-hub/main/tools/install.sh | sh
+```
+
+### Optional: Connect to NekoHub Cloud Relay (4G / Phone Access Without Tunnel)
+
+Keep 100% of your code, transcripts, and AI accounts on your own PC while accessing all your computers from any browser or phone over 4G:
+
+```bash
+gravity-hub login --relay https://nekohub-relay.hungkhp888.workers.dev
+```
+
+Enter the 6-character code (`NEKO-XXXXXX`) in the Cloud Portal — zero Cloudflare Tunnel, zero Tailscale, zero port forwarding required. Self-hosting your own relay on Cloudflare Workers Free (`$0/month`) is 1 command in [`apps/relay/`](apps/relay/): `wrangler deploy`.
 
 Works out-of-the-box with **any** AI CLI you already have installed (`Antigravity`, `Claude Code`, `Codex`, `OpenCode`, or `Neko Core`) — no manual config required.
 
