@@ -477,7 +477,12 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(cfg),
     }),
-  sendButlerMessage: (payload: { text: string; cwd?: string; resetSession?: boolean }) =>
+  sendButlerMessage: (payload: {
+    text: string;
+    cwd?: string;
+    resetSession?: boolean;
+    images?: { dataBase64: string; mimeType: string; name?: string }[];
+  }) =>
     apiFetch<{ ok: boolean; session: SessionSummary }>('/api/butler/message', {
       method: 'POST',
       body: JSON.stringify(payload),

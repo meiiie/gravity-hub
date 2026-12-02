@@ -5,7 +5,6 @@ import {
   ChevronDown,
   Folder,
   GitBranch,
-  Laptop,
   Layers,
   Monitor,
 } from 'lucide-react';
@@ -210,6 +209,10 @@ export function NewConversationView({
       const live = activeDefaultConfigOptions;
       const baseModel = live.find((o) => o.id === 'model');
       const baseEffort = live.find((o) => o.id === 'thought_level');
+      const fallbackAgyModels =
+        (isRemoteNode ? selectedNode?.availableModels : health?.availableModels) ??
+        activeProviderInfo?.models ??
+        [];
       const result: ConfigOption[] = [];
       if (baseModel && baseModel.options.length > 0) {
         const validModel =
@@ -217,6 +220,18 @@ export function NewConversationView({
             ? draftConfig.model
             : baseModel.currentValue || baseModel.options[0].value;
         result.push({ ...baseModel, currentValue: validModel });
+      } else if (fallbackAgyModels.length > 0) {
+        const validModel =
+          draftConfig.model && fallbackAgyModels.some((m) => m.modelId === draftConfig.model)
+            ? draftConfig.model
+            : activeProviderInfo?.defaultModel || fallbackAgyModels[0].modelId;
+        result.push({
+          id: 'model',
+          name: 'Model',
+          category: 'model',
+          currentValue: validModel,
+          options: fallbackAgyModels.map((m) => ({ value: m.modelId, name: m.name })),
+        });
       }
       if (baseEffort && baseEffort.options.length > 0) {
         const validEffort =
@@ -276,7 +291,15 @@ export function NewConversationView({
 
     result.push({ ...baseMode, currentValue: draftConfig.mode || baseMode.currentValue });
     return result;
-  }, [activeDefaultConfigOptions, draftConfig, selectedProvider, activeProviderInfo]);
+  }, [
+    activeDefaultConfigOptions,
+    draftConfig,
+    selectedProvider,
+    activeProviderInfo,
+    isRemoteNode,
+    selectedNode?.availableModels,
+    health?.availableModels,
+  ]);
 
   const activeAvailableModels = useMemo(() => {
     if (selectedProvider === 'antigravity') {
@@ -551,20 +574,18 @@ export function NewConversationView({
             )}
           </div>
 
-          {/* Live Git Checkout Indicator */}
-          <span
-            title={selectedProject?.path ?? m.newConv.localWorkspace}
-            className="inline-flex min-w-0 items-center gap-1.5 rounded-lg px-1.5 sm:px-2 py-1 text-[var(--ink-muted)]"
-          >
-            {gitInfo?.isGit ? (
+          {/* Live Git Branch Pill (only shown when project is a Git repo — no redundant static clutter) */}
+          {gitInfo?.isGit && (
+            <span
+              title={selectedProject?.path ?? gitInfo.checkoutLabel}
+              className="hidden sm:inline-flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1 text-[var(--ink-muted)]"
+            >
               <GitBranch className="h-3.5 w-3.5 shrink-0 opacity-75" />
-            ) : (
-              <Laptop className="h-3.5 w-3.5 shrink-0 opacity-75" />
-            )}
-            <span className="truncate">
-              {gitInfo?.isGit ? gitInfo.checkoutLabel : m.newConv.localCheckout}
+              <span className="max-w-[140px] truncate font-mono text-[11px]">
+                {gitInfo.checkoutLabel}
+              </span>
             </span>
-          </span>
+          )}
         </div>
 
         {/* Harness Selector Pill Strip */}
@@ -572,7 +593,7 @@ export function NewConversationView({
           role="radiogroup"
           aria-label={m.newConv.harnessLabel}
           data-harness-strip
-          className="flex items-center gap-1 overflow-x-auto px-1.5 sm:px-2 pb-1.5 no-scrollbar"
+          className="flex items-center gap-1 overflow-x-auto px-1.5 sm:px-2 pb-1.5 pr-6 sm:pr-2 no-scrollbar [mask-image:linear-gradient(to_right,black_90%,transparent)] sm:[mask-image:none]"
         >
           {providers.map((prov) => {
             const active = prov.provider === selectedProvider;
@@ -603,7 +624,7 @@ export function NewConversationView({
                     });
                   }
                 }}
-                className={`gh-pressable-subtle inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
+                className={`gh-pressable-subtle inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 sm:px-2.5 py-1 text-[11px] sm:text-[11.5px] font-medium transition-colors ${
                   active
                     ? 'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--ink-primary)] shadow-[0_1px_2px_rgba(0,0,0,0.18)]'
                     : prov.available

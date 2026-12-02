@@ -2,6 +2,7 @@ import { memo, useCallback, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  Bot,
   Check,
   Copy,
   Download,
@@ -53,6 +54,7 @@ export const TopBar = memo(function TopBar({
   onOpenPairModal,
   onOpenSettings,
   onOpenAccountUsage,
+  onOpenButler,
 }: {
   activeView: MainViewKind;
   summary: SessionSummary | null;
@@ -80,6 +82,7 @@ export const TopBar = memo(function TopBar({
   onOpenPairModal: () => void;
   onOpenSettings: () => void;
   onOpenAccountUsage?: () => void;
+  onOpenButler?: () => void;
 }) {
   const { m } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -161,6 +164,19 @@ export const TopBar = memo(function TopBar({
       <div className="flex min-w-0 flex-1 items-center gap-2">
         {activeView === 'session' && summary ? (
           <>
+            {onOpenButler &&
+              (summary.parentSessionId || summary.roleLabel || summary.worktreeBranch) && (
+                <button
+                  type="button"
+                  data-topbar-back-butler
+                  onClick={onOpenButler}
+                  className="gh-pressable inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+                >
+                  <ArrowLeft className="h-3 w-3 opacity-75" />
+                  <Bot className="h-3 w-3 opacity-80" />
+                  <span className="hidden sm:inline">{m.sidebar.butler}</span>
+                </button>
+              )}
             <StatusGlyph
               status={summary.status}
               hasBackgroundTasks={summary.hasBackgroundTasks}

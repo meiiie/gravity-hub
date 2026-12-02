@@ -10,6 +10,8 @@ import {
   Clock,
   Folder,
   GitBranch,
+  History,
+  ImagePlus,
   Layers,
   Loader2,
   MessageSquare,
@@ -25,7 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../api';
-import type { ConversationTurn } from '../domain/turn-grouping';
+import { formatRelativeTime, type ConversationTurn } from '../domain/turn-grouping';
 import { useDismissible } from '../hooks/useDismissible';
 import { useI18n } from '../i18n';
 import type {
@@ -132,7 +134,9 @@ export function ButlerView({
   const [recipesOpen, setRecipesOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [harnessMenuOpen, setHarnessMenuOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [quickMenuOpen, setQuickMenuOpen] = useState(false);
+  const [memoryBarOpen, setMemoryBarOpen] = useState(false);
   const [spawnOpen, setSpawnOpen] = useState(false);
   const [crossOpen, setCrossOpen] = useState(false);
   const [optimisticText, setOptimisticText] = useState<string | null>(null);
@@ -148,15 +152,22 @@ export function ButlerView({
   const [busyRecipeId, setBusyRecipeId] = useState<string | null>(null);
 
   const harnessMenuRef = useRef<HTMLDivElement | null>(null);
+  const historyMenuRef = useRef<HTMLDivElement | null>(null);
   const quickMenuRef = useRef<HTMLDivElement | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
   const butlerScrollRef = useRef<HTMLDivElement | null>(null);
   const closeHarnessMenu = useCallback(() => setHarnessMenuOpen(false), []);
+  const closeHistoryMenu = useCallback(() => setHistoryOpen(false), []);
   const closeQuickMenu = useCallback(() => setQuickMenuOpen(false), []);
   useDismissible(harnessMenuOpen, closeHarnessMenu, harnessMenuRef);
+  useDismissible(historyOpen, closeHistoryMenu, historyMenuRef);
   useDismissible(quickMenuOpen, closeQuickMenu, quickMenuRef);
 
   // Composer state
   const [butlerInput, setButlerInput] = useState('');
+  const [pendingImages, setPendingImages] = useState<
+    { dataBase64: string; mimeType: string; name?: string }[]
+  >([]);
   const [sendingButler, setSendingButler] = useState(false);
   const [selectedCwd, setSelectedCwd] = useState<string>('');
 
@@ -249,24 +260,55 @@ export function ButlerView({
     [onToast]
   );
 
-  const sendTextToButler = async (text: string, resetSession = false) => {
+  const attachImageFiles = useCallback(
+    (files: FileList | File[]) => {
+      const list = Array.from(files).filter((f) => f.type.startsWith('image/'));
+      if (list.length === 0) return;
+      for (const file of list.slice(0, 4)) {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const result = typeof reader.result === 'string' ? reader.result : '';
+          const commaIdx = result.indexOf(',');
+          const b64 = commaIdx >= 0 ? result.slice(commaIdx + 1) : '';
+          if (!b64) return;
+          setPendingImages((cur) =>
+            cur.length >= 4
+              ? cur
+              : [...cur, { dataBase64: b64, mimeType: file.type || 'image/png', name: file.name }]
+          );
+        };
+        reader.readAsDataURL(file);
+      }
+    },
+    []
+  );
+
+  const sendTextToButler = async (
+    text: string,
+    resetSession = false,
+    imagesOverride?: { dataBase64: string; mimeType: string; name?: string }[]
+  ) => {
     const trimmed = text.trim();
-    if (!trimmed || sendingButler) return;
+    const imgs = imagesOverride ?? pendingImages;
+    if ((!trimmed && imgs.length === 0) || sendingButler) return;
     setSendingButler(true);
     setOptimisticTurnBase(resetSession ? 0 : butlerTurns.length);
-    setOptimisticText(trimmed);
+    setOptimisticText(trimmed || (locale === 'vi' ? 'Xem ảnh đính kèm và hỗ trợ tôi.' : 'Review the attached image and help me.'));
     setButlerInput('');
+    if (!imagesOverride) setPendingImages([]);
     try {
       const res = await api.sendButlerMessage({
         text: trimmed,
         cwd: selectedCwd || selectableProjects[0]?.path || undefined,
         resetSession,
+        images: imgs.length > 0 ? imgs : undefined,
       });
       onAttachButlerSession(res.session.id);
       await Promise.all([loadButler(), onRefreshProjects()]);
     } catch (err) {
       setOptimisticText(null);
       setButlerInput((cur) => cur || trimmed);
+      if (!imagesOverride && imgs.length > 0) setPendingImages(imgs);
       onToast(err instanceof Error ? err.message : 'Failed to send to Butler', 'error');
     } finally {
       setSendingButler(false);
@@ -305,10 +347,50 @@ export function ButlerView({
   const handleResetButlerThread = async () => {
     if (!config) return;
     setOptimisticText(null);
+    setHistoryOpen(false);
     await persistConfig({ ...config, butlerSessionId: undefined });
     setStatus((cur) => (cur ? { ...cur, butlerSession: undefined } : cur));
     setSettingsOpen(false);
     onToast(m.butler.newThread, 'info');
+  };
+
+  const handleResumeButlerThread = async (sessionId: string, provider: ProviderKind) => {
+    if (!config) return;
+    setOptimisticText(null);
+    setHistoryOpen(false);
+    const nextCfg: ButlerConfig = {
+      ...config,
+      provider,
+      butlerSessionId: sessionId,
+    };
+    setConfig(nextCfg);
+    try {
+      const res = await api.updateButler(nextCfg);
+      setConfig(res.config);
+      onAttachButlerSession(sessionId);
+      await loadButler();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to switch Butler thread', 'error');
+    }
+  };
+
+  const handleRetryWithFallbackEngine = async (fallbackProvider: ProviderKind) => {
+    if (!config || sendingButler) return;
+    const provMeta = providers.find((p) => p.provider === fallbackProvider);
+    const lastPrompt =
+      butlerTurns[butlerTurns.length - 1]?.userMessage?.text?.trim() || butlerInput.trim();
+    const nextCfg: ButlerConfig = {
+      ...config,
+      provider: fallbackProvider,
+      model: provMeta?.defaultModel || provMeta?.models?.[0]?.modelId || undefined,
+      accountId: undefined,
+      butlerSessionId: undefined,
+    };
+    await persistConfig(nextCfg);
+    setStatus((cur) => (cur ? { ...cur, butlerSession: undefined } : cur));
+    if (lastPrompt) {
+      await sendTextToButler(lastPrompt, true);
+    }
   };
 
   const handleSpawnWorker = async (e: React.FormEvent) => {
@@ -676,8 +758,78 @@ export function ButlerView({
           </div>
         </div>
 
-        {/* Right Compact Controls: New Thread (when active) + Automations + Activity + Settings */}
+        {/* Right Compact Controls: History + New Thread + Automations + Activity + Settings */}
         <div className="flex shrink-0 items-center gap-1">
+          {(status?.recentButlerSessions?.length ?? 0) > 0 && (
+            <div ref={historyMenuRef} className="relative">
+              <button
+                type="button"
+                data-butler-history-toggle
+                onClick={() => {
+                  setSettingsOpen(false);
+                  setRecipesOpen(false);
+                  setHistoryOpen((v) => !v);
+                }}
+                title={locale === 'vi' ? 'Lịch sử Quản gia' : 'Butler history'}
+                aria-label={locale === 'vi' ? 'Lịch sử Quản gia' : 'Butler history'}
+                className={`gh-pressable inline-flex h-7 w-7 items-center justify-center rounded-lg border transition-colors ${
+                  historyOpen
+                    ? 'border-[var(--border-strong)] bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                    : 'border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                <History className="h-3.5 w-3.5" />
+              </button>
+
+              {historyOpen && (
+                <div
+                  data-butler-history-menu
+                  className="gh-popover-down absolute right-0 top-full mt-1.5 z-40 w-72 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-1.5 shadow-[var(--shadow-popover)] space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-2 px-2 py-1">
+                    <span className="truncate text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                      {locale === 'vi' ? 'Lịch sử Quản gia' : 'Recent threads'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleResetButlerThread()}
+                      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                    >
+                      <Plus className="h-3 w-3 shrink-0" />
+                      <span>{m.butler.newThread}</span>
+                    </button>
+                  </div>
+                  <div className="max-h-60 overflow-y-auto space-y-0.5">
+                    {(status?.recentButlerSessions ?? []).map((sess) => {
+                      const isCurrent = sess.id === status?.butlerSession?.id;
+                      return (
+                        <button
+                          key={sess.id}
+                          type="button"
+                          onClick={() => void handleResumeButlerThread(sess.id, sess.provider)}
+                          className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] transition-colors ${
+                            isCurrent
+                              ? 'bg-[var(--bg-active)] font-medium text-[var(--ink-primary)]'
+                              : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate">{sess.title || sess.preview || m.sidebar.butler}</div>
+                            <div className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-[var(--ink-muted)]">
+                              <span className="font-mono font-semibold">{PROVIDER_SHORT[sess.provider]}</span>
+                              <span>·</span>
+                              <span className="tabular-nums">{formatRelativeTime(sess.updatedAt, locale)}</span>
+                            </div>
+                          </div>
+                          {isCurrent && <Check className="h-3.5 w-3.5 shrink-0 text-[var(--ink-primary)]" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
           {hasLiveButlerChat && (
             <button
               type="button"
@@ -773,7 +925,7 @@ export function ButlerView({
             </button>
           </div>
 
-          <div className="space-y-1.5 max-h-[220px] overflow-y-auto">
+          <div className="space-y-1.5 max-h-[270px] overflow-y-auto pr-0.5">
             {recipes.map((rec) => (
               <div
                 key={rec.id}
@@ -910,25 +1062,13 @@ export function ButlerView({
                 </button>
               ))}
             </div>
-            <div className="flex items-center gap-1.5">
-              {status?.butlerSession && (
-                <button
-                  type="button"
-                  onClick={() => void handleResetButlerThread()}
-                  className="gh-pressable inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] px-2 py-1 text-[11px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
-                >
-                  <RotateCcw className="h-3 w-3" />
-                  <span>{m.butler.newThread}</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setSettingsOpen(false)}
-                className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--bg-hover)]"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(false)}
+              className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--bg-hover)]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
 
           {settingsTab === 'general' && (
@@ -1394,6 +1534,46 @@ export function ButlerView({
                 if (status?.butlerSession?.id) onSelectSession(status.butlerSession.id);
               }}
             />
+            {butlerDetail?.summary.status === 'error' && !butlerIsRunning && !sendingButler && (
+              <div
+                data-butler-error-recovery
+                className="mx-auto mt-3 flex w-full max-w-[700px] flex-wrap items-center gap-2 px-1"
+              >
+                {(() => {
+                  const fallbackProv: ProviderKind =
+                    activeCfg.provider === 'antigravity' ? 'claude_code' : 'antigravity';
+                  const fallbackAvailable = providers.some(
+                    (p) => p.provider === fallbackProv && p.available
+                  );
+                  return (
+                    <>
+                      {fallbackAvailable && (
+                        <button
+                          type="button"
+                          data-butler-retry-fallback
+                          onClick={() => void handleRetryWithFallbackEngine(fallbackProv)}
+                          className="gh-pressable inline-flex items-center gap-1.5 rounded-full bg-[var(--cta-fill)] px-3 py-1.5 text-[12px] font-medium text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)]"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          <span>
+                            {locale === 'vi'
+                              ? `Thử lại với ${PROVIDER_LABEL[fallbackProv]}`
+                              : `Retry with ${PROVIDER_LABEL[fallbackProv]}`}
+                          </span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setHarnessMenuOpen(true)}
+                        className="gh-pressable inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[12px] font-medium text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
+                      >
+                        <span>{locale === 'vi' ? 'Đổi công cụ / Model' : 'Switch engine / model'}</span>
+                      </button>
+                    </>
+                  );
+                })()}
+              </div>
+            )}
             {optimisticText && (
               <div className="mx-auto mt-4 w-full max-w-[700px] space-y-4 px-1">
                 <div className="flex justify-end">
@@ -1587,8 +1767,44 @@ export function ButlerView({
         </form>
       )}
 
-      {/* Contextual Poke 1-Tap Follow-Up Chips (ONLY shown during an active chat — zero duplicate clutter when empty) */}
-      {hasRealTurns && !butlerIsRunning && !sendingButler && !spawnOpen && !crossOpen && (
+      {/* Inline 1-Line Quick Memory Bar (Poke UX — no modal detour!) */}
+      {memoryBarOpen && (
+        <form
+          data-butler-inline-memory
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleQuickMemoryAdd(e).then(() => setMemoryBarOpen(false));
+          }}
+          className="gh-popover-up mb-2 flex shrink-0 items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-2"
+        >
+          <Brain className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
+          <input
+            type="text"
+            autoFocus
+            value={quickMemory}
+            onChange={(e) => setQuickMemory(e.target.value)}
+            placeholder={m.butler.quickMemoryPlaceholder}
+            className="h-7 min-w-0 flex-1 bg-transparent text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none"
+          />
+          <button
+            type="submit"
+            disabled={!quickMemory.trim() || savingMemory}
+            className="gh-pressable rounded-lg bg-[var(--cta-fill)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--cta-ink)] disabled:opacity-45"
+          >
+            {savingMemory ? '...' : m.butler.addMemoryBtn}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMemoryBarOpen(false)}
+            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--bg-hover)]"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </form>
+      )}
+
+      {/* Contextual Poke 1-Tap Follow-Up Chips (ONLY shown during an active chat — zero duplicate clutter) */}
+      {hasRealTurns && !butlerIsRunning && !sendingButler && !spawnOpen && !crossOpen && !memoryBarOpen && (
         <div
           data-butler-quick-chips
           className="mb-1.5 flex shrink-0 items-center gap-1.5 overflow-x-auto no-scrollbar"
@@ -1623,10 +1839,11 @@ export function ButlerView({
           </button>
           <button
             type="button"
+            data-butler-quick-memory-chip
             onClick={() => {
-              setRecipesOpen(false);
-              setSettingsTab('memory');
-              setSettingsOpen(true);
+              setSpawnOpen(false);
+              setCrossOpen(false);
+              setMemoryBarOpen(true);
             }}
             className="gh-pressable-subtle inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/65 px-2.5 py-1 text-[11px] font-medium text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
           >
@@ -1636,11 +1853,22 @@ export function ButlerView({
         </div>
       )}
 
-      {/* Native Double-Deck Butler Composer */}
+      {/* Native Double-Deck Butler Composer (with Ctrl+V screenshot paste & image attachment) */}
       <form
         onSubmit={(e) => void handleSendToButler(e)}
         className="shrink-0 rounded-[14px] border border-[var(--border-subtle)] bg-[var(--bg-composer-tray)] p-1.5 shadow-[var(--composer-halo)]"
       >
+        <input
+          ref={imageInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          className="hidden"
+          onChange={(e) => {
+            if (e.target.files) attachImageFiles(e.target.files);
+            e.target.value = '';
+          }}
+        />
         <div className="flex items-center gap-1.5 px-1.5 pt-0.5 pb-1.5 text-[11.5px] text-[var(--ink-secondary)]">
           <div className="inline-flex min-w-0 items-center gap-1 rounded-md px-1.5 py-0.5">
             <Folder className="h-3.5 w-3.5 shrink-0 opacity-70" />
@@ -1657,14 +1885,24 @@ export function ButlerView({
             </select>
           </div>
 
-          {/* 1 Tidy Quick-Action Menu (replaces scattered developer buttons) */}
+          <button
+            type="button"
+            onClick={() => imageInputRef.current?.click()}
+            title={locale === 'vi' ? 'Đính kèm hoặc dán ảnh (Ctrl+V)' : 'Attach or paste image (Ctrl+V)'}
+            aria-label={locale === 'vi' ? 'Đính kèm ảnh' : 'Attach image'}
+            className="gh-pressable-subtle inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+          >
+            <ImagePlus className="h-3.5 w-3.5" />
+          </button>
+
+          {/* 1 Tidy Quick-Action Menu */}
           <div ref={quickMenuRef} className="relative ml-auto">
             <button
               type="button"
               data-butler-quick-menu
               onClick={() => setQuickMenuOpen((v) => !v)}
               className={`gh-pressable-subtle inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11.5px] font-medium ${
-                quickMenuOpen || spawnOpen || crossOpen
+                quickMenuOpen || spawnOpen || crossOpen || memoryBarOpen
                   ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
                   : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
               }`}
@@ -1686,6 +1924,7 @@ export function ButlerView({
                   onClick={() => {
                     setQuickMenuOpen(false);
                     setCrossOpen(false);
+                    setMemoryBarOpen(false);
                     setSpawnOpen((v) => !v);
                   }}
                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
@@ -1699,6 +1938,7 @@ export function ButlerView({
                   onClick={() => {
                     setQuickMenuOpen(false);
                     setSpawnOpen(false);
+                    setMemoryBarOpen(false);
                     setCrossOpen((v) => !v);
                   }}
                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
@@ -1710,9 +1950,9 @@ export function ButlerView({
                   type="button"
                   onClick={() => {
                     setQuickMenuOpen(false);
-                    setRecipesOpen(false);
-                    setSettingsTab('memory');
-                    setSettingsOpen(true);
+                    setSpawnOpen(false);
+                    setCrossOpen(false);
+                    setMemoryBarOpen(true);
                   }}
                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
                 >
@@ -1724,11 +1964,48 @@ export function ButlerView({
           </div>
         </div>
 
+        {pendingImages.length > 0 && (
+          <div className="mb-1.5 flex items-center gap-1.5 overflow-x-auto px-1">
+            {pendingImages.map((img, idx) => (
+              <div
+                key={`${img.name ?? 'img'}-${idx}`}
+                className="relative h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)]"
+              >
+                <img
+                  src={`data:${img.mimeType};base64,${img.dataBase64}`}
+                  alt={img.name ?? 'attachment'}
+                  className="h-full w-full object-cover"
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPendingImages((cur) => cur.filter((_, i) => i !== idx))
+                  }
+                  aria-label="Remove image"
+                  className="absolute right-0.5 top-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full bg-black/70 text-white hover:bg-black"
+                >
+                  <X className="h-2.5 w-2.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
         <div className="flex items-end gap-2 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2">
           <textarea
             rows={1}
             value={butlerInput}
             onChange={(e) => setButlerInput(e.target.value)}
+            onPaste={(e) => {
+              const items = e.clipboardData?.files;
+              if (items && items.length > 0) {
+                const imgs = Array.from(items).filter((f) => f.type.startsWith('image/'));
+                if (imgs.length > 0) {
+                  e.preventDefault();
+                  attachImageFiles(imgs);
+                }
+              }
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
@@ -1750,7 +2027,7 @@ export function ButlerView({
           ) : (
             <button
               type="submit"
-              disabled={!butlerInput.trim() || sendingButler}
+              disabled={(!butlerInput.trim() && pendingImages.length === 0) || sendingButler}
               aria-label={m.butler.sendToButler}
               className="gh-pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--cta-fill)] text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)] disabled:opacity-35"
             >

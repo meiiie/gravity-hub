@@ -354,6 +354,7 @@ export interface ButlerConfig {
 export interface ButlerStatusResponse {
   config: ButlerConfig;
   butlerSession?: SessionSummary;
+  recentButlerSessions?: SessionSummary[];
   workers: SessionSummary[];
   pendingGates: ApprovalGate[];
   recentGates: ApprovalGate[];

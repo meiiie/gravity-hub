@@ -1896,6 +1896,7 @@ export default function App() {
           onOpenPairModal={handleOpenPairModal}
           onOpenSettings={handleOpenSettingsGeneral}
           onOpenAccountUsage={handleOpenSettingsModels}
+          onOpenButler={openButler}
         />
 
         {/* Antigravity Framed Obsidian Canvas (#070708 dark / #ffffff light) inset inside #111114 shell */}
@@ -2273,6 +2274,7 @@ export default function App() {
           <FleetModal
             open={fleetModalOpen}
             health={health}
+            initialProviderAccounts={providerAccounts}
             onClose={() => setFleetModalOpen(false)}
             onToast={showToast}
             onAccountsChanged={() => void refreshProviderAccountsAndGates()}

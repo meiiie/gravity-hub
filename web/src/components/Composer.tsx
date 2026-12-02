@@ -557,7 +557,7 @@ export const Composer = memo(function Composer({
               }
             }}
             rows={1}
-            placeholder={mobileCollapsed ? m.composer.placeholderCompact : m.composer.placeholder}
+            placeholder={isCompactViewport ? m.composer.placeholderCompact : m.composer.placeholder}
             className={`block w-full resize-none bg-transparent text-[16px] sm:text-[13.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]/85 outline-none ${
               mobileCollapsed
                 ? 'h-[38px] min-h-[38px] flex-1 overflow-hidden whitespace-nowrap px-1.5 py-[7px] leading-[24px] sm:h-auto sm:min-h-[44px] sm:whitespace-normal sm:px-3.5 sm:pt-3 sm:pb-1.5 sm:leading-[1.48]'

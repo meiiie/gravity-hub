@@ -77,6 +77,7 @@ export const Sidebar = memo(function Sidebar({
 }) {
   const { m } = useI18n();
   const [filterMode, setFilterMode] = useState<'app' | 'all' | 'active' | 'cli'>('app');
+  const [providerFilter, setProviderFilter] = useState<'all' | import('../types').ProviderKind>('all');
   const [sidebarQuery, setSidebarQuery] = useState('');
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(readStoredCollapsed);
@@ -175,6 +176,13 @@ export const Sidebar = memo(function Sidebar({
     let app = 0;
     let cli = 0;
     let active = 0;
+    const byProvider: Record<string, number> = {
+      antigravity: 0,
+      claude_code: 0,
+      codex: 0,
+      open_code: 0,
+      neko_core: 0,
+    };
     for (const g of projects) {
       for (const s of g.sessions) {
         total += 1;
@@ -183,9 +191,11 @@ export const Sidebar = memo(function Sidebar({
         if (s.status === 'running' || s.status === 'needs_approval' || s.status === 'cancelling') {
           active += 1;
         }
+        const pk = s.provider || 'antigravity';
+        byProvider[pk] = (byProvider[pk] ?? 0) + 1;
       }
     }
-    return { total, app, cli, active };
+    return { total, app, cli, active, byProvider };
   }, [projects]);
 
   const visibleProjects = useMemo(() => {
@@ -193,10 +203,19 @@ export const Sidebar = memo(function Sidebar({
       selectedNodeFilter && selectedNodeFilter !== 'all'
         ? projects.filter((g) => (g.nodeId ?? 'self') === selectedNodeFilter)
         : projects;
+    const providerScoped =
+      providerFilter === 'all'
+        ? nodeScoped
+        : nodeScoped
+            .map((g) => ({
+              ...g,
+              sessions: g.sessions.filter((s) => (s.provider || 'antigravity') === providerFilter),
+            }))
+            .filter((g) => g.sessions.length > 0);
     let base: ProjectGroup[];
-    if (filterMode === 'all') base = nodeScoped;
+    if (filterMode === 'all') base = providerScoped;
     else if (filterMode === 'active') {
-      base = nodeScoped
+      base = providerScoped
         .map((g) => ({
           ...g,
           sessions: g.sessions.filter(
@@ -208,14 +227,14 @@ export const Sidebar = memo(function Sidebar({
         }))
         .filter((g) => g.sessions.length > 0);
     } else if (filterMode === 'app') {
-      base = nodeScoped
+      base = providerScoped
         .map((g) => ({
           ...g,
           sessions: g.sessions.filter((s) => s.origin !== 'antigravity_cli'),
         }))
-        .filter((g) => g.sessions.length > 0 || g.name === 'CLI Project');
+        .filter((g) => g.sessions.length > 0 || (providerFilter === 'all' && g.name === 'CLI Project'));
     } else {
-      base = nodeScoped
+      base = providerScoped
         .map((g) => ({
           ...g,
           sessions: g.sessions.filter((s) => s.origin === 'antigravity_cli'),
@@ -243,7 +262,7 @@ export const Sidebar = memo(function Sidebar({
           (g.nodeLabel?.toLowerCase().includes(q) ?? false) ||
           g.sessions.length > 0
       );
-  }, [projects, selectedNodeFilter, filterMode, sidebarQuery]);
+  }, [projects, selectedNodeFilter, providerFilter, filterMode, sidebarQuery]);
 
   const handleSyncClick = async () => {
     setSyncing(true);
@@ -453,12 +472,13 @@ export const Sidebar = memo(function Sidebar({
           <div ref={filterRef} className="relative">
             <button
               type="button"
+              data-sidebar-filter-trigger
               onClick={() => setFilterMenuOpen((v) => !v)}
               title={m.sidebar.filterSourcesTitle}
               aria-label={m.sidebar.filterSources}
               aria-expanded={filterMenuOpen}
               className={`gh-pressable inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] font-medium tabular-nums ${
-                filterMode !== 'app' || filterMenuOpen
+                filterMode !== 'app' || providerFilter !== 'all' || filterMenuOpen
                   ? 'bg-[var(--bg-sidebar-active)] text-[var(--ink-primary)]'
                   : 'text-[var(--ink-muted)] hover:bg-[var(--bg-sidebar-hover)] hover:text-[var(--ink-primary)]'
               }`}
@@ -467,12 +487,26 @@ export const Sidebar = memo(function Sidebar({
               {filterMode === 'all' && <span>{m.sidebar.filterAllBadge}</span>}
               {filterMode === 'cli' && <span>CLI</span>}
               {filterMode === 'active' && <span>{counts.active}</span>}
+              {providerFilter !== 'all' && (
+                <span className="font-mono text-[10px]">
+                  {
+                    {
+                      antigravity: 'AGY',
+                      claude_code: 'CC',
+                      codex: 'CX',
+                      open_code: 'OC',
+                      neko_core: 'NK',
+                    }[providerFilter]
+                  }
+                </span>
+              )}
             </button>
 
             {filterMenuOpen && (
               <div
                 role="menu"
-                className="gh-popover-down absolute right-0 top-full mt-1 z-30 w-48 rounded-xl bg-[var(--bg-elevated)] p-1 shadow-[var(--shadow-popover)] text-[12px] font-normal"
+                data-sidebar-filter-menu
+                className="gh-popover-down absolute right-0 top-full mt-1 z-30 w-52 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-1 shadow-[var(--shadow-popover)] text-[12px] font-normal"
               >
                 {(
                   [
@@ -506,6 +540,41 @@ export const Sidebar = memo(function Sidebar({
                     </span>
                   </button>
                 ))}
+                <div className="my-1 border-t border-[var(--border-subtle)] pt-1.5">
+                  <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                    {m.newConv.harnessLabel}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1 px-1 pb-0.5">
+                    {(
+                      [
+                        ['all', m.sidebar.filterAllBadge, counts.total],
+                        ['antigravity', 'AGY', counts.byProvider.antigravity],
+                        ['claude_code', 'CC', counts.byProvider.claude_code],
+                        ['codex', 'CX', counts.byProvider.codex],
+                        ['open_code', 'OC', counts.byProvider.open_code],
+                        ['neko_core', 'NK', counts.byProvider.neko_core],
+                      ] as const
+                    ).map(([pid, badge, cnt]) => (
+                      <button
+                        key={pid}
+                        type="button"
+                        data-sidebar-harness-filter={pid}
+                        onClick={() => {
+                          setProviderFilter(pid);
+                          closeFilterMenu();
+                        }}
+                        className={`flex items-center justify-between gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] tabular-nums transition-colors ${
+                          providerFilter === pid
+                            ? 'bg-[var(--bg-active)] font-semibold text-[var(--ink-primary)]'
+                            : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+                        }`}
+                      >
+                        <span className={pid === 'all' ? 'font-medium' : 'font-mono'}>{badge}</span>
+                        <span className="text-[10px] opacity-65">{cnt}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             )}
           </div>

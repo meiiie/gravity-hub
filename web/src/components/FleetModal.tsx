@@ -45,6 +45,7 @@ const PEER_INSTALL_CMD =
 export function FleetModal({
   open,
   health,
+  initialProviderAccounts,
   onClose,
   onToast,
   onAccountsChanged,
@@ -52,6 +53,7 @@ export function FleetModal({
 }: {
   open: boolean;
   health?: HubHealthResponse | null;
+  initialProviderAccounts?: ProviderAccount[];
   onClose: () => void;
   onToast?: (msg: string, kind?: 'info' | 'error') => void;
   onAccountsChanged?: () => void;
@@ -59,13 +61,34 @@ export function FleetModal({
 }) {
   const { m } = useI18n();
   const [tab, setTab] = useState<FleetTab>('nodes');
-  const [selectedHarness, setSelectedHarness] = useState<ProviderKind>('claude_code');
+  const [selectedHarness, setSelectedHarness] = useState<ProviderKind>('antigravity');
   const [loading, setLoading] = useState(false);
-  const [fleet, setFleet] = useState<FleetStatusResponse | null>(null);
+  const [fleet, setFleet] = useState<FleetStatusResponse | null>(() =>
+    health
+      ? {
+          selfNode: {
+            id: 'self',
+            label: health.nodeLabel || health.hostname || 'This machine',
+            origin: typeof window !== 'undefined' ? window.location.origin : '',
+            isSelf: true,
+            online: true,
+            accountEmail: health.accountEmail,
+            activeSessions: health.activeSessions,
+            totalSessions: health.totalSessions,
+            providers: health.providers,
+          },
+          peers: [],
+        }
+      : null
+  );
   const [accounts, setAccounts] = useState<SavedAntigravityAccount[]>([]);
-  const [providerAccounts, setProviderAccounts] = useState<ProviderAccount[]>([]);
+  const [providerAccounts, setProviderAccounts] = useState<ProviderAccount[]>(
+    () => initialProviderAccounts ?? []
+  );
   const [nekoProfiles, setNekoProfiles] = useState<string[]>([]);
-  const [keyringPresent, setKeyringPresent] = useState(false);
+  const [keyringPresent, setKeyringPresent] = useState<boolean>(() =>
+    Boolean(health?.agyAvailable)
+  );
 
   // Add per-harness nick form
   const [nickLabel, setNickLabel] = useState('');
@@ -93,24 +116,69 @@ export function FleetModal({
   const [copiedCmd, setCopiedCmd] = useState(false);
   const [copiedPeerCmd, setCopiedPeerCmd] = useState(false);
 
+  // Hydrate initial modal state instantaneously when parent health/accounts arrive asynchronously
+  useEffect(() => {
+    if (initialProviderAccounts && initialProviderAccounts.length > 0) {
+      setProviderAccounts((cur) => (cur.length === 0 ? initialProviderAccounts : cur));
+    }
+  }, [initialProviderAccounts]);
+
+  useEffect(() => {
+    if (!health) return;
+    setKeyringPresent((cur) => cur || Boolean(health.agyAvailable));
+    setFleet((cur) =>
+      cur ?? {
+        selfNode: {
+          id: 'self',
+          label: health.nodeLabel || health.hostname || 'This machine',
+          origin: typeof window !== 'undefined' ? window.location.origin : '',
+          isSelf: true,
+          online: true,
+          accountEmail: health.accountEmail,
+          activeSessions: health.activeSessions,
+          totalSessions: health.totalSessions,
+          providers: health.providers,
+        },
+        peers: [],
+      }
+    );
+  }, [health]);
+
   const loadAll = useCallback(async () => {
     setLoading(true);
-    try {
-      const [fleetRes, accRes, provAccRes] = await Promise.all([
-        api.fleetStatus(),
-        api.listAccounts(),
-        api.listProviderAccounts(),
-      ]);
-      setFleet(fleetRes);
-      setAccounts(accRes.accounts);
-      setKeyringPresent(accRes.keyringPresent);
-      setProviderAccounts(provAccRes.accounts);
-      setNekoProfiles(provAccRes.nekoProfiles ?? []);
-    } catch (err) {
-      onToast?.(err instanceof Error ? err.message : 'Failed to load fleet status', 'error');
-    } finally {
-      setLoading(false);
+    let firstErr: unknown = null;
+    await Promise.allSettled([
+      api
+        .listProviderAccounts()
+        .then((provAccRes) => {
+          setProviderAccounts(provAccRes.accounts);
+          setNekoProfiles(provAccRes.nekoProfiles ?? []);
+        })
+        .catch((err) => {
+          firstErr ??= err;
+        }),
+      api
+        .listAccounts()
+        .then((accRes) => {
+          setAccounts(accRes.accounts);
+          setKeyringPresent(accRes.keyringPresent);
+        })
+        .catch((err) => {
+          firstErr ??= err;
+        }),
+      api
+        .fleetStatus()
+        .then((fleetRes) => {
+          setFleet(fleetRes);
+        })
+        .catch((err) => {
+          firstErr ??= err;
+        }),
+    ]);
+    if (firstErr) {
+      onToast?.(firstErr instanceof Error ? firstErr.message : 'Failed to load fleet status', 'error');
     }
+    setLoading(false);
   }, [onToast]);
 
   useEffect(() => {

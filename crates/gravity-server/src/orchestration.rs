@@ -780,6 +780,8 @@ pub(crate) struct ButlerMessageBody {
     cwd: Option<String>,
     #[serde(default)]
     reset_session: bool,
+    #[serde(default)]
+    images: Vec<gravity_protocol::PromptImageAttachment>,
 }
 
 pub(crate) async fn api_get_butler(State(state): State<AppState>) -> Response {
@@ -789,6 +791,13 @@ pub(crate) async fn api_get_butler(State(state): State<AppState>) -> Response {
         .butler_session_id
         .as_deref()
         .and_then(|id| all_sessions.iter().find(|s| s.id == id).cloned());
+    let mut recent_butler_sessions: Vec<_> = all_sessions
+        .iter()
+        .filter(|s| s.is_butler)
+        .cloned()
+        .collect();
+    recent_butler_sessions.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    recent_butler_sessions.truncate(15);
     let workers: Vec<_> = all_sessions
         .into_iter()
         .filter(|s| s.parent_session_id.is_some() || s.worktree_branch.is_some())
@@ -829,6 +838,7 @@ pub(crate) async fn api_get_butler(State(state): State<AppState>) -> Response {
     Json(ButlerStatusResponse {
         config,
         butler_session,
+        recent_butler_sessions,
         workers,
         pending_gates,
         recent_gates,
@@ -848,11 +858,12 @@ pub(crate) async fn api_update_butler(
     cfg.max_parallel_workers = cfg.max_parallel_workers.clamp(1, 12);
     // If provider or account changed, clear old butler_session_id so next message starts fresh on the new engine
     let prev = state.runtime.get_butler_config().await;
-    if prev.provider != cfg.provider || prev.account_id != cfg.account_id {
+    let resuming_specific_thread = cfg.butler_session_id.is_some()
+        && cfg.butler_session_id != prev.butler_session_id;
+    if !resuming_specific_thread
+        && (prev.provider != cfg.provider || prev.account_id != cfg.account_id)
+    {
         cfg.butler_session_id = None;
-    } else if cfg.butler_session_id.is_none() {
-        // Explicit reset requested when caller omits/clears butlerSessionId only via dedicated field?
-        // Keep existing session unless provider changed (reset happens via resetSession flag or new-thread endpoint).
     }
     if prev.provider == cfg.provider
         && prev.model != cfg.model
@@ -939,13 +950,19 @@ pub(crate) async fn api_butler_message(
     Json(body): Json<ButlerMessageBody>,
 ) -> Response {
     let text = body.text.trim();
-    if text.is_empty() {
+    if text.is_empty() && body.images.is_empty() {
         return (
             StatusCode::BAD_REQUEST,
             Json(json!({ "error": "Yêu cầu gửi Quản gia không được để trống." })),
         )
             .into_response();
     }
+    let display_text = if text.is_empty() {
+        "Xem ảnh đính kèm và hỗ trợ tôi.".to_string()
+    } else {
+        text.to_string()
+    };
+    let images = body.images;
 
     let mut cfg = state.runtime.get_butler_config().await;
     let existing_session = if body.reset_session {
@@ -960,10 +977,10 @@ pub(crate) async fn api_butler_message(
     let live_snapshot = build_live_butler_snapshot(&state).await;
 
     if let Some(existing) = existing_session {
-        let adapter_prompt = format!("{live_snapshot}\n\nTin nhắn của chủ nhân:\n{text}");
+        let adapter_prompt = format!("{live_snapshot}\n\nTin nhắn của chủ nhân:\n{display_text}");
         match state
             .runtime
-            .send_prompt_with_display(&existing.id, adapter_prompt, text.to_string(), Vec::new())
+            .send_prompt_with_display(&existing.id, adapter_prompt, display_text, images)
             .await
         {
             Ok(()) => {
@@ -1027,7 +1044,7 @@ pub(crate) async fn api_butler_message(
          - Đọc tóm tắt/diff: `\"{bus_bin}\" bus summary --session <session_id>`\n\
          - Trình cổng duyệt merge: `\"{bus_bin}\" bus gate --worker <worker_session_id> --title \"...\" --summary \"...\" --checks \"...\"`\n\
          [/GRAVITYHUB CHIEF-OF-STAFF BRIEF]\n\n\
-         Tin nhắn của chủ nhân:\n{text}",
+         Tin nhắn của chủ nhân:\n{display_text}",
         cfg.worktree_policy,
         cfg.max_parallel_workers,
         cfg.max_cross_hops,
@@ -1055,7 +1072,7 @@ pub(crate) async fn api_butler_message(
             let _ = state.runtime.save_butler_config(&cfg).await;
             if let Err(err) = state
                 .runtime
-                .send_prompt_with_display(&session.id, bootstrap_prompt, text.to_string(), Vec::new())
+                .send_prompt_with_display(&session.id, bootstrap_prompt, display_text, images)
                 .await
             {
                 return (
@@ -1315,6 +1332,7 @@ pub(crate) async fn api_run_butler_recipe_now(
             text: prompt,
             cwd: None,
             reset_session: false,
+            images: Vec::new(),
         }),
     )
     .await

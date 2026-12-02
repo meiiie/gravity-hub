@@ -757,6 +757,8 @@ pub struct ButlerStatusResponse {
     pub config: ButlerConfig,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub butler_session: Option<SessionSummary>,
+    #[serde(default)]
+    pub recent_butler_sessions: Vec<SessionSummary>,
     pub workers: Vec<SessionSummary>,
     pub pending_gates: Vec<ApprovalGate>,
     pub recent_gates: Vec<ApprovalGate>,
