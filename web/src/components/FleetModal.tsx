@@ -600,115 +600,132 @@ export function FleetModal({
                 <div className="space-y-2.5">
                   {fleet && renderNodeCard(fleet.selfNode)}
                   {fleet?.peers.map((peer) => renderNodeCard(peer))}
-                  {fleet && fleet.peers.length === 0 && (
-                    <div className="rounded-xl border border-dashed border-[var(--border-subtle)] px-3.5 py-3 text-[12px] text-[var(--ink-muted)]">
-                      {m.fleet.emptyPeers}
-                    </div>
-                  )}
                 </div>
               )}
 
-              {/* Add Peer Node Form */}
-              <form
-                onSubmit={(e) => void handleAddPeer(e)}
-                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/50 p-3.5 space-y-2.5"
+              {/* Causal 2-Step Add Second Device Card: Step 1 (Install on Laptop #2) -> Step 2 (Paste Pair URL) */}
+              <div
+                data-add-device-flow
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/55 p-3.5 space-y-3.5"
               >
-                <div className="text-[12.5px] font-semibold text-[var(--ink-primary)]">
+                <div className="text-[13px] font-semibold text-[var(--ink-primary)]">
                   {m.fleet.addPeerTitle}
                 </div>
-                <input
-                  type="text"
-                  value={pairUrl}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setPairUrl(v);
-                    if (/^https?:\/\/.+#token=\S+/i.test(v.trim())) {
-                      void handleTestPeer(v.trim());
-                    }
-                  }}
-                  placeholder={m.fleet.pairUrlPlaceholder}
-                  className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-[13px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
-                />
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    value={peerLabel}
-                    onChange={(e) => setPeerLabel(e.target.value)}
-                    placeholder={m.fleet.labelPlaceholder}
-                    className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
-                  />
-                  <input
-                    type="text"
-                    value={peerGroup}
-                    onChange={(e) => setPeerGroup(e.target.value)}
-                    placeholder={m.fleet.groupPlaceholder}
-                    className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
-                  />
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    data-test-peer-btn
-                    disabled={!pairUrl.trim() || testingPeer}
-                    onClick={() => void handleTestPeer()}
-                    className="gh-pressable inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[12px] font-medium text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)] disabled:opacity-45"
-                  >
-                    {testingPeer ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <ShieldCheck className="h-3.5 w-3.5" />
-                    )}
-                    <span>{testingPeer ? m.fleet.testingPeer : m.fleet.testPeerBtn}</span>
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={!pairUrl.trim() || addingPeer}
-                    className="gh-pressable inline-flex items-center gap-1.5 rounded-lg bg-[var(--cta-fill)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)] disabled:opacity-45"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>{addingPeer ? m.fleet.addingPeer : m.fleet.addPeerBtn}</span>
-                  </button>
-                </div>
-                {peerTestResult && (
-                  <div
-                    className={`rounded-lg px-2.5 py-1.5 text-[11.5px] ${
-                      peerTestResult.ok
-                        ? 'border border-[var(--status-online-dot)]/30 bg-[var(--status-online-dot)]/10 text-[var(--status-online-dot)]'
-                        : 'bg-[var(--status-error-bg)] text-[var(--status-error)]'
-                    }`}
-                  >
-                    {peerTestResult.message}
-                  </div>
-                )}
-              </form>
 
-              {/* 2-Laptop Unified Control 1-Line Installer */}
-              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/45 p-3 space-y-2">
-                <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--ink-primary)]">
-                  <Terminal className="h-3.5 w-3.5 opacity-80" />
-                  <span>{m.fleet.twoLaptopTitle}</span>
+                {/* Step 1: 1-Line PowerShell Installer on Laptop #2 */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2 text-[12px] font-medium text-[var(--ink-primary)]">
+                    <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--bg-active)] font-mono text-[10.5px] font-semibold text-[var(--ink-primary)]">
+                      1
+                    </span>
+                    <Terminal className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                    <span>{m.fleet.twoLaptopTitle}</span>
+                  </div>
+                  <p className="pl-7 text-[11.5px] leading-relaxed text-[var(--ink-muted)]">
+                    {m.fleet.twoLaptopDesc}
+                  </p>
+                  <div className="ml-7 flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2">
+                    <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[11px] text-[var(--ink-secondary)]">
+                      {PEER_INSTALL_CMD}
+                    </code>
+                    <button
+                      type="button"
+                      data-copy-peer-install
+                      onClick={() => {
+                        void copyTextUniversal(PEER_INSTALL_CMD);
+                        setCopiedPeerCmd(true);
+                        window.setTimeout(() => setCopiedPeerCmd(false), 1600);
+                      }}
+                      className="gh-pressable inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-primary)] hover:border-[var(--border-strong)]"
+                    >
+                      {copiedPeerCmd ? (
+                        <Check className="h-3 w-3 text-[var(--status-online-dot)]" />
+                      ) : (
+                        <Copy className="h-3 w-3" />
+                      )}
+                      <span>{copiedPeerCmd ? m.common.copied : m.fleet.copyCmd}</span>
+                    </button>
+                  </div>
                 </div>
-                <p className="text-[11.5px] leading-relaxed text-[var(--ink-muted)]">
-                  {m.fleet.twoLaptopDesc}
-                </p>
-                <div className="flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2">
-                  <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[11px] text-[var(--ink-secondary)]">
-                    {PEER_INSTALL_CMD}
-                  </code>
-                  <button
-                    type="button"
-                    data-copy-peer-install
-                    onClick={() => {
-                      void copyTextUniversal(PEER_INSTALL_CMD);
-                      setCopiedPeerCmd(true);
-                      window.setTimeout(() => setCopiedPeerCmd(false), 1600);
-                    }}
-                    className="gh-pressable inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] font-medium text-[var(--ink-primary)] hover:border-[var(--border-strong)]"
-                  >
-                    {copiedPeerCmd ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                    <span>{copiedPeerCmd ? m.common.copied : m.fleet.copyCmd}</span>
-                  </button>
-                </div>
+
+                {/* Step 2: Paste Pair URL & Connect */}
+                <form
+                  onSubmit={(e) => void handleAddPeer(e)}
+                  className="border-t border-[var(--border-subtle)] pt-3 space-y-2"
+                >
+                  <div className="flex items-center gap-2 text-[12px] font-medium text-[var(--ink-primary)]">
+                    <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--bg-active)] font-mono text-[10.5px] font-semibold text-[var(--ink-primary)]">
+                      2
+                    </span>
+                    <span>{m.fleet.pairUrlPlaceholder.split(' ')[0].includes('http') ? (m.fleet.title.includes('Đa máy') ? 'Dán liên kết ghép nối từ máy thứ 2 vào đây' : 'Paste the Pair URL from your second computer') : m.fleet.addPeerTitle}</span>
+                  </div>
+                  <div className="pl-7 space-y-2">
+                    <input
+                      type="text"
+                      value={pairUrl}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setPairUrl(v);
+                        if (/^https?:\/\/.+#token=\S+/i.test(v.trim())) {
+                          void handleTestPeer(v.trim());
+                        }
+                      }}
+                      placeholder={m.fleet.pairUrlPlaceholder}
+                      className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-[13px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+                    />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={peerLabel}
+                        onChange={(e) => setPeerLabel(e.target.value)}
+                        placeholder={m.fleet.labelPlaceholder}
+                        className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+                      />
+                      <input
+                        type="text"
+                        value={peerGroup}
+                        onChange={(e) => setPeerGroup(e.target.value)}
+                        placeholder={m.fleet.groupPlaceholder}
+                        className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        data-test-peer-btn
+                        disabled={!pairUrl.trim() || testingPeer}
+                        onClick={() => void handleTestPeer()}
+                        className="gh-pressable inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[12px] font-medium text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)] disabled:opacity-45"
+                      >
+                        {testingPeer ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <ShieldCheck className="h-3.5 w-3.5" />
+                        )}
+                        <span>{testingPeer ? m.fleet.testingPeer : m.fleet.testPeerBtn}</span>
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={!pairUrl.trim() || addingPeer}
+                        className="gh-pressable inline-flex items-center gap-1.5 rounded-lg bg-[var(--cta-fill)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)] disabled:opacity-45"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>{addingPeer ? m.fleet.addingPeer : m.fleet.addPeerBtn}</span>
+                      </button>
+                    </div>
+                    {peerTestResult && (
+                      <div
+                        className={`rounded-lg px-2.5 py-1.5 text-[11.5px] ${
+                          peerTestResult.ok
+                            ? 'border border-[var(--status-online-dot)]/30 bg-[var(--status-online-dot)]/10 text-[var(--status-online-dot)]'
+                            : 'bg-[var(--status-error-bg)] text-[var(--status-error)]'
+                        }`}
+                      >
+                        {peerTestResult.message}
+                      </div>
+                    )}
+                  </div>
+                </form>
               </div>
             </>
           ) : (

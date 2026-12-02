@@ -1,4 +1,4 @@
-name: GravityHub · iOS IPA
+name: NekoHub · iOS IPA
 
 on:
   workflow_dispatch:

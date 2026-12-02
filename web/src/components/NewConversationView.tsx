@@ -36,6 +36,14 @@ const DEFAULT_EFFORT_CHOICES = [
   { value: 'xhigh', name: 'Extra High' },
 ];
 
+const HARNESS_ROLE_HINTS: Record<ProviderKind, { vi: string; en: string }> = {
+  antigravity: { vi: 'Đa phương thức · IDE & toàn diện', en: 'Multimodal · IDE & full-stack' },
+  claude_code: { vi: 'Giao diện, kiến trúc & tái cấu trúc', en: 'UI craft, architecture & refactoring' },
+  codex: { vi: 'Backend, viết test & rà soát mã', en: 'Backend, tests & code review' },
+  open_code: { vi: 'Nhẹ, nhanh cho tác vụ gọn', en: 'Fast lightweight coding sessions' },
+  neko_core: { vi: 'Trợ lý gọn nhẹ & profile tùy biến', en: 'Lightweight assistant & custom profiles' },
+};
+
 const FALLBACK_PROVIDERS: ProviderStatusInfo[] = [
   { provider: 'antigravity', name: 'Antigravity', badge: 'AG', available: true },
   { provider: 'claude_code', name: 'Claude Code', badge: 'CC', available: false },
@@ -113,16 +121,20 @@ export function NewConversationView({
   onOpenPromptVault?: () => void;
   onOpenUsage?: () => void;
 }) {
-  const { m } = useI18n();
+  const { locale, m } = useI18n();
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [hostMenuOpen, setHostMenuOpen] = useState(false);
+  const [harnessMenuOpen, setHarnessMenuOpen] = useState(false);
   const [gitInfo, setGitInfo] = useState<WorkspaceGitInfo | null>(null);
   const projectMenuRef = useRef<HTMLDivElement | null>(null);
   const hostMenuRef = useRef<HTMLDivElement | null>(null);
+  const harnessMenuRef = useRef<HTMLDivElement | null>(null);
   const closeProjectMenu = useCallback(() => setProjectMenuOpen(false), []);
   const closeHostMenu = useCallback(() => setHostMenuOpen(false), []);
+  const closeHarnessMenu = useCallback(() => setHarnessMenuOpen(false), []);
   useDismissible(projectMenuOpen, closeProjectMenu, projectMenuRef);
   useDismissible(hostMenuOpen, closeHostMenu, hostMenuRef);
+  useDismissible(harnessMenuOpen, closeHarnessMenu, harnessMenuRef);
 
   const selectedNode = useMemo(
     () => (fleetNodes ?? []).find((n) => n.nodeId === selectedNodeId) ?? null,
@@ -581,89 +593,208 @@ export function NewConversationView({
               className="hidden sm:inline-flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1 text-[var(--ink-muted)]"
             >
               <GitBranch className="h-3.5 w-3.5 shrink-0 opacity-75" />
-              <span className="max-w-[140px] truncate font-mono text-[11px]">
+              <span className="max-w-[110px] truncate font-mono text-[11px]">
                 {gitInfo.checkoutLabel}
               </span>
             </span>
           )}
-        </div>
 
-        {/* Harness Selector Pill Strip */}
-        <div
-          role="radiogroup"
-          aria-label={m.newConv.harnessLabel}
-          data-harness-strip
-          className="flex items-center gap-1 overflow-x-auto px-1.5 sm:px-2 pb-1.5 pr-6 sm:pr-2 no-scrollbar [mask-image:linear-gradient(to_right,black_90%,transparent)] sm:[mask-image:none]"
-        >
-          {providers.map((prov) => {
-            const active = prov.provider === selectedProvider;
-            return (
-              <button
-                key={prov.provider}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                data-harness-option={prov.provider}
-                disabled={!prov.available}
-                title={
-                  prov.available
-                    ? `${prov.name}${prov.version ? ` (${prov.version})` : ''}`
-                    : `${prov.name} · ${m.newConv.harnessUnavailable}`
-                }
-                onClick={() => {
-                  onSelectProvider(prov.provider);
-                  onSelectAccountId?.('');
-                  if (prov.provider !== 'antigravity') {
-                    onDraftConfigChange({
-                      model: prov.defaultModel || prov.models?.[0]?.modelId || '',
-                    });
-                  } else {
-                    const agyModel = health?.defaultConfigOptions?.find((o) => o.id === 'model');
-                    onDraftConfigChange({
-                      model: agyModel?.currentValue || agyModel?.options?.[0]?.value || '',
-                    });
-                  }
-                }}
-                className={`gh-pressable-subtle inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 sm:px-2.5 py-1 text-[11px] sm:text-[11.5px] font-medium transition-colors ${
-                  active
-                    ? 'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--ink-primary)] shadow-[0_1px_2px_rgba(0,0,0,0.18)]'
-                    : prov.available
-                      ? 'border-transparent bg-transparent text-[var(--ink-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
-                      : 'border-transparent bg-transparent text-[var(--ink-muted)]/45 cursor-not-allowed'
-                }`}
-              >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    prov.available
-                      ? active
-                        ? 'bg-[var(--status-online-dot)]'
-                        : 'bg-[var(--status-online-dot)]/60'
-                      : 'bg-[var(--ink-muted)]/35'
-                  }`}
-                />
-                <span>{prov.name}</span>
-              </button>
-            );
-          })}
-          {accountsForSelectedProvider.length > 1 && onSelectAccountId && (
-            <select
-              aria-label="Account"
-              data-harness-account-select
-              value={
-                selectedAccountId ||
-                accountsForSelectedProvider.find((a) => a.active)?.id ||
-                ''
+          {/* Unified 1-Stop Harness & Account Picker (replaces cramped 5-pill scroll strip) */}
+          <div ref={harnessMenuRef} className="relative ml-auto shrink-0">
+            <button
+              type="button"
+              data-harness-picker-trigger
+              onClick={() => setHarnessMenuOpen((v) => !v)}
+              aria-expanded={harnessMenuOpen}
+              title={
+                activeProviderInfo
+                  ? `${activeProviderInfo.name}${activeProviderInfo.version ? ` (${activeProviderInfo.version})` : ''}`
+                  : m.newConv.harnessLabel
               }
-              onChange={(e) => onSelectAccountId(e.target.value)}
-              className="ml-auto h-6 shrink-0 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 text-[11px] text-[var(--ink-secondary)] outline-none focus:border-[var(--border-focus)]"
+              className="gh-pressable-subtle inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/85 px-2 py-1 text-[11.5px] sm:text-[12px] font-medium text-[var(--ink-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]"
             >
-              {accountsForSelectedProvider.map((acc) => (
-                <option key={acc.id} value={acc.id}>
-                  {acc.label}
-                </option>
-              ))}
-            </select>
-          )}
+              <span
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                  activeProviderInfo?.available
+                    ? 'bg-[var(--status-online-dot)]'
+                    : 'bg-[var(--ink-muted)]/40'
+                }`}
+              />
+              <span className="hidden sm:inline font-mono text-[10px] font-semibold text-[var(--ink-muted)]">
+                {activeProviderInfo?.badge ?? 'AI'}
+              </span>
+              <span className="max-w-[96px] sm:max-w-[130px] truncate">
+                {activeProviderInfo?.name ?? selectedProvider}
+              </span>
+              {accountsForSelectedProvider.length > 1 && (
+                <span className="hidden md:inline max-w-[72px] truncate rounded bg-[var(--bg-canvas)] px-1 py-[1px] text-[10px] text-[var(--ink-muted)]">
+                  {
+                    (
+                      accountsForSelectedProvider.find((a) => a.id === selectedAccountId) ??
+                      accountsForSelectedProvider.find((a) => a.active) ??
+                      accountsForSelectedProvider[0]
+                    )?.label
+                  }
+                </span>
+              )}
+              <ChevronDown
+                className={`h-3 w-3 shrink-0 opacity-60 transition-transform duration-150 ${
+                  harnessMenuOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {harnessMenuOpen && (
+              <>
+                <div
+                  onClick={closeHarnessMenu}
+                  className="gh-backdrop-in fixed inset-0 z-40 bg-[var(--bg-backdrop)] sm:hidden"
+                />
+                <div
+                  role="listbox"
+                  data-harness-strip
+                  aria-label={m.newConv.harnessLabel}
+                  className="gh-popover-up fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-50 max-h-[72dvh] overflow-y-auto rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-2 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:right-0 sm:bottom-full sm:mb-1.5 sm:w-[310px] sm:rounded-xl sm:p-1.5 space-y-1"
+                >
+                  <div className="mx-auto mb-1.5 h-1 w-9 rounded-full bg-[var(--border-strong)] sm:hidden" />
+                  <div className="flex items-center justify-between px-2 py-1">
+                    <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                      {m.newConv.harnessLabel}
+                    </span>
+                    <span className="text-[10.5px] tabular-nums text-[var(--ink-muted)]">
+                      {providers.filter((p) => p.available).length}/{providers.length}{' '}
+                      {m.fleet.onlineBadge.toLowerCase()}
+                    </span>
+                  </div>
+
+                  <div className="space-y-0.5">
+                    {providers.map((prov) => {
+                      const active = prov.provider === selectedProvider;
+                      const hint = HARNESS_ROLE_HINTS[prov.provider]?.[locale] ?? '';
+                      return (
+                        <button
+                          key={prov.provider}
+                          type="button"
+                          role="option"
+                          aria-selected={active}
+                          data-harness-option={prov.provider}
+                          disabled={!prov.available}
+                          onClick={() => {
+                            onSelectProvider(prov.provider);
+                            onSelectAccountId?.('');
+                            if (prov.provider !== 'antigravity') {
+                              onDraftConfigChange({
+                                model: prov.defaultModel || prov.models?.[0]?.modelId || '',
+                              });
+                            } else {
+                              const agyModel = health?.defaultConfigOptions?.find(
+                                (o) => o.id === 'model'
+                              );
+                              onDraftConfigChange({
+                                model: agyModel?.currentValue || agyModel?.options?.[0]?.value || '',
+                              });
+                            }
+                            setHarnessMenuOpen(false);
+                          }}
+                          className={`flex w-full items-center gap-2.5 rounded-xl sm:rounded-lg px-2.5 py-2 sm:py-1.5 text-left transition-colors ${
+                            active
+                              ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                              : prov.available
+                                ? 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+                                : 'text-[var(--ink-muted)]/40 cursor-not-allowed'
+                          }`}
+                        >
+                          <span
+                            className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border font-mono text-[10.5px] font-semibold ${
+                              active
+                                ? 'border-[var(--border-strong)] bg-[var(--bg-canvas)] text-[var(--ink-primary)]'
+                                : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 text-[var(--ink-secondary)]'
+                            }`}
+                          >
+                            {prov.badge}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                                  prov.available
+                                    ? 'bg-[var(--status-online-dot)]'
+                                    : 'bg-[var(--ink-muted)]/35'
+                                }`}
+                              />
+                              <span className="truncate text-[13px] sm:text-[12.5px] font-medium text-[var(--ink-primary)]">
+                                {prov.name}
+                              </span>
+                              {prov.version && (
+                                <span className="hidden sm:inline font-mono text-[10px] text-[var(--ink-muted)]">
+                                  {prov.version.split(' ')[0]}
+                                </span>
+                              )}
+                            </div>
+                            <div className="truncate text-[11px] text-[var(--ink-muted)]">
+                              {prov.available ? hint : m.newConv.harnessUnavailable}
+                            </div>
+                          </div>
+                          {active && (
+                            <Check className="h-3.5 w-3.5 shrink-0 text-[var(--ink-primary)]" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {accountsForSelectedProvider.length > 1 && onSelectAccountId && (
+                    <div className="border-t border-[var(--border-subtle)] pt-1.5 px-1 space-y-1">
+                      <div className="px-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                        {m.fleet.tabAccounts} ({activeProviderInfo?.name})
+                      </div>
+                      <div className="flex flex-wrap gap-1 px-1 pb-0.5">
+                        {accountsForSelectedProvider.map((acc) => {
+                          const accSelected =
+                            (selectedAccountId ||
+                              accountsForSelectedProvider.find((a) => a.active)?.id) === acc.id;
+                          return (
+                            <button
+                              key={acc.id}
+                              type="button"
+                              data-harness-account-option={acc.id}
+                              onClick={() => {
+                                onSelectAccountId(acc.id);
+                                setHarnessMenuOpen(false);
+                              }}
+                              className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                                accSelected
+                                  ? 'border-[var(--border-strong)] bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                                  : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                              }`}
+                            >
+                              {acc.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {onOpenFleetModal && (
+                    <div className="border-t border-[var(--border-subtle)] pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHarnessMenuOpen(false);
+                          onOpenFleetModal();
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11.5px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                      >
+                        <Layers className="h-3.5 w-3.5 opacity-70" />
+                        <span>{m.fleet.title}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
         </div>
 
         {/* Inner Elevated Input Card */}

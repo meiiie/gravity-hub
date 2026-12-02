@@ -714,7 +714,7 @@ export const en: Messages = {
     remoteSessionBadge: (label) => `Running on ${label}`,
     twoLaptopTitle: '1-line installer for Laptop #2 (PowerShell)',
     twoLaptopDesc:
-      'Open PowerShell on Laptop #2 and run this command — it installs NekoHub and prints the Pair URL to paste above.',
+      'Open PowerShell on Laptop #2 and run this command — it installs NekoHub and prints the Pair URL to paste in Step 2 below.',
   },
   butler: {
     title: 'Butler',

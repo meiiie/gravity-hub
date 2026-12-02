@@ -714,7 +714,7 @@ export const vi: Messages = {
     remoteSessionBadge: (label) => `Đang chạy trên ${label}`,
     twoLaptopTitle: 'Cài nhanh trên Laptop thứ 2 (1 dòng PowerShell)',
     twoLaptopDesc:
-      'Mở PowerShell trên Laptop #2 và dán lệnh dưới đây — máy sẽ tự cài NekoHub và in ra liên kết để dán vào khung phía trên.',
+      'Mở PowerShell trên Laptop #2 và dán lệnh dưới đây — máy sẽ tự cài NekoHub và in ra liên kết để dán vào bước 2 bên dưới.',
   },
   butler: {
     title: 'Quản gia',
