@@ -689,7 +689,7 @@ export const en: Messages = {
     snapshotTitle: 'Save current Antigravity account for 1-click switching',
     snapshotDesc: 'Back up your active login so you can switch between multiple Google accounts in a single click.',
     accountLabelPlaceholder: 'Account label (e.g. Google Pro #1)',
-    accountEmailPlaceholder: 'Email hint (optional)',
+    accountEmailPlaceholder: 'Email (optional)',
     snapshotBtn: 'Save account',
     savingSnapshot: 'Saving...',
     activeAccountBadge: 'Active',

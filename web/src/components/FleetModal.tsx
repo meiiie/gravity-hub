@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Check,
+  ChevronDown,
   Copy,
   ExternalLink,
   KeyRound,
@@ -59,9 +60,10 @@ export function FleetModal({
   onAccountsChanged?: () => void;
   onFleetChanged?: () => void;
 }) {
-  const { m } = useI18n();
+  const { locale, m } = useI18n();
   const [tab, setTab] = useState<FleetTab>('nodes');
   const [selectedHarness, setSelectedHarness] = useState<ProviderKind>('antigravity');
+  const [addDeviceMode, setAddDeviceMode] = useState<'new' | 'existing'>('new');
   const [loading, setLoading] = useState(false);
   const [fleet, setFleet] = useState<FleetStatusResponse | null>(() =>
     health
@@ -603,116 +605,165 @@ export function FleetModal({
                 </div>
               )}
 
-              {/* Causal 2-Step Add Second Device Card: Step 1 (Install on Laptop #2) -> Step 2 (Paste Pair URL) */}
+              {/* Progressive 2-Mode Add Second Device Card */}
               <div
                 data-add-device-flow
-                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/55 p-3.5 space-y-3.5"
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/55 p-3.5 space-y-3"
               >
-                <div className="text-[13px] font-semibold text-[var(--ink-primary)]">
-                  {m.fleet.addPeerTitle}
-                </div>
-
-                {/* Step 1: 1-Line PowerShell Installer on Laptop #2 */}
-                <div className="space-y-1.5">
-                  <div className="flex items-center gap-2 text-[12px] font-medium text-[var(--ink-primary)]">
-                    <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--bg-active)] font-mono text-[10.5px] font-semibold text-[var(--ink-primary)]">
-                      1
-                    </span>
-                    <Terminal className="h-3.5 w-3.5 shrink-0 opacity-75" />
-                    <span>{m.fleet.twoLaptopTitle}</span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-[13px] font-semibold text-[var(--ink-primary)]">
+                    {m.fleet.addPeerTitle}
                   </div>
-                  <p className="pl-7 text-[11.5px] leading-relaxed text-[var(--ink-muted)]">
-                    {m.fleet.twoLaptopDesc}
-                  </p>
-                  <div className="ml-7 flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2">
-                    <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[11px] text-[var(--ink-secondary)]">
-                      {PEER_INSTALL_CMD}
-                    </code>
+                  <div className="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[11px] font-medium">
                     <button
                       type="button"
-                      data-copy-peer-install
-                      onClick={() => {
-                        void copyTextUniversal(PEER_INSTALL_CMD);
-                        setCopiedPeerCmd(true);
-                        window.setTimeout(() => setCopiedPeerCmd(false), 1600);
-                      }}
-                      className="gh-pressable inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-primary)] hover:border-[var(--border-strong)]"
+                      data-add-device-mode="new"
+                      onClick={() => setAddDeviceMode('new')}
+                      className={`rounded-md px-2 py-0.5 transition-colors ${
+                        addDeviceMode === 'new'
+                          ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                          : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                      }`}
                     >
-                      {copiedPeerCmd ? (
-                        <Check className="h-3 w-3 text-[var(--status-online-dot)]" />
-                      ) : (
-                        <Copy className="h-3 w-3" />
-                      )}
-                      <span>{copiedPeerCmd ? m.common.copied : m.fleet.copyCmd}</span>
+                      {locale === 'vi' ? 'Cài máy mới' : 'New laptop'}
+                    </button>
+                    <button
+                      type="button"
+                      data-add-device-mode="existing"
+                      onClick={() => setAddDeviceMode('existing')}
+                      className={`rounded-md px-2 py-0.5 transition-colors ${
+                        addDeviceMode === 'existing'
+                          ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                          : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                      }`}
+                    >
+                      {locale === 'vi' ? 'Đã có liên kết' : 'Have Pair URL'}
                     </button>
                   </div>
                 </div>
 
-                {/* Step 2: Paste Pair URL & Connect */}
-                <form
-                  onSubmit={(e) => void handleAddPeer(e)}
-                  className="border-t border-[var(--border-subtle)] pt-3 space-y-2"
-                >
-                  <div className="flex items-center gap-2 text-[12px] font-medium text-[var(--ink-primary)]">
-                    <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--bg-active)] font-mono text-[10.5px] font-semibold text-[var(--ink-primary)]">
-                      2
-                    </span>
-                    <span>{m.fleet.pairUrlPlaceholder.split(' ')[0].includes('http') ? (m.fleet.title.includes('Đa máy') ? 'Dán liên kết ghép nối từ máy thứ 2 vào đây' : 'Paste the Pair URL from your second computer') : m.fleet.addPeerTitle}</span>
-                  </div>
-                  <div className="pl-7 space-y-2">
-                    <input
-                      type="text"
-                      value={pairUrl}
-                      onChange={(e) => {
-                        const v = e.target.value;
-                        setPairUrl(v);
-                        if (/^https?:\/\/.+#token=\S+/i.test(v.trim())) {
-                          void handleTestPeer(v.trim());
-                        }
-                      }}
-                      placeholder={m.fleet.pairUrlPlaceholder}
-                      className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-[13px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
-                    />
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <input
-                        type="text"
-                        value={peerLabel}
-                        onChange={(e) => setPeerLabel(e.target.value)}
-                        placeholder={m.fleet.labelPlaceholder}
-                        className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
-                      />
-                      <input
-                        type="text"
-                        value={peerGroup}
-                        onChange={(e) => setPeerGroup(e.target.value)}
-                        placeholder={m.fleet.groupPlaceholder}
-                        className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
-                      />
+                {/* Step 1 (shown in 'new' mode): 1-Line PowerShell Installer */}
+                {addDeviceMode === 'new' && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-2 text-[12px] font-medium text-[var(--ink-primary)]">
+                      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--bg-active)] font-mono text-[10.5px] font-semibold text-[var(--ink-primary)]">
+                        1
+                      </span>
+                      <Terminal className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                      <span>{m.fleet.twoLaptopTitle}</span>
                     </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                    <p className="pl-7 text-[11.5px] leading-relaxed text-[var(--ink-muted)]">
+                      {m.fleet.twoLaptopDesc}
+                    </p>
+                    <div className="ml-7 flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2">
+                      <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[11px] text-[var(--ink-secondary)]">
+                        {PEER_INSTALL_CMD}
+                      </code>
                       <button
                         type="button"
-                        data-test-peer-btn
-                        disabled={!pairUrl.trim() || testingPeer}
-                        onClick={() => void handleTestPeer()}
-                        className="gh-pressable inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[12px] font-medium text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)] disabled:opacity-45"
+                        data-copy-peer-install
+                        onClick={() => {
+                          void copyTextUniversal(PEER_INSTALL_CMD);
+                          setCopiedPeerCmd(true);
+                          window.setTimeout(() => setCopiedPeerCmd(false), 1600);
+                        }}
+                        className="gh-pressable inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-primary)] hover:border-[var(--border-strong)]"
                       >
-                        {testingPeer ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        {copiedPeerCmd ? (
+                          <Check className="h-3 w-3 text-[var(--status-online-dot)]" />
                         ) : (
-                          <ShieldCheck className="h-3.5 w-3.5" />
+                          <Copy className="h-3 w-3" />
                         )}
-                        <span>{testingPeer ? m.fleet.testingPeer : m.fleet.testPeerBtn}</span>
+                        <span>{copiedPeerCmd ? m.common.copied : m.fleet.copyCmd}</span>
                       </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Step 2 (or direct input in 'existing' mode): Paste Pair URL & Auto-Detect */}
+                <form
+                  onSubmit={(e) => void handleAddPeer(e)}
+                  className={
+                    addDeviceMode === 'new'
+                      ? 'border-t border-[var(--border-subtle)] pt-3 space-y-2'
+                      : 'space-y-2'
+                  }
+                >
+                  {addDeviceMode === 'new' && (
+                    <div className="flex items-center gap-2 text-[12px] font-medium text-[var(--ink-primary)]">
+                      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--bg-active)] font-mono text-[10.5px] font-semibold text-[var(--ink-primary)]">
+                        2
+                      </span>
+                      <span>
+                        {locale === 'vi'
+                          ? 'Dán liên kết ghép nối từ máy thứ 2 vào đây'
+                          : 'Paste the Pair URL from your second computer'}
+                      </span>
+                    </div>
+                  )}
+                  <div className={addDeviceMode === 'new' ? 'pl-7 space-y-2' : 'space-y-2'}>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        value={pairUrl}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setPairUrl(v);
+                          if (/^https?:\/\/.+#token=\S+/i.test(v.trim())) {
+                            void handleTestPeer(v.trim());
+                          }
+                        }}
+                        placeholder={m.fleet.pairUrlPlaceholder}
+                        className="min-w-0 flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+                      />
                       <button
                         type="submit"
                         disabled={!pairUrl.trim() || addingPeer}
-                        className="gh-pressable inline-flex items-center gap-1.5 rounded-lg bg-[var(--cta-fill)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)] disabled:opacity-45"
+                        className="gh-pressable inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[var(--cta-fill)] px-3.5 py-2 text-[12.5px] font-medium text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)] disabled:opacity-45"
                       >
-                        <Plus className="h-3.5 w-3.5" />
+                        {testingPeer || addingPeer ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Plus className="h-3.5 w-3.5" />
+                        )}
                         <span>{addingPeer ? m.fleet.addingPeer : m.fleet.addPeerBtn}</span>
                       </button>
                     </div>
+
+                    {/* Progressive Disclosure: optional alias/group + manual test appear only once a URL is entered */}
+                    {pairUrl.trim().length > 0 && (
+                      <div className="gh-popover-down space-y-2 pt-0.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <input
+                            type="text"
+                            value={peerLabel}
+                            onChange={(e) => setPeerLabel(e.target.value)}
+                            placeholder={m.fleet.labelPlaceholder}
+                            className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 text-[12px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+                          />
+                          <input
+                            type="text"
+                            value={peerGroup}
+                            onChange={(e) => setPeerGroup(e.target.value)}
+                            placeholder={m.fleet.groupPlaceholder}
+                            className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 text-[12px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+                          />
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            data-test-peer-btn
+                            disabled={testingPeer}
+                            onClick={() => void handleTestPeer()}
+                            className="gh-pressable inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)] disabled:opacity-45"
+                          >
+                            <ShieldCheck className="h-3.5 w-3.5" />
+                            <span>{testingPeer ? m.fleet.testingPeer : m.fleet.testPeerBtn}</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
                     {peerTestResult && (
                       <div
                         className={`rounded-lg px-2.5 py-1.5 text-[11.5px] ${
@@ -730,8 +781,11 @@ export function FleetModal({
             </>
           ) : (
             <>
-              {/* Harness Filter Pills for 5-Harness Account Management */}
-              <div className="flex flex-wrap items-center gap-1" data-vault-harness-tabs>
+              {/* Single-row scrollable 5-Harness Account Tabs */}
+              <div
+                className="flex items-center gap-1 overflow-x-auto pb-0.5 pr-4 sm:pr-0 no-scrollbar [mask-image:linear-gradient(to_right,black_92%,transparent)] sm:[mask-image:none]"
+                data-vault-harness-tabs
+              >
                 {HARNESS_TABS.map((ht) => {
                   const active = ht.id === selectedHarness;
                   const count =
@@ -747,7 +801,7 @@ export function FleetModal({
                         setSelectedHarness(ht.id);
                         setLastLoginCmd(null);
                       }}
-                      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[12px] font-medium transition-colors ${
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-medium transition-colors ${
                         active
                           ? 'border-[var(--border-strong)] bg-[var(--bg-active)] text-[var(--ink-primary)]'
                           : 'border-transparent text-[var(--ink-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]'
@@ -767,7 +821,7 @@ export function FleetModal({
 
               {selectedHarness !== 'antigravity' ? (
                 <>
-                  {/* Per-Harness Multi-Account List (CLAUDE_CONFIG_DIR / CODEX_HOME / XDG / NEKO_PROFILE) */}
+                  {/* Per-Harness Multi-Account List */}
                   <div className="space-y-2">
                     {filteredProviderAccounts.map((acc) => (
                       <div
@@ -786,14 +840,21 @@ export function FleetModal({
                             )}
                             {acc.profileName && (
                               <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--ink-secondary)]">
-                                --profile {acc.profileName}
+                                {acc.profileName}
                               </span>
                             )}
                           </div>
-                          {(acc.profileDir || acc.email) && (
-                            <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--ink-muted)]">
-                              {acc.email ? `${acc.email} · ` : ''}
-                              {acc.profileDir || ''}
+                          {(acc.email || acc.profileDir) && (
+                            <div
+                              title={acc.profileDir || acc.email || undefined}
+                              className="mt-0.5 truncate text-[11px] text-[var(--ink-muted)]"
+                            >
+                              {acc.email ||
+                                (acc.isDefault
+                                  ? locale === 'vi'
+                                    ? 'Hồ sơ mặc định trên máy này'
+                                    : 'Default local profile'
+                                  : acc.profileDir?.split(/[\\/]/).pop() || acc.profileDir)}
                             </div>
                           )}
                         </div>
@@ -824,24 +885,24 @@ export function FleetModal({
                     ))}
                   </div>
 
-                  {/* Add New Isolated Nick Form */}
+                  {/* Compact Inline Add Nick Form */}
                   <form
                     onSubmit={(e) => void handleAddProviderNick(e)}
-                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/50 p-3.5 space-y-2.5"
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/50 p-3 space-y-2"
                   >
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="flex flex-col sm:flex-row gap-2">
                       <input
                         type="text"
                         value={nickLabel}
                         onChange={(e) => setNickLabel(e.target.value)}
                         placeholder={m.fleet.nickLabelPlaceholder}
-                        className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 py-2 text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+                        className="min-w-0 flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 py-1.5 text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
                       />
                       {selectedHarness === 'neko_core' ? (
                         <select
                           value={nickProfile}
                           onChange={(e) => setNickProfile(e.target.value)}
-                          className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-[12px] text-[var(--ink-primary)] outline-none"
+                          className="sm:w-36 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono text-[12px] text-[var(--ink-primary)] outline-none"
                         >
                           {(nekoProfiles.length > 0
                             ? nekoProfiles
@@ -858,15 +919,13 @@ export function FleetModal({
                           value={nickEmail}
                           onChange={(e) => setNickEmail(e.target.value)}
                           placeholder={m.fleet.accountEmailPlaceholder}
-                          className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+                          className="sm:w-44 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
                         />
                       )}
-                    </div>
-                    <div className="flex justify-end">
                       <button
                         type="submit"
                         disabled={!nickLabel.trim() || savingNick}
-                        className="gh-pressable inline-flex items-center gap-1.5 rounded-lg bg-[var(--cta-fill)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)] disabled:opacity-45"
+                        className="gh-pressable inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[var(--cta-fill)] px-3 py-1.5 text-[12px] font-medium text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)] disabled:opacity-45"
                       >
                         <Plus className="h-3.5 w-3.5" />
                         <span>{m.fleet.addNickBtn}</span>
@@ -899,9 +958,9 @@ export function FleetModal({
                 </>
               ) : (
                 <>
-                  {/* Active Antigravity Account Card (live OS Keyring session) */}
+                  {/* Active Antigravity Account Card */}
                   <div
-                    className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 ${
+                    className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-3 ${
                       keyringPresent
                         ? 'border-[var(--status-online-dot)]/35 bg-[var(--bg-canvas)]/80'
                         : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)]/40'
@@ -916,9 +975,9 @@ export function FleetModal({
                               : 'text-[var(--ink-muted)]'
                           }`}
                         />
-                        <span className="truncate text-[13px] font-semibold text-[var(--ink-primary)]">
+                        <span className="truncate text-[13.5px] font-semibold text-[var(--ink-primary)]">
                           {keyringPresent
-                            ? health?.userDisplayName || health?.accountEmail || 'Antigravity (OS Keyring)'
+                            ? health?.userDisplayName || health?.accountEmail || 'Antigravity'
                             : m.fleet.keyringMissing}
                         </span>
                         {keyringPresent && (
@@ -933,136 +992,132 @@ export function FleetModal({
                         )}
                       </div>
                       {keyringPresent && (
-                        <div className="mt-0.5 font-mono text-[11px] text-[var(--ink-muted)]">
+                        <div className="mt-0.5 pl-5.5 text-[11.5px] text-[var(--ink-muted)]">
                           {health?.accountEmail ? `${health.accountEmail} · ` : ''}
-                          Windows Credential Manager (gemini:antigravity)
+                          {m.fleet.keyringReady}
                         </div>
                       )}
                     </div>
                   </div>
 
-              {/* Snapshot form */}
-              <form
-                onSubmit={(e) => void handleSnapshot(e)}
-                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/50 p-3.5 space-y-2.5"
-              >
-                <div>
-                  <div className="text-[12.5px] font-semibold text-[var(--ink-primary)]">
-                    {m.fleet.snapshotTitle}
-                  </div>
-                  <p className="mt-0.5 text-[11.5px] text-[var(--ink-muted)]">
-                    {m.fleet.snapshotDesc}
-                  </p>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    value={accLabel}
-                    onChange={(e) => setAccLabel(e.target.value)}
-                    placeholder={m.fleet.accountLabelPlaceholder}
-                    className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 py-2 text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
-                  />
-                  <input
-                    type="email"
-                    value={accEmail}
-                    onChange={(e) => setAccEmail(e.target.value)}
-                    placeholder={m.fleet.accountEmailPlaceholder}
-                    className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
-                  />
-                </div>
-                <div className="flex justify-end">
-                  <button
-                    type="submit"
-                    disabled={!accLabel.trim() || !keyringPresent || savingAcc}
-                    className="gh-pressable inline-flex items-center gap-1.5 rounded-lg bg-[var(--cta-fill)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)] disabled:opacity-45"
-                  >
-                    <KeyRound className="h-3.5 w-3.5" />
-                    <span>{savingAcc ? m.fleet.savingSnapshot : m.fleet.snapshotBtn}</span>
-                  </button>
-                </div>
-              </form>
-
-              {/* Saved Accounts List */}
-              <div className="space-y-2">
-                {accounts.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-[var(--border-subtle)] px-3.5 py-3 text-[12px] text-[var(--ink-muted)]">
-                    {m.fleet.emptyAccounts}
-                  </div>
-                ) : (
-                  accounts.map((acc) => (
-                    <div
-                      key={acc.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-3.5 py-2.5"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="truncate text-[13px] font-medium text-[var(--ink-primary)]">
-                            {acc.label}
-                          </span>
-                          {acc.active && (
-                            <span className="rounded-md bg-[var(--status-online-dot)]/15 px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--status-online-dot)]">
-                              {m.fleet.activeAccountBadge}
-                            </span>
-                          )}
-                          {acc.tierName && (
-                            <span className="rounded-md bg-[var(--bg-active)] px-1.5 py-0.5 text-[10.5px] text-[var(--ink-secondary)]">
-                              {acc.tierName}
-                            </span>
-                          )}
-                        </div>
-                        {acc.email && (
-                          <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--ink-muted)]">
-                            {acc.email}
+                  {/* Saved Accounts List (rendered only when snapshots exist — no dead empty dashed box) */}
+                  {accounts.length > 0 && (
+                    <div className="space-y-2">
+                      {accounts.map((acc) => (
+                        <div
+                          key={acc.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-3.5 py-2.5"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="truncate text-[13px] font-medium text-[var(--ink-primary)]">
+                                {acc.label}
+                              </span>
+                              {acc.active && (
+                                <span className="rounded-md bg-[var(--status-online-dot)]/15 px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--status-online-dot)]">
+                                  {m.fleet.activeAccountBadge}
+                                </span>
+                              )}
+                              {acc.tierName && (
+                                <span className="rounded-md bg-[var(--bg-active)] px-1.5 py-0.5 text-[10.5px] text-[var(--ink-secondary)]">
+                                  {acc.tierName}
+                                </span>
+                              )}
+                            </div>
+                            {acc.email && (
+                              <div className="mt-0.5 truncate text-[11px] text-[var(--ink-muted)]">
+                                {acc.email}
+                              </div>
+                            )}
                           </div>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        {!acc.active && (
-                          <button
-                            type="button"
-                            disabled={busyId === acc.id}
-                            onClick={() => void handleActivateAccount(acc.id)}
-                            className="gh-pressable rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-45"
-                          >
-                            {m.fleet.activateAccountBtn}
-                          </button>
-                        )}
+                          <div className="flex items-center gap-1.5">
+                            {!acc.active && (
+                              <button
+                                type="button"
+                                disabled={busyId === acc.id}
+                                onClick={() => void handleActivateAccount(acc.id)}
+                                className="gh-pressable rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-45"
+                              >
+                                {m.fleet.activateAccountBtn}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={busyId === acc.id}
+                              onClick={() => void handleDeleteAccount(acc.id)}
+                              aria-label={m.fleet.deleteAccountBtn}
+                              className="gh-pressable inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--border-subtle)] text-[var(--ink-muted)] hover:border-[var(--status-error)]/40 hover:text-[var(--status-error)]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Compact Inline Save Current Account Form */}
+                  <form
+                    onSubmit={(e) => void handleSnapshot(e)}
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/50 p-3 space-y-2"
+                  >
+                    <div className="text-[12px] font-medium text-[var(--ink-primary)]">
+                      {m.fleet.snapshotTitle}
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        value={accLabel}
+                        onChange={(e) => setAccLabel(e.target.value)}
+                        placeholder={m.fleet.accountLabelPlaceholder}
+                        className="min-w-0 flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 py-1.5 text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+                      />
+                      <input
+                        type="email"
+                        value={accEmail}
+                        onChange={(e) => setAccEmail(e.target.value)}
+                        placeholder={m.fleet.accountEmailPlaceholder}
+                        className="sm:w-44 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!accLabel.trim() || !keyringPresent || savingAcc}
+                        className="gh-pressable inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[var(--cta-fill)] px-3 py-1.5 text-[12px] font-medium text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)] disabled:opacity-45"
+                      >
+                        <KeyRound className="h-3.5 w-3.5" />
+                        <span>{savingAcc ? m.fleet.savingSnapshot : m.fleet.snapshotBtn}</span>
+                      </button>
+                    </div>
+                  </form>
+
+                  {/* Advanced Parallel Slot Provisioner — tucked cleanly in a collapsible disclosure */}
+                  <details className="group rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/40 px-3.5 py-2.5">
+                    <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-[12px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Terminal className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
+                        <span>{m.fleet.parallelSlotTitle}</span>
+                      </span>
+                      <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)] transition-transform duration-200 group-open:rotate-180" />
+                    </summary>
+                    <div className="mt-2.5 space-y-2 border-t border-[var(--border-subtle)] pt-2.5">
+                      <p className="text-[11.5px] text-[var(--ink-muted)]">
+                        {m.fleet.parallelSlotDesc}
+                      </p>
+                      <div className="flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2">
+                        <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[11px] text-[var(--ink-secondary)]">
+                          {PARALLEL_SLOT_CMD}
+                        </code>
                         <button
                           type="button"
-                          disabled={busyId === acc.id}
-                          onClick={() => void handleDeleteAccount(acc.id)}
-                          aria-label={m.fleet.deleteAccountBtn}
-                          className="gh-pressable inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--border-subtle)] text-[var(--ink-muted)] hover:border-[var(--status-error)]/40 hover:text-[var(--status-error)]"
+                          onClick={handleCopyCmd}
+                          className="gh-pressable inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          {copiedCmd ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                          <span>{copiedCmd ? m.common.copied : m.fleet.copyCmd}</span>
                         </button>
                       </div>
                     </div>
-                  ))
-                )}
-              </div>
-
-              {/* Parallel Multi-Account Slot Provisioner snippet */}
-              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/50 p-3.5 space-y-2">
-                <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--ink-primary)]">
-                  <Terminal className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
-                  <span>{m.fleet.parallelSlotTitle}</span>
-                </div>
-                <p className="text-[11.5px] text-[var(--ink-muted)]">{m.fleet.parallelSlotDesc}</p>
-                <div className="flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2">
-                  <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[11px] text-[var(--ink-secondary)]">
-                    {PARALLEL_SLOT_CMD}
-                  </code>
-                  <button
-                    type="button"
-                    onClick={handleCopyCmd}
-                    className="gh-pressable inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
-                  >
-                    {copiedCmd ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                    <span>{copiedCmd ? m.common.copied : m.fleet.copyCmd}</span>
-                  </button>
-                </div>
-              </div>
+                  </details>
                 </>
               )}
             </>

@@ -689,7 +689,7 @@ export const vi: Messages = {
     snapshotTitle: 'Lưu tài khoản Antigravity hiện tại để chuyển nhanh',
     snapshotDesc: 'Sao lưu phiên đăng nhập hiện tại trên máy để bạn chuyển qua lại giữa nhiều tài khoản Google trong 1 chạm.',
     accountLabelPlaceholder: 'Tên tài khoản (VD: Google Pro #1)',
-    accountEmailPlaceholder: 'Email gợi nhớ (không bắt buộc)',
+    accountEmailPlaceholder: 'Email (tuỳ chọn)',
     snapshotBtn: 'Lưu tài khoản',
     savingSnapshot: 'Đang lưu...',
     activeAccountBadge: 'Đang dùng',
