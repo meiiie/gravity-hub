@@ -1,17 +1,17 @@
 <#
 .SYNOPSIS
-    1-line installer for GravityHub on a second Windows laptop/PC (Peer Node).
+    1-line installer for NekoHub on a second Windows laptop/PC (Peer Node).
 .DESCRIPTION
-    Downloads the latest prebuilt gravity-hub.exe from GitHub Releases, configures
+    Downloads the latest prebuilt NekoHub binary from GitHub Releases, configures
     background auto-start bound to 0.0.0.0:7420 (accessible over Wi-Fi LAN or Tailscale),
-    and prints + copies the ready-to-paste Pair URL for Laptop #1's Fleet panel.
+    and prints + copies the ready-to-paste Pair URL for Laptop #1's Devices panel.
 .EXAMPLE
-    irm https://raw.githubusercontent.com/meiiie/gravity-hub/main/tools/install-peer.ps1 | iex
+    irm https://raw.githubusercontent.com/meiiie/neko-hub/main/tools/install-peer.ps1 | iex
 #>
 param(
     [int]$Port = 7420,
     [string]$Label = $env:COMPUTERNAME,
-    [string]$Repo = "meiiie/gravity-hub",
+    [string]$Repo = "meiiie/neko-hub",
     [string]$DownloadUrl = ""
 )
 
@@ -27,7 +27,7 @@ $TokenPath = Join-Path $HubRoot "auth.token"
 New-Item -ItemType Directory -Force -Path $BinDir, $LogDir | Out-Null
 
 Write-Host ""
-Write-Host "=== GravityHub Peer Installer (Laptop #2) ===" -ForegroundColor Cyan
+Write-Host "=== NekoHub Peer Installer (Laptop #2) ===" -ForegroundColor Cyan
 Write-Host "Install folder : $HubRoot"
 Write-Host "Node label     : $Label"
 Write-Host "Bind address   : 0.0.0.0:$Port"

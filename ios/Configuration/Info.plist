@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key><string>vi</string>
-    <key>CFBundleDisplayName</key><string>GravityHub</string>
+    <key>CFBundleDisplayName</key><string>NekoHub</string>
     <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
     <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
@@ -12,9 +12,9 @@
     <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
     <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
     <key>LSRequiresIPhoneOS</key><true/>
-    <key>NSCameraUsageDescription</key><string>Dùng camera để quét mã QR ghép nối từ GravityHub trên máy tính.</string>
-    <key>NSLocalNetworkUsageDescription</key><string>Kết nối tới máy chủ GravityHub trên mạng Wi-Fi nội bộ của bạn.</string>
-    <key>NSPhotoLibraryUsageDescription</key><string>Chọn ảnh từ thư viện để gửi kèm trong cuộc hội thoại Antigravity.</string>
+    <key>NSCameraUsageDescription</key><string>Dùng camera để quét mã QR ghép nối từ NekoHub trên máy tính.</string>
+    <key>NSLocalNetworkUsageDescription</key><string>Kết nối tới máy chủ NekoHub trên mạng Wi-Fi nội bộ của bạn.</string>
+    <key>NSPhotoLibraryUsageDescription</key><string>Chọn ảnh từ thư viện để gửi kèm trong cuộc hội thoại NekoHub.</string>
     <key>NSAppTransportSecurity</key>
     <dict>
         <key>NSAllowsLocalNetworking</key><true/>

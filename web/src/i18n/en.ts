@@ -23,7 +23,7 @@ export const en: Messages = {
     sessionsCount: (n) => `${n} ${n === 1 ? 'conversation' : 'conversations'}`,
   },
   pairing: {
-    connecting: 'Connecting to GravityHub...',
+    connecting: 'Connecting to NekoHub...',
     subtitle: 'Paste a pairing link or access token from your computer',
     placeholder: 'Paste link or access token...',
     connect: 'Connect',
@@ -31,7 +31,7 @@ export const en: Messages = {
     invalidToken: 'Invalid access token',
   },
   sidebar: {
-    homeTitle: 'GravityHub Home',
+    homeTitle: 'NekoHub Home',
     hideSidebar: 'Hide sidebar',
     hideSidebarTitle: 'Hide sidebar (Ctrl+B)',
     showSidebar: 'Show sidebar',
@@ -272,7 +272,7 @@ export const en: Messages = {
     noPromptsMatch: (q) => `No prompts match "${q}".`,
     originApp: 'Antigravity App',
     originCli: 'Antigravity CLI',
-    originAcp: 'GravityHub',
+    originAcp: 'NekoHub',
     hubTitle: 'Workspace',
     backToHub: 'Overview',
     newTabAria: 'Open new tab or overview',
@@ -376,7 +376,7 @@ export const en: Messages = {
       intro: 'Default permission mode applied to new conversations.',
     },
     remote: {
-      iosCardTitle: 'GravityHub for iOS',
+      iosCardTitle: 'NekoHub for iOS',
       iosCardDesc: 'Connect via USB and install the native app directly on iPhone.',
       openIosInstaller: 'Open iOS Installer',
       qrCardTitle: 'QR Code Pairing',
@@ -499,7 +499,7 @@ export const en: Messages = {
     httpsChip: 'HTTPS (4G/Wi-Fi)',
     lanChip: (host) => `Local Wi-Fi (${host})`,
     copyPairLink: 'Copy pair link',
-    qrHintHttps: 'Open GravityHub on iPhone and scan this QR code.',
+    qrHintHttps: 'Open NekoHub on iPhone and scan this QR code.',
     qrHintLan: 'Scan on the same Wi-Fi, or paste an HTTPS URL for 4G/5G access.',
     localhostWarnBefore: 'Address',
     localhostWarnMid: 'only works on this computer. Pick Local Wi-Fi or paste an HTTPS URL from',
@@ -510,7 +510,7 @@ export const en: Messages = {
   },
   iosInstaller: {
     uploadError: 'Failed to upload .ipa package.',
-    fetchGithubError: 'Could not download GravityHub.ipa from GitHub.',
+    fetchGithubError: 'Could not download NekoHub.ipa from GitHub.',
     devModeError: 'Could not reveal Developer Mode on device.',
     startError: 'Could not start installation.',
     twoFactorError: 'Two-factor verification failed.',
@@ -519,14 +519,14 @@ export const en: Messages = {
     resendCode: 'Resend code',
     sendTrustedDevices: 'Send to trusted devices',
     doneTitle: (ver, device) =>
-      `GravityHub${ver ? ` v${ver}` : ''} is ready on ${device}.`,
+      `NekoHub${ver ? ` v${ver}` : ''} is ready on ${device}.`,
     doneStepTrust:
       'On iPhone: Settings → General → VPN & Device Management → pick your Apple ID → Trust.',
     doneStepDevMode:
       'Enable Settings → Privacy & Security → Developer Mode (already revealed on device).',
-    doneStepScan: 'Open GravityHub on iPhone and scan the QR code below:',
+    doneStepScan: 'Open NekoHub on iPhone and scan the QR code below:',
     scanQrNow: 'Scan QR to connect',
-    scanQrDesc: 'Tap Scan QR inside the newly installed GravityHub app.',
+    scanQrDesc: 'Tap Scan QR inside the newly installed NekoHub app.',
     enlargeQr: 'Enlarge QR / switch network →',
     installAnother: 'Reinstall / Another device',
     step1Title: 'Connect iPhone / iPad via USB',
@@ -544,7 +544,7 @@ export const en: Messages = {
     openMsStore: 'Open Microsoft Store',
     downloadItunes: 'Download iTunes',
     waitingUsb: 'Waiting for iPhone/iPad over USB (unlock to detect automatically)...',
-    step2Title: 'GravityHub.ipa Package',
+    step2Title: 'NekoHub.ipa Package',
     changeFile: 'Change file',
     chooseIpa: 'Choose .ipa',
     fetchLatest: 'Fetch latest',
@@ -572,7 +572,7 @@ export const en: Messages = {
     savingAccount: 'Signing in with Apple...',
     installing: 'Installing...',
     updateBtn: 'Renew 7-day / Update on iPhone',
-    installBtn: 'Install GravityHub on iPhone',
+    installBtn: 'Install NekoHub on iPhone',
     reenterPasswordBtn: 'Re-enter password',
     technicalDetails: 'Technical details',
     errorTitleInstall: 'Installation incomplete',
@@ -714,7 +714,7 @@ export const en: Messages = {
     remoteSessionBadge: (label) => `Running on ${label}`,
     twoLaptopTitle: '1-line installer for Laptop #2 (PowerShell)',
     twoLaptopDesc:
-      'Open PowerShell on Laptop #2 and run this command — it installs GravityHub and prints the Pair URL to paste above.',
+      'Open PowerShell on Laptop #2 and run this command — it installs NekoHub and prints the Pair URL to paste above.',
   },
   butler: {
     title: 'Butler',

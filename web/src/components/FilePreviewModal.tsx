@@ -38,6 +38,8 @@ export function FilePreviewModal({
   const [showRawMd, setShowRawMd] = useState(false);
   const [copiedPath, setCopiedPath] = useState(false);
   const [copiedContent, setCopiedContent] = useState(false);
+  const [imgZoomed, setImgZoomed] = useState(false);
+  const [imgLoaded, setImgLoaded] = useState(false);
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const highlightLineRef = useRef<HTMLDivElement | null>(null);
@@ -65,6 +67,8 @@ export function FilePreviewModal({
     setLoading(true);
     setError(null);
     setShowRawMd(false);
+    setImgZoomed(false);
+    setImgLoaded(false);
     setData(null);
 
     api
@@ -110,10 +114,93 @@ export function FilePreviewModal({
     filePath;
 
   const isMarkdownRendered = data?.kind === 'markdown' && !showRawMd;
+  const isImagePreview =
+    data?.kind === 'image' || /\.(png|jpe?g|webp|gif|avif|bmp)$/i.test(displayName);
+
+  // Full-bleed dark-cinema zoomable lightbox for screenshots & images (zero cramped white sheet on iPhone!)
+  if (isImagePreview && !error) {
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={displayName}
+        data-file-preview-modal
+        data-image-cinema-viewer
+        onClick={onClose}
+        className="gh-backdrop-in fixed inset-0 z-50 flex flex-col bg-black/92 backdrop-blur-md select-none"
+      >
+        {/* Safe-area floating top pill bar */}
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="flex shrink-0 items-center justify-between gap-2 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5"
+        >
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[13px] font-medium text-white/92">{displayName}</div>
+            {data && (
+              <div className="text-[11px] font-mono tabular-nums text-white/55">
+                {formatBytes(data.sizeBytes)} · {imgZoomed ? '200%' : '100%'}
+              </div>
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {data?.streamUrl && (
+              <a
+                href={data.streamUrl}
+                download={data.fileName}
+                title={m.filePreview.download}
+                aria-label={m.filePreview.download}
+                className="gh-pressable inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/12 text-white/90 hover:bg-white/20"
+              >
+                <Download className="h-4 w-4" />
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={m.common.close}
+              className="gh-pressable inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/14 text-white hover:bg-white/24"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Zoomable image stage */}
+        <div
+          className="relative flex min-h-0 flex-1 items-center justify-center overflow-auto p-3 sm:p-6 pb-[max(1rem,env(safe-area-inset-bottom))]"
+          onClick={onClose}
+        >
+          {loading || !data?.streamUrl ? (
+            <div className="flex items-center gap-2 text-[13px] text-white/70">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span>{m.filePreview.loading}</span>
+            </div>
+          ) : (
+            <img
+              src={data.streamUrl}
+              alt={data.fileName}
+              onLoad={() => setImgLoaded(true)}
+              onClick={(e) => {
+                e.stopPropagation();
+                setImgZoomed((z) => !z);
+              }}
+              className={`rounded-xl object-contain shadow-2xl transition-all duration-250 ease-[var(--ease-out-expo)] ${
+                imgLoaded ? 'opacity-100 scale-100' : 'opacity-0 scale-[0.96]'
+              } ${
+                imgZoomed
+                  ? 'max-h-none max-w-none w-[180vw] sm:w-auto sm:max-w-[1600px] cursor-zoom-out'
+                  : 'max-h-[82dvh] max-w-full cursor-zoom-in'
+              }`}
+            />
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[var(--bg-backdrop)] sm:p-4"
+      className="gh-backdrop-in fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[var(--bg-backdrop)] sm:p-4"
       onClick={onClose}
     >
       <div

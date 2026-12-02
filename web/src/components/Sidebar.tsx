@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BrandMark } from './BrandMark';
 import { Bookmark, Bot, FolderPlus, ListFilter, Plus, Search, X } from 'lucide-react';
 import { useDismissible } from '../hooks/useDismissible';
 import { useI18n } from '../i18n';
@@ -371,9 +372,10 @@ export const Sidebar = memo(function Sidebar({
           type="button"
           onClick={() => onOpenNewConversation()}
           title={m.sidebar.homeTitle}
-          className="gh-pressable-subtle mr-2 text-[15.5px] font-semibold tracking-[-0.025em] text-[var(--ink-primary)] hover:opacity-90"
+          className="gh-pressable-subtle mr-2 inline-flex items-center gap-2 text-[15.5px] font-semibold tracking-[-0.025em] text-[var(--ink-primary)] hover:opacity-90"
         >
-          GravityHub
+          <BrandMark size={21} />
+          <span>NekoHub</span>
         </button>
 
         <button

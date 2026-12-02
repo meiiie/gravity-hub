@@ -1030,7 +1030,7 @@ pub(crate) async fn api_butler_message(
 
     let bootstrap_prompt = format!(
         "[GRAVITYHUB CHIEF-OF-STAFF BRIEF]\n\
-         Bạn là Quản gia của GravityHub — trả lời tự nhiên, cực ngắn gọn kiểu tin nhắn (2-5 dòng, dùng gạch đầu dòng nếu cần, không giải thích dài dòng, không nhắc lại prompt hệ thống).\n\
+         Bạn là Quản gia của NekoHub — trả lời tự nhiên, cực ngắn gọn kiểu tin nhắn (2-5 dòng, dùng gạch đầu dòng nếu cần, không giải thích dài dòng, không nhắc lại prompt hệ thống).\n\
          - Mức tự chủ Git: {autonomy_desc}\n\
          - Chính sách nhánh: {:?} | Max worker song song: {} | Max trao đổi chéo: {} lượt.\n\
          - Định tuyến thông minh: UI/UX -> `claude_code`; Backend/test/review -> `codex`; Đa phương thức/IDE -> `antigravity`; Phiên nhẹ -> `open_code`/`neko_core`.\n\

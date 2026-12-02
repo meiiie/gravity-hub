@@ -19,7 +19,7 @@ struct QRScannerSheet: View {
                     Text("Cần quyền Camera để quét mã QR")
                         .font(.headline)
                         .foregroundStyle(.white)
-                    Text("Vào Cài đặt iPhone → GravityHub → bật Camera rồi thử lại.")
+                    Text("Vào Cài đặt iPhone → NekoHub → bật Camera rồi thử lại.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -46,7 +46,7 @@ struct QRScannerSheet: View {
 
                 VStack {
                     HStack {
-                        Text("Quét mã QR từ GravityHub")
+                        Text("Quét mã QR từ NekoHub")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.white)
                         Spacer()
@@ -68,7 +68,7 @@ struct QRScannerSheet: View {
 
                     Spacer()
 
-                    Text("Mở GravityHub trên máy tính → nút máy chủ góc dưới trái → Mã QR")
+                    Text("Mở NekoHub trên máy tính → nút máy chủ góc dưới trái → Mã QR")
                         .font(.footnote)
                         .foregroundStyle(Color.white.opacity(0.85))
                         .multilineTextAlignment(.center)

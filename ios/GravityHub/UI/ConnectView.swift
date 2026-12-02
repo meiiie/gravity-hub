@@ -115,7 +115,7 @@ struct ConnectView: View {
                     .font(.system(size: 24, weight: .bold))
                     .foregroundStyle(.white)
             }
-            Text("GravityHub Fleet")
+            Text("NekoHub")
                 .font(.title2.weight(.semibold))
                 .foregroundStyle(.white)
             Text("Chuyển nhanh giữa nhiều máy tính & tài khoản (<50ms với Warm Pool)")

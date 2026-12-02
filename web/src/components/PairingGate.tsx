@@ -86,7 +86,7 @@ export function PairingGate({ onAuthenticated }: { onAuthenticated: () => void }
           </div>
           <div className="min-w-0">
             <h1 className="text-[15.5px] font-semibold tracking-tight text-[var(--ink-primary)]">
-              GravityHub
+              NekoHub
             </h1>
             <p className="text-[12px] leading-snug text-[var(--ink-muted)]">
               {m.pairing.subtitle}

@@ -1,13 +1,13 @@
 // Minimal network-first Service Worker enabling full Android/iOS PWA installability
 // without ever caching authenticated API or WebSocket traffic.
-const CACHE_NAME = 'gravityhub-shell-v2';
+const CACHE_NAME = 'nekohub-shell-v3';
 const OFFLINE_HTML = `<!doctype html>
 <html lang="vi">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
   <meta name="theme-color" content="#111114" />
-  <title>GravityHub: Mất kết nối</title>
+  <title>NekoHub: Mất kết nối</title>
   <style>
     body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#111114;color:#e4e4e7;font:14px/1.5 -apple-system,BlinkMacSystemFont,Inter,sans-serif;padding:24px;text-align:center}
     .card{max-width:340px;background:#16161b;border:1px solid #27272b;border-radius:16px;padding:24px}
@@ -19,7 +19,7 @@ const OFFLINE_HTML = `<!doctype html>
 <body>
   <div class="card">
     <h1>Không thể kết nối máy chủ</h1>
-    <p>Hãy kiểm tra Wi-Fi / 4G hoặc đảm bảo GravityHub trên máy tính đang chạy.</p>
+    <p>Hãy kiểm tra Wi-Fi / 4G hoặc đảm bảo NekoHub trên máy tính đang chạy.</p>
     <button onclick="location.reload()">Thử kết nối lại</button>
   </div>
 </body>

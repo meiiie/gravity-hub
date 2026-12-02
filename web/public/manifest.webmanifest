@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "GravityHub Remote Control",
-  "short_name": "GravityHub",
-  "description": "Điều khiển từ xa Google Antigravity trên máy tính và điện thoại",
+  "name": "NekoHub — Multi-AI Studio",
+  "short_name": "NekoHub",
+  "description": "Điều phối đa công cụ AI (Antigravity, Claude Code, Codex, OpenCode, Neko Core) và đa máy tính trên 1 màn hình",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

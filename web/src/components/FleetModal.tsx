@@ -40,7 +40,7 @@ const PARALLEL_SLOT_CMD =
   'powershell -ExecutionPolicy Bypass -File .\\tools\\add-account-slot.ps1 -SlotName acc2 -Port 7421 -Subdomain hub2.holilihu.online';
 
 const PEER_INSTALL_CMD =
-  'irm https://raw.githubusercontent.com/meiiie/gravity-hub/main/tools/install-peer.ps1 | iex';
+  'irm https://raw.githubusercontent.com/meiiie/neko-hub/main/tools/install-peer.ps1 | iex';
 
 export function FleetModal({
   open,
@@ -115,6 +115,21 @@ export function FleetModal({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [copiedCmd, setCopiedCmd] = useState(false);
   const [copiedPeerCmd, setCopiedPeerCmd] = useState(false);
+  const [copiedSelfLink, setCopiedSelfLink] = useState(false);
+
+  const handleCopySelfPairUrl = async () => {
+    try {
+      const pairing = await api.pairInfo();
+      const base = pairing.publicOrigin || pairing.lanOrigin || window.location.origin;
+      const url = `${base.replace(/\/$/, '')}/#token=${pairing.token}`;
+      await copyTextUniversal(url);
+      setCopiedSelfLink(true);
+      onToast?.(m.mobilePair.copyPairLink, 'info');
+      window.setTimeout(() => setCopiedSelfLink(false), 1800);
+    } catch (err) {
+      onToast?.(err instanceof Error ? err.message : 'Failed to copy pair link', 'error');
+    }
+  };
 
   // Hydrate initial modal state instantaneously when parent health/accounts arrive asynchronously
   useEffect(() => {
@@ -197,12 +212,13 @@ export function FleetModal({
 
   if (!open) return null;
 
-  const handleTestPeer = async () => {
-    if (!pairUrl.trim() || testingPeer) return;
+  const handleTestPeer = async (explicitUrl?: string) => {
+    const candidate = (explicitUrl ?? pairUrl).trim();
+    if (!candidate || testingPeer) return;
     setTestingPeer(true);
     setPeerTestResult(null);
     try {
-      const res = await api.fleetTestPeer({ pairUrl: pairUrl.trim() });
+      const res = await api.fleetTestPeer({ pairUrl: candidate });
       if (!peerLabel.trim() && res.label) {
         setPeerLabel(res.label);
       }
@@ -402,7 +418,21 @@ export function FleetModal({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            {!node.isSelf && (
+            {node.isSelf ? (
+              <button
+                type="button"
+                data-copy-self-pair-url
+                onClick={() => void handleCopySelfPairUrl()}
+                className="gh-pressable inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
+              >
+                {copiedSelfLink ? (
+                  <Check className="h-3 w-3 text-[var(--status-online-dot)]" />
+                ) : (
+                  <Copy className="h-3 w-3" />
+                )}
+                <span>{copiedSelfLink ? m.common.copied : m.mobilePair.copyPairLink}</span>
+              </button>
+            ) : (
               <>
                 <a
                   href={node.origin}
@@ -589,7 +619,13 @@ export function FleetModal({
                 <input
                   type="text"
                   value={pairUrl}
-                  onChange={(e) => setPairUrl(e.target.value)}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setPairUrl(v);
+                    if (/^https?:\/\/.+#token=\S+/i.test(v.trim())) {
+                      void handleTestPeer(v.trim());
+                    }
+                  }}
                   placeholder={m.fleet.pairUrlPlaceholder}
                   className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-[13px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
                 />

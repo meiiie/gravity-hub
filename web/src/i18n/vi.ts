@@ -23,7 +23,7 @@ export const vi: Messages = {
     sessionsCount: (n) => `${n} hội thoại`,
   },
   pairing: {
-    connecting: 'Đang kết nối GravityHub...',
+    connecting: 'Đang kết nối NekoHub...',
     subtitle: 'Dán liên kết ghép nối hoặc mã truy cập từ máy tính',
     placeholder: 'Dán liên kết hoặc mã truy cập...',
     connect: 'Kết nối',
@@ -31,7 +31,7 @@ export const vi: Messages = {
     invalidToken: 'Mã truy cập không hợp lệ',
   },
   sidebar: {
-    homeTitle: 'Trang chính GravityHub',
+    homeTitle: 'Trang chính NekoHub',
     hideSidebar: 'Ẩn thanh bên',
     hideSidebarTitle: 'Ẩn thanh bên (Ctrl+B)',
     showSidebar: 'Hiện thanh bên',
@@ -272,7 +272,7 @@ export const vi: Messages = {
     noPromptsMatch: (q) => `Không có lượt hỏi khớp "${q}".`,
     originApp: 'Antigravity App',
     originCli: 'Antigravity CLI',
-    originAcp: 'GravityHub',
+    originAcp: 'NekoHub',
     hubTitle: 'Không gian làm việc',
     backToHub: 'Tổng quan',
     newTabAria: 'Mở tab mới hoặc quay về tổng quan',
@@ -499,7 +499,7 @@ export const vi: Messages = {
     httpsChip: 'HTTPS (4G/Wi-Fi)',
     lanChip: (host) => `Wi-Fi nội bộ (${host})`,
     copyPairLink: 'Chép liên kết ghép nối',
-    qrHintHttps: 'Mở ứng dụng GravityHub trên iPhone và quét mã này.',
+    qrHintHttps: 'Mở ứng dụng NekoHub trên iPhone và quét mã này.',
     qrHintLan: 'Kết nối chung Wi-Fi để quét, hoặc dán địa chỉ HTTPS để dùng qua 4G/5G.',
     localhostWarnBefore: 'Địa chỉ',
     localhostWarnMid: 'chỉ mở được trên máy tính này. Chọn Wi-Fi nội bộ hoặc dán địa chỉ HTTPS từ',
@@ -510,7 +510,7 @@ export const vi: Messages = {
   },
   iosInstaller: {
     uploadError: 'Không tải được tệp .ipa lên.',
-    fetchGithubError: 'Không tải được GravityHub.ipa từ GitHub.',
+    fetchGithubError: 'Không tải được NekoHub.ipa từ GitHub.',
     devModeError: 'Không gửi được lệnh mở Chế độ nhà phát triển.',
     startError: 'Không thể bắt đầu cài đặt.',
     twoFactorError: 'Xác thực 2 lớp thất bại.',
@@ -519,12 +519,12 @@ export const vi: Messages = {
     resendCode: 'Gửi lại mã',
     sendTrustedDevices: 'Gửi tới thiết bị tin cậy',
     doneTitle: (ver, device) =>
-      `GravityHub${ver ? ` v${ver}` : ''} đã sẵn sàng trên ${device}.`,
+      `NekoHub${ver ? ` v${ver}` : ''} đã sẵn sàng trên ${device}.`,
     doneStepTrust:
       'Trên iPhone: Cài đặt → Cài đặt chung → Quản lý VPN & Thiết bị → chọn Apple ID → Tin cậy.',
     doneStepDevMode:
       'Gạt bật Cài đặt → Quyền riêng tư & Bảo mật → Chế độ nhà phát triển (đã hiện sẵn trên máy).',
-    doneStepScan: 'Mở GravityHub trên iPhone và quét mã QR ngay bên dưới:',
+    doneStepScan: 'Mở NekoHub trên iPhone và quét mã QR ngay bên dưới:',
     scanQrNow: 'Quét QR để kết nối',
     scanQrDesc: 'Bấm Quét mã QR ngay trong ứng dụng vừa cài.',
     enlargeQr: 'Phóng to mã QR / đổi mạng →',
@@ -544,7 +544,7 @@ export const vi: Messages = {
     openMsStore: 'Mở Microsoft Store',
     downloadItunes: 'Tải iTunes',
     waitingUsb: 'Đang chờ cắm cáp USB iPhone/iPad (tự nhận khi mở khóa)...',
-    step2Title: 'Gói cài GravityHub.ipa',
+    step2Title: 'Gói cài NekoHub.ipa',
     changeFile: 'Đổi tệp',
     chooseIpa: 'Chọn .ipa',
     fetchLatest: 'Tải mới nhất',
@@ -572,7 +572,7 @@ export const vi: Messages = {
     savingAccount: 'Đang đăng nhập Apple ID...',
     installing: 'Đang cài đặt...',
     updateBtn: 'Gia hạn 7 ngày / Cập nhật trên iPhone',
-    installBtn: 'Cài GravityHub lên iPhone',
+    installBtn: 'Cài NekoHub lên iPhone',
     reenterPasswordBtn: 'Nhập lại mật khẩu',
     technicalDetails: 'Chi tiết kỹ thuật',
     errorTitleInstall: 'Cài đặt chưa hoàn tất',
@@ -714,7 +714,7 @@ export const vi: Messages = {
     remoteSessionBadge: (label) => `Đang chạy trên ${label}`,
     twoLaptopTitle: 'Cài nhanh trên Laptop thứ 2 (1 dòng PowerShell)',
     twoLaptopDesc:
-      'Mở PowerShell trên Laptop #2 và dán lệnh dưới đây — máy sẽ tự cài GravityHub và in ra liên kết để dán vào khung phía trên.',
+      'Mở PowerShell trên Laptop #2 và dán lệnh dưới đây — máy sẽ tự cài NekoHub và in ra liên kết để dán vào khung phía trên.',
   },
   butler: {
     title: 'Quản gia',

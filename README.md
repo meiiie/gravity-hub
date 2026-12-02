@@ -1,6 +1,6 @@
-# GravityHub
+# NekoHub
 
-High-performance **Rust** local control plane and installable **Web / Mobile PWA** for remotely driving Google Antigravity (App & CLI via native ACP) with sub-millisecond relay latency, minimal memory footprint, and an extensible `AgentAdapter` architecture ready for Codex and Claude Code.
+High-performance **Rust** multi-harness AI control plane and installable **Web / iOS App** (`meiiie/neko-hub`) for orchestrating **Antigravity, Claude Code, Codex, OpenCode, and Neko Core** across multiple computers from a single calm screen — powered by an intelligent **Butler (Quản gia)**, scoped per-harness multi-account isolation, and 1-line Laptop #2 peer installation.
 
 - **Single native binary**: `8.54 MB` (`gravity-hub.exe` with code-split React 19 + Tailwind v4 PWA, offline `Inter` & `JetBrains Mono` fonts, 14-language syntax highlighter, and client-side QR pairing; **`15.39 MB` live idle RSS**)
 - **Zero `unsafe` Rust**: `#![forbid(unsafe_code)]` across all workspace crates, pre-extractor Axum `auth_middleware` (`401` on all unauthenticated routes)

@@ -275,6 +275,7 @@ pub fn parse_transcript_from_offset(
     let mut items = Vec::with_capacity((data.len() / 2048).max(16));
     let mut truncated_diff_steps = HashSet::new();
     let mut truncated_user_steps = HashSet::new();
+    let mut truncated_assistant_steps = HashSet::new();
     let mut pending_bg = PendingBgCalls::default();
     let session_id = extract_session_id_from_path(path);
 
@@ -291,6 +292,7 @@ pub fn parse_transcript_from_offset(
             &mut items,
             &mut truncated_diff_steps,
             &mut truncated_user_steps,
+            &mut truncated_assistant_steps,
             &mut pending_bg,
         );
     }
@@ -307,11 +309,14 @@ pub fn parse_transcript_from_offset(
             &mut items,
             &mut truncated_diff_steps,
             &mut truncated_user_steps,
+            &mut truncated_assistant_steps,
             &mut pending_bg,
         );
     }
 
-    if (!truncated_diff_steps.is_empty() || !truncated_user_steps.is_empty())
+    if (!truncated_diff_steps.is_empty()
+        || !truncated_user_steps.is_empty()
+        || !truncated_assistant_steps.is_empty())
         && let Some(parent) = path.parent()
     {
         let full_path = parent.join("transcript_full.jsonl");
@@ -320,6 +325,7 @@ pub fn parse_transcript_from_offset(
                 &full_path,
                 &truncated_diff_steps,
                 &truncated_user_steps,
+                &truncated_assistant_steps,
                 &mut items,
             );
         }
@@ -381,6 +387,7 @@ fn process_line_slice(
     items: &mut Vec<TimelineItem>,
     truncated_diff_steps: &mut HashSet<u64>,
     truncated_user_steps: &mut HashSet<u64>,
+    truncated_assistant_steps: &mut HashSet<u64>,
     pending_bg: &mut PendingBgCalls,
 ) {
     stats.next_offset += consumed;
@@ -412,6 +419,7 @@ fn process_line_slice(
                 items,
                 truncated_diff_steps,
                 truncated_user_steps,
+                truncated_assistant_steps,
                 pending_bg,
                 &mut stats.bg_delta,
             );
@@ -474,6 +482,7 @@ fn enrich_truncated_from_full(
     full_path: &Path,
     wanted_diff_steps: &HashSet<u64>,
     wanted_user_steps: &HashSet<u64>,
+    wanted_assistant_steps: &HashSet<u64>,
     items: &mut [TimelineItem],
 ) {
     let Ok(file) = File::open(full_path) else {
@@ -490,6 +499,7 @@ fn enrich_truncated_from_full(
     let mut line_buf = Vec::with_capacity(16 * 1024);
     let mut exact_stats: HashMap<(u64, usize), DiffStats> = HashMap::new();
     let mut exact_user_text: HashMap<u64, String> = HashMap::new();
+    let mut exact_assistant_text: HashMap<u64, String> = HashMap::new();
     let mut resolved_diff_steps = 0usize;
 
     loop {
@@ -505,7 +515,8 @@ fn enrich_truncated_from_full(
         };
         let need_diff = wanted_diff_steps.contains(&step);
         let need_user = wanted_user_steps.contains(&step);
-        if !need_diff && !need_user {
+        let need_asst = wanted_assistant_steps.contains(&step);
+        if !need_diff && !need_user && !need_asst {
             continue;
         }
         if let Ok(parsed) =
@@ -524,15 +535,22 @@ fn enrich_truncated_from_full(
             {
                 exact_user_text.insert(parsed.step_index, full_text);
             }
+            if need_asst
+                && let Some(full_text) = parsed.content.as_deref()
+                && !full_text.trim().is_empty()
+            {
+                exact_assistant_text.insert(parsed.step_index, full_text.to_string());
+            }
             if resolved_diff_steps >= wanted_diff_steps.len()
                 && exact_user_text.len() >= wanted_user_steps.len()
+                && exact_assistant_text.len() >= wanted_assistant_steps.len()
             {
                 break;
             }
         }
     }
 
-    if exact_stats.is_empty() && exact_user_text.is_empty() {
+    if exact_stats.is_empty() && exact_user_text.is_empty() && exact_assistant_text.is_empty() {
         return;
     }
 
@@ -552,17 +570,24 @@ fn enrich_truncated_from_full(
                     text.clone_from(full);
                 }
             }
+            TimelineItemKind::AssistantMessage { text, .. } => {
+                if let Some(full) = exact_assistant_text.get(&item.step_index) {
+                    text.clone_from(full);
+                }
+            }
             _ => {}
         }
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn convert_record(
     raw: RawTranscriptLine<'_>,
     session_id: Option<&str>,
     out: &mut Vec<TimelineItem>,
     truncated_diff_steps: &mut HashSet<u64>,
     truncated_user_steps: &mut HashSet<u64>,
+    truncated_assistant_steps: &mut HashSet<u64>,
     pending_bg: &mut PendingBgCalls,
     bg_delta: &mut BackgroundTaskDelta,
 ) {
@@ -692,6 +717,11 @@ fn convert_record(
         if let Some(content) = raw.content
             && !content.trim().is_empty()
         {
+            if raw.truncated_fields.iter().any(|f| f.as_ref() == "content")
+                || content.contains("<truncated ")
+            {
+                truncated_assistant_steps.insert(step);
+            }
             if !had_tool_calls {
                 bg_delta.last_record_ended_turn = Some(true);
             }
@@ -1187,5 +1217,41 @@ mod tests {
                 .snapshot_live(now + Duration::seconds(45), false, None)
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn enriches_truncated_assistant_message_from_sibling_full_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let compact = dir.path().join("transcript.jsonl");
+        let full = dir.path().join("transcript_full.jsonl");
+
+        std::fs::write(
+            &compact,
+            concat!(
+                r#"{"step_index":7,"source":"MODEL","type":"PLANNER_RESPONSE","created_at":"2026-12-02T04:00:00Z","#,
+                r#""content":"Start of long report...\n<truncated 2279 bytes>\nEnd of report","truncated_fields":["content"]}"#,
+                "\n"
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            &full,
+            concat!(
+                r#"{"step_index":7,"source":"MODEL","type":"PLANNER_RESPONSE","created_at":"2026-12-02T04:00:00Z","#,
+                r#""content":"Start of long report...\nComplete middle paragraph with all details.\nEnd of report"}"#,
+                "\n"
+            ),
+        )
+        .unwrap();
+
+        let chunk = parse_transcript_from_offset(&compact, 0).unwrap();
+        assert_eq!(chunk.items.len(), 1);
+        match &chunk.items[0].payload {
+            TimelineItemKind::AssistantMessage { text, .. } => {
+                assert!(!text.contains("<truncated"));
+                assert!(text.contains("Complete middle paragraph with all details."));
+            }
+            other => panic!("expected AssistantMessage, got {other:?}"),
+        }
     }
 }

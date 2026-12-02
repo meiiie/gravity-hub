@@ -1,46 +1,61 @@
-import { useId } from 'react';
-
 /**
- * Precision geometric GravityHub emblem with dual-stop metallic fill and crisp top-rim specular edge.
- * Uses React `useId()` so duplicate responsive mounts never collide on gradient IDs.
+ * Authentic Neko Peek emblem (from Neko Family v1 brand system) for NekoHub.
+ * Adapts tail graphite luminance automatically across Obsidian Dark and Paper Light,
+ * with a subtle alive eye-blink micro-interaction on hover.
  */
-export function BrandMark({ size = 20, subtle = false }: { size?: number; subtle?: boolean }) {
-  const uid = useId();
-  const fillId = `gh-brand-fill-${uid}`;
-  const rimId = `gh-brand-rim-${uid}`;
-  const d =
-    'M24 7.5C20.2 7.5 17.8 11.4 15.1 18.8L8.2 38.2C7.4 40.3 9.7 42.1 11.7 40.8C15.5 38.3 19.6 33.4 24 33.4C28.4 33.4 32.5 38.3 36.3 40.8C38.3 42.1 40.6 40.3 39.8 38.2L32.9 18.8C30.2 11.4 27.8 7.5 24 7.5Z';
-
+export function BrandMark({
+  size = 24,
+  subtle = false,
+  className = '',
+}: {
+  size?: number;
+  subtle?: boolean;
+  className?: string;
+}) {
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 48 48"
+      viewBox="0 0 256 256"
       fill="none"
-      aria-hidden="true"
-      className="shrink-0 transition-transform duration-300 ease-[var(--ease-out-expo)]"
+      role="img"
+      aria-label="NekoHub"
+      className={`neko-mark shrink-0 select-none transition-transform duration-300 ease-[var(--ease-out-expo)] ${
+        subtle ? 'opacity-95' : ''
+      } ${className}`}
     >
-      <defs>
-        <linearGradient id={fillId} x1="24" y1="6" x2="24" y2="42" gradientUnits="userSpaceOnUse">
-          {subtle ? (
-            <>
-              <stop offset="0%" stopColor="currentColor" stopOpacity="0.48" />
-              <stop offset="55%" stopColor="currentColor" stopOpacity="0.24" />
-              <stop offset="100%" stopColor="currentColor" stopOpacity="0.12" />
-            </>
-          ) : (
-            <>
-              <stop offset="0%" stopColor="currentColor" stopOpacity="0.98" />
-              <stop offset="100%" stopColor="currentColor" stopOpacity="0.58" />
-            </>
-          )}
-        </linearGradient>
-        <linearGradient id={rimId} x1="24" y1="7" x2="24" y2="41" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="currentColor" stopOpacity={subtle ? '0.32' : '0.45'} />
-          <stop offset="100%" stopColor="currentColor" stopOpacity="0.04" />
-        </linearGradient>
-      </defs>
-      <path d={d} fill={`url(#${fillId})`} stroke={`url(#${rimId})`} strokeWidth="0.85" />
+      {/* Back curled tail silhouette */}
+      <path
+        fill="var(--neko-tail-back, #666363)"
+        d="M28 148C20 104 43 70 82 57c38-13 91-10 125 16 28 22 37 60 25 94-14 42-53 62-105 61-54-1-91-30-99-80Z"
+      />
+      {/* Warm ivory Neko head & ears */}
+      <path
+        fill="var(--neko-head, #F5F0E6)"
+        d="M61 133c-7-22-6-53 1-77 5-18 18-25 34-15 21-11 49-14 76-8 10-18 28-18 37 1 10 21 12 52 4 78-8 26-36 42-72 43-36 1-70-7-80-22Z"
+      />
+      {/* Front curled tail wrap */}
+      <path
+        fill="var(--neko-tail-front, #858080)"
+        d="M31 136c31 23 72 38 117 41 33 2 61-7 84-29 3 24-7 47-29 62-23 16-59 22-100 16-43-6-71-31-77-63-2-10 0-19 5-27Z"
+      />
+      {/* Eyes */}
+      <ellipse
+        className="neko-eye"
+        cx="111"
+        cy="103"
+        rx="10"
+        ry="15"
+        fill="var(--neko-eye, #2A2928)"
+      />
+      <ellipse
+        className="neko-eye"
+        cx="157"
+        cy="100"
+        rx="10"
+        ry="15"
+        fill="var(--neko-eye, #2A2928)"
+      />
     </svg>
   );
 }

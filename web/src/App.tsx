@@ -296,6 +296,11 @@ export default function App() {
     const onOpenLocalFile = (ev: Event) => {
       const href = (ev as CustomEvent<{ href?: string }>).detail?.href;
       if (!href) return;
+      const isImage = /\.(png|jpe?g|webp|gif|avif|bmp)(?:#.*)?$/i.test(href);
+      if (isImage) {
+        setPreviewFilePath(href);
+        return;
+      }
       if (activeView === 'session') {
         handleOpenFileTab(href);
       } else {
@@ -653,6 +658,22 @@ export default function App() {
     }
     return [...localTagged, ...remoteTagged];
   }, [projects, fleetNodes, health?.nodeLabel, health?.hostname, m.fleet.thisDevice]);
+
+  const sessionSummaryById = useMemo(() => {
+    const map = new Map<string, import('./types').SessionSummary>();
+    for (const g of mergedProjects) {
+      for (const s of g.sessions) {
+        map.set(s.id, s);
+      }
+    }
+    return map;
+  }, [mergedProjects]);
+
+  const activeTopSummary = useMemo(() => {
+    if (activeView !== 'session') return null;
+    if (detail?.summary && detail.summary.id === activeSessionId) return detail.summary;
+    return activeSessionId ? sessionSummaryById.get(activeSessionId) ?? detail?.summary ?? null : null;
+  }, [activeView, detail?.summary, activeSessionId, sessionSummaryById]);
 
   const sessionNodeMap = useMemo(() => {
     const map = new Map<string, { nodeId: string; nodeLabel: string }>();
@@ -1871,7 +1892,7 @@ export default function App() {
       >
         <TopBar
           activeView={activeView}
-          summary={detail?.summary ?? null}
+          summary={activeTopSummary}
           activeNodeLabel={activeRemoteNodeLabel}
           userDisplayName={health?.userDisplayName}
           changedFilesCount={fileChanges.length}
@@ -1950,8 +1971,14 @@ export default function App() {
             onTouchMove={handleTimelineTouchMove}
             onTouchEnd={handleTimelineTouchEnd}
             onScroll={onCanvasScroll}
-            className="gh-scroll-canvas relative flex-1 overflow-y-auto px-5 sm:px-6 pt-5 pb-4 md:rounded-t-[12px]"
+            className="gh-scroll-canvas relative flex-1 overflow-x-hidden overflow-y-auto px-5 sm:px-6 pt-5 pb-4 md:rounded-t-[12px]"
           >
+            <div
+              key={activeView}
+              className={`gh-view-enter w-full min-w-0 ${
+                activeView === 'new' || activeView === 'butler' ? 'h-full' : 'min-h-full'
+              }`}
+            >
             {activeView === 'new' ? (
               <NewConversationView
                 projects={projects}
@@ -2110,6 +2137,7 @@ export default function App() {
                 <div className="gh-scroll-anchor-none h-px" />
               </ErrorBoundary>
             )}
+            </div>
           </div>
 
           {activeView === 'session' && activeSessionId && (
