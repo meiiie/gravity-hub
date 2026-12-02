@@ -111,9 +111,10 @@ struct ConnectView: View {
                             .strokeBorder(borderColor, lineWidth: 1)
                     )
                     .frame(width: 60, height: 60)
-                Image(systemName: "arrowtriangle.up.fill")
-                    .font(.system(size: 24, weight: .bold))
-                    .foregroundStyle(.white)
+                Image("LaunchMark")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 44, height: 44)
             }
             Text("NekoHub")
                 .font(.title2.weight(.semibold))

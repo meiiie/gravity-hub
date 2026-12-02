@@ -9,7 +9,7 @@ enum HubAuthError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unreachable(let host):
-            return "Không kết nối được tới \(host). Hãy kiểm tra GravityHub trên máy tính đang chạy và cùng Wi-Fi hoặc Tunnel còn mở."
+            return "Không kết nối được tới \(host). Hãy kiểm tra NekoHub trên máy tính đang chạy và cùng Wi-Fi hoặc Tunnel còn mở."
         case .invalidToken:
             return "Mã ghép nối không hợp lệ hoặc đã thay đổi. Hãy quét lại mã QR mới."
         case .serverError(let code):

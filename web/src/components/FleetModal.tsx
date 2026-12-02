@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../api';
+import { HARNESS_ACCENT_CLASS, HarnessIcon } from './HarnessIcon';
 import { useI18n } from '../i18n';
 import { copyTextUniversal } from '../lib/nativeBridge';
 import type {
@@ -483,12 +484,14 @@ export function FleetModal({
               <span
                 key={prov.provider}
                 title={prov.binaryPath || prov.name}
-                className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/80 px-2 py-0.5 text-[10.5px] text-[var(--ink-secondary)]"
+                className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/80 px-2 py-0.5 text-[10.5px] text-[var(--ink-secondary)]"
               >
-                <span className="font-mono font-semibold text-[var(--ink-primary)]">
-                  {prov.badge}
-                </span>
-                <span>{prov.name}</span>
+                <HarnessIcon
+                  provider={prov.provider}
+                  size={12}
+                  className={HARNESS_ACCENT_CLASS[prov.provider]}
+                />
+                <span className="font-medium text-[var(--ink-primary)]">{prov.name}</span>
                 {prov.version && (
                   <span className="font-mono text-[10px] text-[var(--ink-muted)]">
                     {prov.version.split(' ')[0]}
@@ -807,9 +810,11 @@ export function FleetModal({
                           : 'border-transparent text-[var(--ink-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]'
                       }`}
                     >
-                      <span className="font-mono text-[10px] text-[var(--ink-muted)]">
-                        {ht.badge}
-                      </span>
+                      <HarnessIcon
+                        provider={ht.id}
+                        size={13}
+                        className={active ? HARNESS_ACCENT_CLASS[ht.id] : 'text-[var(--ink-muted)]'}
+                      />
                       <span>{ht.label}</span>
                       <span className="text-[11px] font-semibold tabular-nums text-[var(--ink-muted)]">
                         {count}

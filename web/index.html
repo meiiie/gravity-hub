@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
     <meta name="theme-color" content="#111114" />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -17,9 +17,26 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <title>NekoHub</title>
+    <style>
+      html,body{margin:0;background:#111114;color:#f3f3f6}
+      @media (prefers-color-scheme:light){html:not([data-theme="dark"]),html:not([data-theme="dark"]) body{background:#f6f6f8;color:#111114}}
+      .nk-boot{min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;font-family:-apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif}
+      .nk-boot-label{font-size:13px;font-weight:500;letter-spacing:-0.01em;opacity:.55}
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="nk-boot" aria-label="NekoHub loading">
+        <svg width="52" height="52" viewBox="0 0 256 256" fill="none" role="img" aria-hidden="true">
+          <path fill="#666363" d="M28 148C20 104 43 70 82 57c38-13 91-10 125 16 28 22 37 60 25 94-14 42-53 62-105 61-54-1-91-30-99-80Z"/>
+          <path fill="#F5F0E6" d="M61 133c-7-22-6-53 1-77 5-18 18-25 34-15 21-11 49-14 76-8 10-18 28-18 37 1 10 21 12 52 4 78-8 26-36 42-72 43-36 1-70-7-80-22Z"/>
+          <path fill="#858080" d="M31 136c31 23 72 38 117 41 33 2 61-7 84-29 3 24-7 47-29 62-23 16-59 22-100 16-43-6-71-31-77-63-2-10 0-19 5-27Z"/>
+          <ellipse cx="111" cy="103" rx="10" ry="15" fill="#2A2928"/>
+          <ellipse cx="157" cy="100" rx="10" ry="15" fill="#2A2928"/>
+        </svg>
+        <span class="nk-boot-label">NekoHub</span>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

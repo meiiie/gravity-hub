@@ -27,6 +27,7 @@ import type {
 } from '../types';
 import { BrandMark } from './BrandMark';
 import { Composer, type PendingImage } from './Composer';
+import { HARNESS_ACCENT_CLASS, HarnessIcon } from './HarnessIcon';
 import { StatusGlyph } from './StatusGlyph';
 
 const DEFAULT_EFFORT_CHOICES = [
@@ -620,9 +621,15 @@ export function NewConversationView({
                     : 'bg-[var(--ink-muted)]/40'
                 }`}
               />
-              <span className="hidden sm:inline font-mono text-[10px] font-semibold text-[var(--ink-muted)]">
-                {activeProviderInfo?.badge ?? 'AI'}
-              </span>
+              <HarnessIcon
+                provider={selectedProvider}
+                size={14}
+                className={
+                  activeProviderInfo?.available
+                    ? HARNESS_ACCENT_CLASS[selectedProvider]
+                    : 'text-[var(--ink-muted)]/60'
+                }
+              />
               <span className="max-w-[96px] sm:max-w-[130px] truncate">
                 {activeProviderInfo?.name ?? selectedProvider}
               </span>
@@ -705,13 +712,17 @@ export function NewConversationView({
                           }`}
                         >
                           <span
-                            className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border font-mono text-[10.5px] font-semibold ${
+                            className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${
                               active
-                                ? 'border-[var(--border-strong)] bg-[var(--bg-canvas)] text-[var(--ink-primary)]'
-                                : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 text-[var(--ink-secondary)]'
+                                ? 'border-[var(--border-strong)] bg-[var(--bg-canvas)]'
+                                : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70'
+                            } ${
+                              prov.available
+                                ? HARNESS_ACCENT_CLASS[prov.provider]
+                                : 'text-[var(--ink-muted)]/45'
                             }`}
                           >
-                            {prov.badge}
+                            <HarnessIcon provider={prov.provider} size={15} />
                           </span>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5">

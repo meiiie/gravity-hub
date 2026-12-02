@@ -5,12 +5,17 @@ import WebKit
 
 /// Hosts a warm pool of up to 3 WKWebView instances keyed by `HostProfile.id`
 /// so switching between PC accounts, Laptop, and VPS takes <50ms without reload.
+/// Hardened against iOS 17–27 WKWebView black-screen edge cases:
+/// - Non-blocking `WKHTTPCookieStore.setCookie` with 350ms deadline + Cookie header fallback
+/// - Automatic recovery on `webViewWebContentProcessDidTerminate`
+/// - Post-commit `didFail` and HTTP 5xx main-frame error surfacing
 struct HubWebView: UIViewRepresentable {
     let host: HostProfile
     let token: String?
     let reloadNonce: UUID
     let onOpenHostSwitcher: () -> Void
     let onThemeChanged: (String) -> Void
+    let onLoadingChanged: (Bool) -> Void
     let onLoadError: (String?) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -18,6 +23,7 @@ struct HubWebView: UIViewRepresentable {
             host: host,
             onOpenHostSwitcher: onOpenHostSwitcher,
             onThemeChanged: onThemeChanged,
+            onLoadingChanged: onLoadingChanged,
             onLoadError: onLoadError
         )
     }
@@ -35,6 +41,7 @@ struct HubWebView: UIViewRepresentable {
         context.coordinator.host = host
         context.coordinator.onOpenHostSwitcher = onOpenHostSwitcher
         context.coordinator.onThemeChanged = onThemeChanged
+        context.coordinator.onLoadingChanged = onLoadingChanged
         context.coordinator.onLoadError = onLoadError
         context.coordinator.container = container
         context.coordinator.activate(host: host, token: token, nonce: reloadNonce)
@@ -46,6 +53,7 @@ struct HubWebView: UIViewRepresentable {
         var host: HostProfile
         var onOpenHostSwitcher: () -> Void
         var onThemeChanged: (String) -> Void
+        var onLoadingChanged: (Bool) -> Void
         var onLoadError: (String?) -> Void
         weak var container: UIView?
 
@@ -53,17 +61,21 @@ struct HubWebView: UIViewRepresentable {
         private var lruOrder: [UUID] = []
         private var loadedOrigins: [UUID: String] = [:]
         private var loadedNonces: [UUID: UUID] = [:]
+        private var finishedHosts: Set<UUID> = []
         private var activeHostId: UUID?
+        private var activeTokens: [UUID: String] = [:]
 
         init(
             host: HostProfile,
             onOpenHostSwitcher: @escaping () -> Void,
             onThemeChanged: @escaping (String) -> Void,
+            onLoadingChanged: @escaping (Bool) -> Void,
             onLoadError: @escaping (String?) -> Void
         ) {
             self.host = host
             self.onOpenHostSwitcher = onOpenHostSwitcher
             self.onThemeChanged = onThemeChanged
+            self.onLoadingChanged = onLoadingChanged
             self.onLoadError = onLoadError
         }
 
@@ -71,6 +83,7 @@ struct HubWebView: UIViewRepresentable {
             guard let container else { return }
             let id = host.id
             activeHostId = id
+            if let token { activeTokens[id] = token }
 
             let webView: WKWebView
             let isNew: Bool
@@ -101,6 +114,8 @@ struct HubWebView: UIViewRepresentable {
                 }
                 loadedOrigins.removeValue(forKey: evicted)
                 loadedNonces.removeValue(forKey: evicted)
+                finishedHosts.remove(evicted)
+                activeTokens.removeValue(forKey: evicted)
             }
 
             for (vid, view) in pool {
@@ -112,9 +127,14 @@ struct HubWebView: UIViewRepresentable {
                 || loadedOrigins[id] != host.origin
                 || loadedNonces[id] != nonce
             if needsLoad {
+                finishedHosts.remove(id)
                 loadHost(host, token: token, nonce: nonce, into: webView)
             } else {
-                onLoadError(nil)
+                let stillLoading = !finishedHosts.contains(id)
+                DispatchQueue.main.async { [weak self] in
+                    self?.onLoadError(nil)
+                    self?.onLoadingChanged(stillLoading)
+                }
             }
         }
 
@@ -125,7 +145,7 @@ struct HubWebView: UIViewRepresentable {
 
             let controller = WKUserContentController()
             let bootstrapJS = """
-            window.__GRAVITYHUB_NATIVE__ = Object.freeze({ platform: 'ios', version: '0.2.0', warmPool: true });
+            window.__GRAVITYHUB_NATIVE__ = Object.freeze({ platform: 'ios', version: '1.3.0', warmPool: true, brand: 'NekoHub' });
             """
             controller.addUserScript(
                 WKUserScript(source: bootstrapJS, injectionTime: .atDocumentStart, forMainFrameOnly: true)
@@ -136,7 +156,7 @@ struct HubWebView: UIViewRepresentable {
             let webView = WKWebView(frame: .zero, configuration: config)
             webView.navigationDelegate = self
             webView.uiDelegate = self
-            webView.isOpaque = false
+            webView.isOpaque = true
             let obsidian = UIColor(red: 17 / 255, green: 17 / 255, blue: 20 / 255, alpha: 1)
             webView.backgroundColor = obsidian
             webView.scrollView.backgroundColor = obsidian
@@ -150,20 +170,49 @@ struct HubWebView: UIViewRepresentable {
         func loadHost(_ host: HostProfile, token: String?, nonce: UUID, into webView: WKWebView) {
             loadedOrigins[host.id] = host.origin
             loadedNonces[host.id] = nonce
-            guard let url = host.url else { return }
+            guard let baseURL = host.url else { return }
 
-            let beginLoad = {
-                var req = URLRequest(url: url)
+            DispatchQueue.main.async { [weak self] in
+                self?.onLoadError(nil)
+                self?.onLoadingChanged(true)
+            }
+
+            var didStart = false
+            let startNavigation: (Bool) -> Void = { [weak webView] cookieTimedOut in
+                guard !didStart, let webView else { return }
+                didStart = true
+
+                var loadURL = baseURL
+                if cookieTimedOut, let token, !token.isEmpty {
+                    var comps = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)
+                    comps?.fragment = "token=\(token)"
+                    if let fallbackURL = comps?.url {
+                        loadURL = fallbackURL
+                    }
+                }
+                var req = URLRequest(url: loadURL)
                 req.cachePolicy = .reloadIgnoringLocalCacheData
+                req.timeoutInterval = 20
+                if let token, !token.isEmpty {
+                    req.setValue("gravity_session=\(token)", forHTTPHeaderField: "Cookie")
+                }
                 webView.load(req)
             }
 
-            if let token, let cookie = HubAuthService.makeSessionCookie(origin: url, token: token) {
+            if let token, let cookie = HubAuthService.makeSessionCookie(origin: baseURL, token: token) {
+                // Guard against iOS WKHTTPCookieStore.setCookie hanging on a fresh detached WKWebView
+                let timeoutWork = DispatchWorkItem {
+                    startNavigation(true)
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: timeoutWork)
                 webView.configuration.websiteDataStore.httpCookieStore.setCookie(cookie) {
-                    DispatchQueue.main.async { beginLoad() }
+                    DispatchQueue.main.async {
+                        timeoutWork.cancel()
+                        startNavigation(false)
+                    }
                 }
             } else {
-                beginLoad()
+                startNavigation(false)
             }
         }
 
@@ -182,7 +231,7 @@ struct HubWebView: UIViewRepresentable {
                     let kind = body["kind"] as? String ?? "light"
                     HapticService.fire(kind)
                 case "notify":
-                    let title = body["title"] as? String ?? "GravityHub"
+                    let title = body["title"] as? String ?? "NekoHub"
                     let text = body["body"] as? String ?? ""
                     if UIApplication.shared.applicationState != .active || (body["force"] as? Bool == true) {
                         NotificationService.shared.postLocalNotification(title: title, body: text)
@@ -213,10 +262,19 @@ struct HubWebView: UIViewRepresentable {
             }
         }
 
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
             guard let activeId = activeHostId, pool[activeId] === webView else { return }
             DispatchQueue.main.async { [weak self] in
                 self?.onLoadError(nil)
+            }
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            guard let activeId = activeHostId, pool[activeId] === webView else { return }
+            finishedHosts.insert(activeId)
+            DispatchQueue.main.async { [weak self] in
+                self?.onLoadError(nil)
+                self?.onLoadingChanged(false)
             }
         }
 
@@ -225,12 +283,58 @@ struct HubWebView: UIViewRepresentable {
             didFailProvisionalNavigation navigation: WKNavigation!,
             withError error: Error
         ) {
+            handleNavigationFailure(webView, error: error)
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            handleNavigationFailure(webView, error: error)
+        }
+
+        private func handleNavigationFailure(_ webView: WKWebView, error: Error) {
             guard let activeId = activeHostId, pool[activeId] === webView else { return }
             let nsErr = error as NSError
             if nsErr.code == NSURLErrorCancelled { return }
             DispatchQueue.main.async { [weak self] in
+                self?.onLoadingChanged(false)
                 self?.onLoadError(error.localizedDescription)
             }
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            // Auto-recover from iOS WebContent process kill instead of leaving a dead black screen
+            if let entry = pool.first(where: { $0.value === webView }) {
+                finishedHosts.remove(entry.key)
+                if entry.key == activeHostId {
+                    DispatchQueue.main.async { [weak self] in
+                        self?.onLoadingChanged(true)
+                    }
+                    let token = activeTokens[entry.key]
+                    loadHost(host, token: token, nonce: UUID(), into: webView)
+                }
+            } else {
+                webView.reload()
+            }
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationResponse: WKNavigationResponse,
+            decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
+        ) {
+            if navigationResponse.isForMainFrame,
+               let http = navigationResponse.response as? HTTPURLResponse,
+               http.statusCode >= 500
+            {
+                if let activeId = activeHostId, pool[activeId] === webView {
+                    DispatchQueue.main.async { [weak self] in
+                        self?.onLoadingChanged(false)
+                        self?.onLoadError("Máy chủ tạm phản hồi lỗi HTTP \(http.statusCode). Hãy thử kết nối lại.")
+                    }
+                }
+                decisionHandler(.cancel)
+                return
+            }
+            decisionHandler(.allow)
         }
 
         func webView(

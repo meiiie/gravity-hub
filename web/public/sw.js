@@ -1,6 +1,6 @@
 // Minimal network-first Service Worker enabling full Android/iOS PWA installability
 // without ever caching authenticated API or WebSocket traffic.
-const CACHE_NAME = 'nekohub-shell-v3';
+const CACHE_NAME = 'nekohub-shell-v4';
 const OFFLINE_HTML = `<!doctype html>
 <html lang="vi">
 <head>

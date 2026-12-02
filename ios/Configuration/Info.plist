@@ -26,6 +26,7 @@
             <key>CFBundleURLSchemes</key>
             <array>
                 <string>gravityhub</string>
+                <string>nekohub</string>
             </array>
         </dict>
     </array>
@@ -33,6 +34,7 @@
     <key>UILaunchScreen</key>
     <dict>
         <key>UIColorName</key><string>LaunchBackground</string>
+        <key>UIImageName</key><string>LaunchMark</string>
     </dict>
     <key>UISupportedInterfaceOrientations</key>
     <array>

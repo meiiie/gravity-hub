@@ -3,7 +3,6 @@ import {
   ArrowRight,
   ArrowUpRight,
   Bell,
-  Bot,
   Brain,
   Check,
   ChevronDown,
@@ -27,6 +26,8 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../api';
+import { BrandMark } from './BrandMark';
+import { HARNESS_ACCENT_CLASS, HarnessIcon } from './HarnessIcon';
 import { formatRelativeTime, type ConversationTurn } from '../domain/turn-grouping';
 import { useDismissible } from '../hooks/useDismissible';
 import { useI18n } from '../i18n';
@@ -654,7 +655,7 @@ export function ButlerView({
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
         <div className="flex min-w-0 items-center gap-2">
           <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)]">
-            <Bot className="h-3.5 w-3.5 text-[var(--ink-primary)]" />
+            <BrandMark size={19} pose={butlerIsRunning ? 'tilt' : 'peek'} />
           </div>
 
           {/* 1-Stop Harness & Model Picker */}
@@ -665,6 +666,11 @@ export function ButlerView({
               onClick={() => setHarnessMenuOpen((v) => !v)}
               className="gh-pressable-subtle inline-flex max-w-full items-center gap-1.5 rounded-lg px-2 py-1 text-[13.5px] font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
             >
+              <HarnessIcon
+                provider={activeCfg.provider}
+                size={14}
+                className={HARNESS_ACCENT_CLASS[activeCfg.provider]}
+              />
               <span className="truncate">{PROVIDER_LABEL[activeCfg.provider]}</span>
               {activeModelObj && (
                 <span className="hidden sm:inline max-w-[160px] truncate text-[12px] font-normal text-[var(--ink-muted)]">
@@ -712,12 +718,14 @@ export function ButlerView({
                         }`}
                       >
                         <span className="inline-flex items-center gap-2">
-                          <span
-                            className={`h-1.5 w-1.5 rounded-full ${
+                          <HarnessIcon
+                            provider={prov.provider}
+                            size={14}
+                            className={
                               prov.available
-                                ? 'bg-[var(--status-online-dot)]'
-                                : 'bg-[var(--ink-muted)]/35'
-                            }`}
+                                ? HARNESS_ACCENT_CLASS[prov.provider]
+                                : 'text-[var(--ink-muted)]/35'
+                            }
                           />
                           <span>{prov.name}</span>
                         </span>
@@ -1602,8 +1610,8 @@ export function ButlerView({
           </div>
         ) : (
           <div className="flex min-h-full flex-col items-center justify-center text-center px-2 py-6">
-            <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--ink-primary)]">
-              <Bot className="h-5 w-5" />
+            <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--ink-primary)] shadow-sm">
+              <BrandMark size={30} pose="peek" />
             </div>
             <h2 className="text-[20px] sm:text-[23px] font-medium tracking-[-0.025em] text-[var(--ink-primary)]">
               {m.butler.readyTitle}

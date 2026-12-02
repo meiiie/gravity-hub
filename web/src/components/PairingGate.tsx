@@ -13,9 +13,12 @@ function extractPairingToken(raw: string): string {
 export function ConnectingScreen() {
   const { m } = useI18n();
   return (
-    <div className="flex h-dvh items-center justify-center bg-[var(--bg-canvas)] text-[13px] text-[var(--ink-muted)]">
-      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-      {m.pairing.connecting}
+    <div className="flex h-dvh flex-col items-center justify-center gap-3.5 bg-[var(--bg-canvas)] text-[13px] text-[var(--ink-muted)]">
+      <BrandMark size={48} pose="tilt" />
+      <div className="inline-flex items-center gap-2">
+        <Loader2 className="h-3.5 w-3.5 animate-spin opacity-75" />
+        <span>{m.pairing.connecting}</span>
+      </div>
     </div>
   );
 }
