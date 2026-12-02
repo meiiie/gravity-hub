@@ -91,13 +91,37 @@
   transition: opacity 240ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 
-/* Neko Peek brand tokens (auto-adapting graphite tail across Obsidian Dark & Paper Light) */
+/* Neko Peek brand tokens + Modern Web Platform primitives (interpolate-size, physics-based linear() easing) */
 :root,
 [data-theme='dark'] {
+  interpolate-size: allow-keywords;
   --neko-tail-back: #666363;
   --neko-tail-front: #858080;
   --neko-head: #f5f0e6;
   --neko-eye: #2a2928;
+  --ease-spring-snappy: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  :root,
+  [data-theme='dark'],
+  [data-theme='light'] {
+    /* Calibrated critically-damped physical spring (gentle settle, zero cartoonish bounce) */
+    --ease-spring-snappy: linear(
+      0,
+      0.009,
+      0.035 2.1%,
+      0.141 4.4%,
+      0.723 12.9%,
+      0.938 16.7%,
+      1.017 19%,
+      1.041 21.3%,
+      1.029 25.5%,
+      0.996 34.4%,
+      1.001 47.4%,
+      1
+    );
+  }
 }
 
 [data-theme='light'] {
@@ -273,7 +297,7 @@
 
 /* Tactile micro-press feedback on interactive controls */
 .gh-pressable {
-  transition: transform 95ms cubic-bezier(0.32, 0.72, 0, 1), background-color var(--dur-fast) ease,
+  transition: transform 240ms var(--ease-spring-snappy), background-color var(--dur-fast) ease,
     border-color var(--dur-fast) ease, color var(--dur-fast) ease, opacity var(--dur-fast) ease;
 }
 
@@ -290,10 +314,16 @@
   opacity: 0.82;
 }
 
-/* Whisper sidebar scrollbar: zero reserved gutter at rest so pill right-edges align symmetrically */
+/* Whisper sidebar scrollbar: standard scrollbar-width/color + WebKit refinement */
 .gh-sidebar-scroll {
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.gh-sidebar-scroll:hover {
+  scrollbar-color: color-mix(in srgb, var(--border-strong) 72%, transparent) transparent;
 }
 
 .gh-sidebar-scroll::-webkit-scrollbar {
@@ -648,6 +678,11 @@
 [data-theme='light'] .gh-ft-doc { color: #475569; background: rgba(71, 85, 105, 0.09); }
 
 @media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
   .gh-accordion,
   .gh-shine,
   .gh-matrix-dot,
@@ -784,10 +819,17 @@
   word-break: break-word;
 }
 
+.gh-prose h1,
+.gh-prose h2,
+.gh-prose h3 {
+  text-wrap: balance;
+}
+
 .gh-prose p,
 .gh-prose li {
   overflow-wrap: anywhere;
   word-break: break-word;
+  text-wrap: pretty;
 }
 
 .gh-prose a {

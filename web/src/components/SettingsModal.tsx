@@ -449,6 +449,7 @@ export function SettingsModal({
                       onChange={(e) => setDraft({ ...draft, greetingName: e.target.value })}
                       onBlur={() => commit({ greetingName: draft.greetingName?.trim() || undefined })}
                       onKeyDown={(e) => {
+                        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                         if (e.key === 'Enter') e.currentTarget.blur();
                       }}
                       placeholder={health?.userDisplayName || 'Hùng'}
@@ -466,6 +467,7 @@ export function SettingsModal({
                       onChange={(e) => setDraft({ ...draft, deviceAlias: e.target.value })}
                       onBlur={() => commit({ deviceAlias: draft.deviceAlias?.trim() || undefined })}
                       onKeyDown={(e) => {
+                        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                         if (e.key === 'Enter') e.currentTarget.blur();
                       }}
                       placeholder={health?.hostname || 'desktop-host'}

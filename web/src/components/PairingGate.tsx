@@ -107,7 +107,8 @@ export function PairingGate({ onAuthenticated }: { onAuthenticated: () => void }
           }}
           placeholder={m.pairing.placeholder}
           autoFocus
-          autoComplete="off"
+          name="password"
+          autoComplete="current-password"
           className={`w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-[16px] sm:text-[13px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)] ${
             tokenInput ? 'font-mono' : ''
           }`}

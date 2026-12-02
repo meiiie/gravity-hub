@@ -2007,13 +2007,14 @@ export function ButlerView({
               }
             }}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
                 void handleSendToButler(e);
               }
             }}
             placeholder={m.butler.composerPlaceholder}
-            className="max-h-32 min-h-[26px] flex-1 resize-none bg-transparent text-[14px] leading-relaxed text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none"
+            className="max-h-36 min-h-[26px] w-full flex-1 resize-none bg-transparent text-[14px] leading-relaxed text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none [field-sizing:content]"
           />
           {butlerIsRunning ? (
             <button
