@@ -85,7 +85,7 @@ impl BackgroundTaskTracker {
             return Vec::new();
         }
         let max_cmd_age = Duration::hours(6);
-        let max_log_age = std::time::Duration::from_secs(2 * 3600);
+        let max_log_age = std::time::Duration::from_hours(2);
         let sys_now = SystemTime::now();
 
         let mut out: Vec<BackgroundTaskInfo> = self
@@ -869,10 +869,9 @@ fn parse_duration_from_timer_desc(desc: &str) -> Option<u64> {
         (n, 3600u64)
     } else if let Some(n) = token.strip_suffix('m') {
         (n, 60u64)
-    } else if let Some(n) = token.strip_suffix('s') {
-        (n, 1u64)
     } else {
-        return None;
+        let n = token.strip_suffix('s')?;
+        (n, 1u64)
     };
     num_str.parse::<u64>().ok().map(|n| n.saturating_mul(mult))
 }
@@ -908,6 +907,7 @@ fn track_generic_background_events(
     pending_bg: &mut PendingBgCalls,
     bg_delta: &mut BackgroundTaskDelta,
 ) {
+    const MARKER: &str = "Tool is running as a background task with task id:";
     // 1. Explicit `manage_task` cancel confirmation: `Task "<tid>" cancelled.`
     if let Some(idx) = trimmed.find("Task \"") {
         let after = &trimmed[idx + 6..];
@@ -931,7 +931,6 @@ fn track_generic_background_events(
     }
 
     // 3. Background task launch marker
-    const MARKER: &str = "Tool is running as a background task with task id:";
     let Some(pos) = trimmed.find(MARKER) else {
         return;
     };
@@ -948,8 +947,7 @@ fn track_generic_background_events(
     let desc_line = trimmed
         .lines()
         .find_map(|line| line.trim().strip_prefix("Task Description:"))
-        .map(str::trim)
-        .unwrap_or("");
+        .map_or("", str::trim);
     let is_timer = desc_line.starts_with("Timer:") || desc_line.starts_with("Cron:");
 
     if is_timer {
@@ -959,7 +957,7 @@ fn track_generic_background_events(
             .or_else(|| parse_duration_from_timer_desc(desc_line));
         let expires_at = dur_secs.and_then(|secs| {
             DateTime::parse_from_rfc3339(created_at).ok().map(|dt| {
-                (dt.with_timezone(&Utc) + Duration::seconds(secs as i64))
+                (dt.with_timezone(&Utc) + Duration::seconds(secs.cast_signed()))
                     .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
             })
         });

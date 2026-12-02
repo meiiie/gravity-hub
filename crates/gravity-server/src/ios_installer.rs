@@ -33,7 +33,10 @@ use tracing::{info, warn};
 
 use crate::AppState;
 
+const MIN_IPA_BYTES: usize = 300 * 1024;
 const MAX_IPA_BYTES: usize = 120 * 1024 * 1024;
+const DEFAULT_IOS_RELEASE_REPO: &str = "meiiie/neko-hub";
+const PUBLIC_IPA_ASSET_NAME: &str = "NekoHub-unsigned.ipa";
 const GRAVITYHUB_BUNDLE_PREFIX: &str = "local.gravityhub.remote";
 const APPLE_ACCOUNT_KEYRING_SERVICE: &str = "gravityhub-apple-account";
 
@@ -129,7 +132,7 @@ fn default_install_steps() -> Vec<InstallStepView> {
         },
         InstallStepView {
             id: "sign".to_string(),
-            label: "Tạo chứng chỉ & ký GravityHub.ipa".to_string(),
+            label: "Tạo chứng chỉ & ký NekoHub.ipa".to_string(),
             status: "todo".to_string(),
             detail: None,
         },
@@ -1245,6 +1248,145 @@ pub(crate) struct FetchGithubIpaBody {
     repo: Option<String>,
 }
 
+fn validate_ipa_bytes(bytes: &[u8]) -> Result<(), String> {
+    if bytes.len() < MIN_IPA_BYTES {
+        return Err(format!(
+            "Tệp .ipa tải về quá nhỏ ({} bytes), không hợp lệ.",
+            bytes.len()
+        ));
+    }
+    if bytes.len() > MAX_IPA_BYTES {
+        return Err(format!(
+            "Tệp .ipa vượt quá giới hạn dung lượng ({} MB).",
+            MAX_IPA_BYTES / (1024 * 1024)
+        ));
+    }
+    if !bytes.starts_with(b"PK\x03\x04") {
+        return Err("Tệp tải về không đúng định dạng gói .ipa (ZIP).".to_string());
+    }
+    Ok(())
+}
+
+async fn try_download_ipa_url(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, String> {
+    let resp = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| format!("Lỗi mạng khi tải NekoHub.ipa: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {} từ {url}", resp.status()));
+    }
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| format!("Không đọc được dữ liệu NekoHub.ipa: {e}"))?;
+    validate_ipa_bytes(&bytes)?;
+    Ok(bytes.to_vec())
+}
+
+async fn download_public_ipa(target: &Path, repo_opt: Option<&str>) -> Result<String, String> {
+    let repo = repo_opt
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(DEFAULT_IOS_RELEASE_REPO);
+    if let Some(parent) = target.parent() {
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|e| format!("Không tạo được thư mục lưu .ipa: {e}"))?;
+    }
+
+    let client = reqwest::Client::builder()
+        .user_agent("NekoHub-Installer/2.2")
+        .timeout(Duration::from_mins(2))
+        .build()
+        .map_err(|e| format!("Không khởi tạo được HTTP client: {e}"))?;
+
+    let latest_url =
+        format!("https://github.com/{repo}/releases/latest/download/{PUBLIC_IPA_ASSET_NAME}");
+    let mut last_err = String::new();
+    let mut downloaded: Option<(Vec<u8>, String)> = None;
+
+    match try_download_ipa_url(&client, &latest_url).await {
+        Ok(bytes) => {
+            downloaded = Some((bytes, format!("{repo} (latest)")));
+        }
+        Err(err) => {
+            last_err = err;
+        }
+    }
+
+    if downloaded.is_none() {
+        let api_url = format!("https://api.github.com/repos/{repo}/releases?per_page=10");
+        if let Ok(resp) = client
+            .get(&api_url)
+            .header("Accept", "application/vnd.github+json")
+            .send()
+            .await
+            && resp.status().is_success()
+            && let Ok(releases) = resp.json::<Vec<serde_json::Value>>().await
+        {
+            'outer: for rel in releases {
+                let tag = rel
+                    .get("tag_name")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("release")
+                    .to_string();
+                let Some(assets) = rel.get("assets").and_then(serde_json::Value::as_array) else {
+                    continue;
+                };
+                for asset in assets {
+                    let name = asset
+                        .get("name")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("");
+                    if !name.to_ascii_lowercase().ends_with(".ipa") {
+                        continue;
+                    }
+                    if let Some(dl_url) = asset
+                        .get("browser_download_url")
+                        .and_then(serde_json::Value::as_str)
+                    {
+                        match try_download_ipa_url(&client, dl_url).await {
+                            Ok(bytes) => {
+                                downloaded = Some((bytes, format!("{repo}@{tag}")));
+                                break 'outer;
+                            }
+                            Err(err) => {
+                                last_err = err;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let Some((bytes, source)) = downloaded else {
+        return Err(if last_err.is_empty() {
+            format!("Chưa tìm thấy bản phát hành {PUBLIC_IPA_ASSET_NAME} trên GitHub ({repo}).")
+        } else {
+            format!("Không tải được {PUBLIC_IPA_ASSET_NAME} từ GitHub Releases ({last_err}).")
+        });
+    };
+
+    let tmp_path = target.with_extension(format!("ipa.tmp-{}", Utc::now().timestamp_millis()));
+    tokio::fs::write(&tmp_path, &bytes)
+        .await
+        .map_err(|e| format!("Không ghi được tệp tạm .ipa: {e}"))?;
+    if tokio::fs::rename(&tmp_path, target).await.is_err() {
+        let _ = tokio::fs::remove_file(target).await;
+        tokio::fs::rename(&tmp_path, target)
+            .await
+            .map_err(|e| format!("Không lưu được NekoHub.ipa: {e}"))?;
+    }
+    info!(
+        "Downloaded public iOS IPA from {source} ({} bytes) -> {}",
+        bytes.len(),
+        target.display()
+    );
+    Ok(source)
+}
+
 pub(crate) async fn api_ios_fetch_github_ipa(
     State(state): State<AppState>,
     Json(body): Json<FetchGithubIpaBody>,
@@ -1261,6 +1403,23 @@ pub(crate) async fn api_ios_fetch_github_ipa(
             .into_response();
     }
 
+    // Primary path: public HTTPS download from GitHub Releases (zero `gh` CLI or GitHub login required).
+    let public_err = match download_public_ipa(&target, body.repo.as_deref()).await {
+        Ok(source) => {
+            return Json(json!({
+                "ok": true,
+                "source": source,
+                "ipa": state.ios_installer.find_local_ipa(),
+            }))
+            .into_response();
+        }
+        Err(err) => {
+            warn!("Public GitHub Release IPA download failed, trying gh CLI fallback: {err}");
+            err
+        }
+    };
+
+    // Developer fallback: pull latest Actions artifact via `gh` CLI when testing unreleased iOS builds.
     let tmp_dir = parent.join(format!("dl-{}", Utc::now().timestamp_millis()));
     let _ = tokio::fs::create_dir_all(&tmp_dir).await;
 
@@ -1285,26 +1444,11 @@ pub(crate) async fn api_ios_fetch_github_ipa(
 
     let list_out = match list_cmd.output().await {
         Ok(o) if o.status.success() => o.stdout,
-        Ok(o) => {
-            let _ = tokio::fs::remove_dir_all(&tmp_dir).await;
-            let err_msg = String::from_utf8_lossy(&o.stderr).trim().to_string();
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({
-                    "error": if err_msg.is_empty() {
-                        "Không tìm thấy bản build GravityHub.ipa trên GitHub Actions.".to_string()
-                    } else {
-                        err_msg
-                    }
-                })),
-            )
-                .into_response();
-        }
-        Err(err) => {
+        _ => {
             let _ = tokio::fs::remove_dir_all(&tmp_dir).await;
             return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({ "error": format!("Không gọi được GitHub CLI (gh): {err}") })),
+                StatusCode::BAD_GATEWAY,
+                Json(json!({ "error": public_err })),
             )
                 .into_response();
         }
@@ -1318,8 +1462,8 @@ pub(crate) async fn api_ios_fetch_github_ipa(
     else {
         let _ = tokio::fs::remove_dir_all(&tmp_dir).await;
         return (
-            StatusCode::NOT_FOUND,
-            Json(json!({ "error": "Chưa có bản build thành công nào từ workflow ios-ipa.yml trên GitHub." })),
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "error": public_err })),
         )
             .into_response();
     };
@@ -1355,8 +1499,8 @@ pub(crate) async fn api_ios_fetch_github_ipa(
 
     let _ = tokio::fs::remove_dir_all(&tmp_dir).await;
     (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        Json(json!({ "error": "Tải artifact GravityHub-iOS-unsigned từ GitHub thất bại." })),
+        StatusCode::BAD_GATEWAY,
+        Json(json!({ "error": public_err })),
     )
         .into_response()
 }
@@ -1448,13 +1592,6 @@ pub(crate) async fn api_ios_install_start(
                 .find_local_ipa()
                 .map(|i| PathBuf::from(i.path))
         });
-    let Some(ipa_path) = ipa_path else {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "error": "Chưa có file GravityHub.ipa. Hãy tải từ GitHub Actions hoặc chọn file .ipa trước." })),
-        )
-            .into_response();
-    };
 
     let installer = state.ios_installer.clone();
     {
@@ -1475,7 +1612,11 @@ pub(crate) async fn api_ios_install_start(
             kind: "install".to_string(),
             phase: "authenticating".to_string(),
             progress_pct: 6,
-            message: "Đang kiểm tra kết nối USB tới iPhone...".to_string(),
+            message: if ipa_path.is_some() {
+                "Đang kiểm tra kết nối USB tới iPhone...".to_string()
+            } else {
+                "Đang chuẩn bị tải NekoHub.ipa mới nhất...".to_string()
+            },
             device_udid: Some(udid.clone()),
             device_name: None,
             installed_version: None,
@@ -1511,7 +1652,7 @@ pub(crate) async fn api_ios_install_start(
                     .set_job(
                         "done",
                         100,
-                        "Đã cài GravityHub lên iPhone thành công!",
+                        "Đã cài NekoHub lên iPhone thành công!",
                         None,
                         None,
                     )
@@ -1551,7 +1692,7 @@ async fn run_ios_install_job(
     apple_id: String,
     password: String,
     remember_account: bool,
-    ipa_path: PathBuf,
+    ipa_path: Option<PathBuf>,
 ) -> Result<(String, Option<String>), String> {
     // Step 1: Verify target USB device is connected & paired
     installer
@@ -1586,6 +1727,34 @@ async fn run_ios_install_job(
     installer
         .update_step("device", "done", Some(device_name.clone()))
         .await;
+
+    // Step 1b: Auto-download latest public NekoHub-unsigned.ipa if not yet cached locally.
+    let ipa_path = if let Some(p) = ipa_path {
+        p
+    } else {
+        installer
+            .set_job(
+                "authenticating",
+                10,
+                "Đang tự động tải gói NekoHub.ipa mới nhất...",
+                None,
+                None,
+            )
+            .await;
+        installer
+            .update_step(
+                "sign",
+                "running",
+                Some("Đang tải NekoHub.ipa từ GitHub Releases...".into()),
+            )
+            .await;
+        let target = installer.ipa_storage_path();
+        download_public_ipa(&target, None).await?;
+        installer
+            .update_step("sign", "todo", Some("Đã tải NekoHub.ipa mới nhất".into()))
+            .await;
+        target
+    };
 
     // Step 2: Poki-style Developer Mode check & automatic reveal in iOS Settings
     installer
@@ -1915,5 +2084,16 @@ mod tests {
         let raw = std::fs::read_to_string(&meta_path).expect("read json");
         assert!(!raw.to_ascii_lowercase().contains("password"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn validates_public_ipa_zip_magic_and_size() {
+        assert!(validate_ipa_bytes(b"<html>404 Not Found</html>").is_err());
+        let too_small = [b'P', b'K', 0x03, 0x04, 0x00];
+        assert!(validate_ipa_bytes(&too_small).is_err());
+        let mut fake_html = vec![b'<'; MIN_IPA_BYTES + 16];
+        assert!(validate_ipa_bytes(&fake_html).is_err());
+        fake_html[..4].copy_from_slice(b"PK\x03\x04");
+        assert!(validate_ipa_bytes(&fake_html).is_ok());
     }
 }

@@ -220,7 +220,7 @@ export function IosInstallerPanel({
   };
 
   const handleStartWithSavedAccount = async () => {
-    if (!selectedUdid || !status?.ipa || !status.savedAccount) return;
+    if (!selectedUdid || !status?.savedAccount) return;
     setLocalError(null);
     setDevModeNotice(null);
     setBusyAction('start');
@@ -228,7 +228,7 @@ export function IosInstallerPanel({
       await api.iosInstallStart({
         udid: selectedUdid,
         useSavedAccount: true,
-        ipaPath: status.ipa.path,
+        ipaPath: status.ipa?.path,
       });
       await pollStatus();
     } catch (err) {
@@ -251,7 +251,7 @@ export function IosInstallerPanel({
     setLocalError(null);
     setDevModeNotice(null);
 
-    const canDirectInstall = Boolean(selectedUdid && status?.ipa);
+    const canDirectInstall = Boolean(selectedUdid);
     setBusyAction(canDirectInstall ? 'start' : 'login');
     try {
       try {
@@ -259,14 +259,14 @@ export function IosInstallerPanel({
       } catch {
         // ignore storage errors
       }
-      if (canDirectInstall && status?.ipa) {
+      if (canDirectInstall) {
         await api.iosInstallStart({
           udid: selectedUdid,
           appleId: trimmedEmail,
           password,
           useSavedAccount: false,
           rememberAccount,
-          ipaPath: status.ipa.path,
+          ipaPath: status?.ipa?.path,
         });
       } else {
         await api.iosAccountLogin({
@@ -340,7 +340,7 @@ export function IosInstallerPanel({
   const savedAccount = status?.savedAccount ?? null;
   const usingSavedCard = Boolean(savedAccount) && !editingAccount;
   const isUpdatingExisting = Boolean(chosenDevice?.installedVersion);
-  const canDirectInstall = Boolean(chosenDevice && ipa);
+  const canDirectInstall = Boolean(chosenDevice);
   const canSubmitForm =
     appleId.trim().length > 3 && password.length > 0 && !isJobRunning && busyAction === null;
   const canSubmitSavedInstall = canDirectInstall && !isJobRunning && busyAction === null;

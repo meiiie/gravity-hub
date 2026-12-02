@@ -513,7 +513,8 @@ impl HubRuntime {
             }
         }
 
-        let is_cli_origin = session_meta.is_some_and(|(_, o, _)| o == SessionOrigin::AntigravityCli);
+        let is_cli_origin =
+            session_meta.is_some_and(|(_, o, _)| o == SessionOrigin::AntigravityCli);
         if is_cli_origin {
             Ok(Arc::clone(cli))
         } else {
@@ -1541,7 +1542,10 @@ impl HubRuntime {
                         priority: "normal".to_string(),
                         title: format!("{label} đã hoàn thành ({})", s.provider.short_badge()),
                         body: if s.preview.trim().is_empty() {
-                            format!("Phiên {} trên {} đã dừng và sẵn sàng kiểm tra.", s.title, s.project_name)
+                            format!(
+                                "Phiên {} trên {} đã dừng và sẵn sàng kiểm tra.",
+                                s.title, s.project_name
+                            )
                         } else {
                             s.preview.chars().take(140).collect()
                         },
@@ -1614,7 +1618,8 @@ impl HubRuntime {
                 if !due {
                     continue;
                 }
-                let next_dt = now_dt + chrono::Duration::minutes(i64::from(rec.interval_mins.max(5)));
+                let next_dt =
+                    now_dt + chrono::Duration::minutes(i64::from(rec.interval_mins.max(5)));
                 rec.last_run_at = Some(now_iso.clone());
                 rec.next_run_at = Some(next_dt.to_rfc3339());
                 rec.last_status = Some("triggered".to_string());

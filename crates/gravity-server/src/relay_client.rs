@@ -150,7 +150,10 @@ pub async fn run_setup_key_connect(
         device_name: redeemed.device_name,
     };
     let saved_path = cfg.save(data_root)?;
-    println!("Connected to NekoHub Cloud Relay as \"{}\"!", cfg.device_name);
+    println!(
+        "Connected to NekoHub Cloud Relay as \"{}\"!",
+        cfg.device_name
+    );
     println!("Saved credentials : {}", saved_path.display());
     println!("Remote URL        : {}/d/{}/", cfg.relay_url, cfg.device_id);
     Ok(cfg)
@@ -229,14 +232,8 @@ pub async fn run_device_login(
                 };
                 let saved_path = cfg.save(data_root)?;
                 println!();
-                println!(
-                    "Connected! Saved credentials to {}",
-                    saved_path.display()
-                );
-                println!(
-                    "Remote URL: {}/d/{}/",
-                    cfg.relay_url, cfg.device_id
-                );
+                println!("Connected! Saved credentials to {}", saved_path.display());
+                println!("Remote URL: {}/d/{}/", cfg.relay_url, cfg.device_id);
                 println!("Restart NekoHub (or run `nekohub serve`) to go online.");
                 return Ok(cfg);
             }

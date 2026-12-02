@@ -606,13 +606,13 @@ fn decode_base64_simple(input: &str) -> Option<Vec<u8>> {
         let mut t = [-1i8; 128];
         let mut i = 0u8;
         while i < 26 {
-            t[(b'A' + i) as usize] = i as i8;
-            t[(b'a' + i) as usize] = (i + 26) as i8;
+            t[(b'A' + i) as usize] = i.cast_signed();
+            t[(b'a' + i) as usize] = (i + 26).cast_signed();
             i += 1;
         }
         let mut d = 0u8;
         while d < 10 {
-            t[(b'0' + d) as usize] = (d + 52) as i8;
+            t[(b'0' + d) as usize] = (d + 52).cast_signed();
             d += 1;
         }
         t[b'+' as usize] = 62;

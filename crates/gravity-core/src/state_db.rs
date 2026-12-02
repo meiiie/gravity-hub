@@ -1117,7 +1117,10 @@ impl StateDb {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let changed = tx.execute("UPDATE butler_pings SET dismissed = 1 WHERE dismissed = 0", [])?;
+        let changed = tx.execute(
+            "UPDATE butler_pings SET dismissed = 1 WHERE dismissed = 0",
+            [],
+        )?;
         tx.commit()?;
         Ok(changed)
     }
@@ -1524,9 +1527,17 @@ mod tests {
             created_at: Utc::now().to_rfc3339(),
         };
         db2.insert_butler_ping(&ping).expect("insert ping");
-        assert_eq!(db2.list_butler_pings(false, 10).expect("list pings").len(), 1);
+        assert_eq!(
+            db2.list_butler_pings(false, 10).expect("list pings").len(),
+            1
+        );
         assert!(db2.dismiss_butler_ping("ping_1").expect("dismiss"));
-        assert_eq!(db2.list_butler_pings(false, 10).expect("after dismiss").len(), 0);
+        assert_eq!(
+            db2.list_butler_pings(false, 10)
+                .expect("after dismiss")
+                .len(),
+            0
+        );
 
         let recipe = ButlerRecipe {
             id: "rec_1".to_string(),

@@ -548,7 +548,8 @@ export const en: Messages = {
     changeFile: 'Change file',
     chooseIpa: 'Choose .ipa',
     fetchLatest: 'Fetch latest',
-    noIpaHint: 'Click Fetch latest from GitHub or pick a local .ipa file.',
+    noIpaHint:
+      'Automatically downloads the latest NekoHub.ipa when you click Install (or click Fetch latest first).',
     step3Title: 'Sign in with Apple ID to sign & install',
     step3TitleSaved: 'Saved Apple ID account',
     appleIdPlaceholder: 'Apple ID email (e.g. you@icloud.com)',

@@ -383,8 +383,8 @@ pub(crate) async fn api_bus_spawn(
         }
         return match req.send().await {
             Ok(resp) => {
-                let status = StatusCode::from_u16(resp.status().as_u16())
-                    .unwrap_or(StatusCode::BAD_GATEWAY);
+                let status =
+                    StatusCode::from_u16(resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
                 let val: serde_json::Value = resp
                     .json()
                     .await
@@ -858,8 +858,8 @@ pub(crate) async fn api_update_butler(
     cfg.max_parallel_workers = cfg.max_parallel_workers.clamp(1, 12);
     // If provider or account changed, clear old butler_session_id so next message starts fresh on the new engine
     let prev = state.runtime.get_butler_config().await;
-    let resuming_specific_thread = cfg.butler_session_id.is_some()
-        && cfg.butler_session_id != prev.butler_session_id;
+    let resuming_specific_thread =
+        cfg.butler_session_id.is_some() && cfg.butler_session_id != prev.butler_session_id;
     if !resuming_specific_thread
         && (prev.provider != cfg.provider || prev.account_id != cfg.account_id)
     {
@@ -1300,8 +1300,9 @@ pub(crate) async fn api_run_butler_recipe_now(
     let now = Utc::now();
     recipe.last_run_at = Some(now.to_rfc3339());
     if recipe.enabled {
-        recipe.next_run_at =
-            Some((now + chrono::Duration::minutes(i64::from(recipe.interval_mins.max(5)))).to_rfc3339());
+        recipe.next_run_at = Some(
+            (now + chrono::Duration::minutes(i64::from(recipe.interval_mins.max(5)))).to_rfc3339(),
+        );
     }
     recipe.last_status = Some("ran_manual".to_string());
     let _ = state.runtime.upsert_butler_recipe(&recipe).await;

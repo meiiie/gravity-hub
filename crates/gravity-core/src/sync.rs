@@ -63,10 +63,14 @@ impl HubRuntime {
                         incoming.worktree_path.clone_from(&existing.worktree_path);
                     }
                     if incoming.worktree_branch.is_none() {
-                        incoming.worktree_branch.clone_from(&existing.worktree_branch);
+                        incoming
+                            .worktree_branch
+                            .clone_from(&existing.worktree_branch);
                     }
                     if incoming.parent_session_id.is_none() {
-                        incoming.parent_session_id.clone_from(&existing.parent_session_id);
+                        incoming
+                            .parent_session_id
+                            .clone_from(&existing.parent_session_id);
                     }
                     if incoming.account_id.is_none() {
                         incoming.account_id.clone_from(&existing.account_id);

@@ -92,12 +92,14 @@ impl AntigravityAcpAdapter {
         }
     }
 
+    #[must_use]
     pub fn with_app_data_dir(mut self, dir: impl Into<String>) -> Self {
         let trimmed = dir.into().trim().to_string();
         self.app_data_dir = (!trimmed.is_empty()).then_some(trimmed);
         self
     }
 
+    #[must_use]
     pub fn with_env(mut self, env: HashMap<String, String>) -> Self {
         self.extra_env.extend(env);
         self

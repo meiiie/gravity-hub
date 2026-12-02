@@ -305,7 +305,7 @@ export function renderPortalHtml(origin: string, prefillCode = ''): string {
           <a class="dl-btn" href="/dl/windows"><strong>Windows (x64)</strong><span>nekohub.exe</span></a>
           <a class="dl-btn" href="/dl/macos"><strong>macOS (M1–M4)</strong><span>nekohub arm64</span></a>
           <a class="dl-btn" href="/dl/linux"><strong>Linux (x64)</strong><span>nekohub linux</span></a>
-          <a class="dl-btn" href="/dl/ios"><strong>iPhone (iOS App)</strong><span>NekoHub.ipa</span></a>
+          <a class="dl-btn" href="/dl/ios"><strong>iPhone (App Native)</strong><span>Tự cài qua USB từ PC · .ipa</span></a>
         </div>
       </div>
     </div>
@@ -350,10 +350,24 @@ export function renderPortalHtml(origin: string, prefillCode = ''): string {
               <a class="dl-btn" href="/dl/windows"><strong>Tải Windows (.exe)</strong><span>nekohub-windows-x86_64.exe</span></a>
               <a class="dl-btn" href="/dl/macos"><strong>Tải macOS (M1–M4)</strong><span>nekohub-macos-arm64</span></a>
               <a class="dl-btn" href="/dl/linux"><strong>Tải Linux (x64)</strong><span>nekohub-linux-x86_64</span></a>
-              <a class="dl-btn" href="/dl/ios"><strong>Tải iPhone (iOS App)</strong><span>NekoHub-unsigned.ipa</span></a>
+              <a class="dl-btn" href="/dl/ios"><strong>Tải iPhone (.ipa)</strong><span>NekoHub-unsigned.ipa</span></a>
             </div>
           </div>
         </details>
+      </div>
+
+      <!-- Native iOS App USB Installer Guide -->
+      <div class="card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+          <h2 style="margin:0">Cài App iPhone (Native iOS)</h2>
+          <a class="btn btn-ghost" href="/dl/ios" style="font-size:12px;padding:6px 10px">Tải .ipa</a>
+        </div>
+        <p class="sub" style="margin-bottom:10px">Ứng dụng iOS đầy đủ (không cần App Store, miễn phí $0, tự ký bằng Apple ID của bạn ngay từ NekoHub trên máy tính):</p>
+        <ol style="margin:0;padding-left:18px;color:var(--ink);font-size:13px;line-height:1.65">
+          <li>Mở <strong>NekoHub</strong> trên máy tính và cắm cáp USB iPhone.</li>
+          <li>Bấm <strong>Kết nối iPhone → Cài App iPhone (USB)</strong>, nhập Apple ID — NekoHub tự tải <code>NekoHub.ipa</code> mới nhất, tự ký &amp; cài thẳng lên máy (gia hạn 7 ngày bằng 1 chạm).</li>
+          <li>Mở app <strong>NekoHub</strong> trên iPhone → chọn <strong>NekoHub Cloud</strong> → đăng nhập đúng email này để điều khiển tất cả máy tính của bạn.</li>
+        </ol>
       </div>
     </div>
 

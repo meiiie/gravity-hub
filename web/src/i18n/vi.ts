@@ -548,7 +548,8 @@ export const vi: Messages = {
     changeFile: 'Đổi tệp',
     chooseIpa: 'Chọn .ipa',
     fetchLatest: 'Tải mới nhất',
-    noIpaHint: 'Bấm Tải mới nhất từ GitHub hoặc chọn tệp .ipa có sẵn trên máy.',
+    noIpaHint:
+      'Tự động tải NekoHub.ipa mới nhất khi bấm Cài đặt (hoặc bấm Tải mới nhất để tải trước).',
     step3Title: 'Đăng nhập Apple ID để ký & cài',
     step3TitleSaved: 'Tài khoản Apple ID đã lưu',
     appleIdPlaceholder: 'Email Apple ID (ví dụ: ban@icloud.com)',

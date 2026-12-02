@@ -263,10 +263,7 @@ struct RemoteProjectsPayload {
     projects: Vec<ProjectGroup>,
 }
 
-async fn poll_peer_projects(
-    client: &reqwest::Client,
-    peer: PeerNodeConfig,
-) -> FleetNodeProjects {
+async fn poll_peer_projects(client: &reqwest::Client, peer: PeerNodeConfig) -> FleetNodeProjects {
     let token = peer_keyring().retrieve(&peer.id).ok().flatten();
     let base = peer.origin.trim_end_matches('/');
     let started = Instant::now();

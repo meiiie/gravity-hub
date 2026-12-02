@@ -29,7 +29,11 @@ pub fn scan_external_harness_history(max_per_provider: usize) -> Vec<SessionSumm
         "Mặc định",
     ));
     out.extend(scan_opencode_sqlite(
-        &home.join(".local").join("share").join("opencode").join("opencode.db"),
+        &home
+            .join(".local")
+            .join("share")
+            .join("opencode")
+            .join("opencode.db"),
         max_per_provider,
         "Mặc định",
     ));
@@ -353,11 +357,7 @@ fn scan_codex_history(
 
 /// Strictly read-only SQLite reader for OpenCode (`~/.local/share/opencode/opencode.db`).
 /// Filters out subagent child threads (`parent_id IS NULL`) and archived sessions.
-fn scan_opencode_sqlite(
-    db_path: &Path,
-    limit: usize,
-    account_label: &str,
-) -> Vec<SessionSummary> {
+fn scan_opencode_sqlite(db_path: &Path, limit: usize, account_label: &str) -> Vec<SessionSummary> {
     if !db_path.is_file() || limit == 0 {
         return Vec::new();
     }
@@ -461,7 +461,10 @@ fn scan_opencode_sqlite(
 fn scan_neko_history(home: &Path, limit: usize) -> Vec<SessionSummary> {
     let candidates = [
         home.join(".neko").join("sessions"),
-        home.join(".local").join("share").join("neko").join("sessions"),
+        home.join(".local")
+            .join("share")
+            .join("neko")
+            .join("sessions"),
         home.join(".config").join("neko").join("sessions"),
     ];
     let mut out = Vec::new();
