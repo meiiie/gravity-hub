@@ -69,8 +69,26 @@ jobs:
           name: ${{ matrix.asset }}
           path: release-assets/${{ matrix.asset }}
 
+  ios:
+    runs-on: xcode-27
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test GravityHubCore logic
+        run: swift test --package-path ios/GravityHubCore
+      - name: Build and package unsigned iOS IPA
+        run: bash tools/package-ios.sh "${RUNNER_TEMP}/nekohub-ios"
+      - name: Stage iOS IPA asset
+        run: |
+          mkdir -p release-assets
+          cp "${RUNNER_TEMP}/nekohub-ios/GravityHub.ipa" release-assets/NekoHub-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NekoHub-unsigned.ipa
+          path: release-assets/NekoHub-unsigned.ipa
+
   publish:
-    needs: build
+    needs: [build, ios]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

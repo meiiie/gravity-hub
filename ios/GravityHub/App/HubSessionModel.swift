@@ -14,10 +14,22 @@ struct NodeLiveSnapshot: Equatable {
     var quota5hPct: Int?
 }
 
+/// Unified active web destination — either a NekoHub Cloud Relay computer or a direct self-hosted host.
+struct ActiveWebTarget: Equatable {
+    let poolKey: String
+    let displayTitle: String
+    let url: URL
+    let cookieName: String
+    let cookieToken: String?
+    let allowFragmentFallback: Bool
+}
+
 @MainActor
 final class HubSessionModel: ObservableObject {
     private static let hostsKey = "gravityhub.savedHosts.v1"
     private static let activeIdKey = "gravityhub.activeHostId.v1"
+    private static let cloudAccountKey = "nekohub.cloudAccount.v1"
+    private static let activeCloudDeviceKey = "nekohub.activeCloudDevice.v1"
 
     @Published var savedHosts: [HostProfile] = []
     @Published var activeHost: HostProfile?
@@ -30,6 +42,44 @@ final class HubSessionModel: ObservableObject {
     @Published var webLoadError: String?
     @Published var reloadNonce = UUID()
 
+    // NekoHub Cloud (Model C) multi-device state
+    @Published var cloudAccount: CloudAccountState?
+    @Published var cloudDevices: [CloudDevice] = []
+    @Published var activeCloudDevice: CloudDevice?
+    @Published var isRefreshingCloud = false
+    @Published var isAuthenticatingCloud = false
+    @Published var cloudError: String?
+
+    var activeWebTarget: ActiveWebTarget? {
+        if let device = activeCloudDevice,
+           let account = cloudAccount,
+           let url = CloudAccountService.deviceWorkspaceURL(
+               relayOrigin: account.relayOrigin,
+               deviceId: device.id
+           )
+        {
+            return ActiveWebTarget(
+                poolKey: "cloud:\(device.id)",
+                displayTitle: device.name,
+                url: url,
+                cookieName: CloudAccountService.sessionCookieName,
+                cookieToken: KeychainStore.loadCloudSessionToken(),
+                allowFragmentFallback: false
+            )
+        }
+        if let host = activeHost, let url = host.url {
+            return ActiveWebTarget(
+                poolKey: "direct:\(host.id.uuidString)",
+                displayTitle: host.displayTitle,
+                url: url,
+                cookieName: "gravity_session",
+                cookieToken: activeToken,
+                allowFragmentFallback: true
+            )
+        }
+        return nil
+    }
+
     init() {
         loadPersistedState()
     }
@@ -37,17 +87,32 @@ final class HubSessionModel: ObservableObject {
     private func loadPersistedState() {
         let defaults = UserDefaults.standard
         if let data = defaults.data(forKey: Self.hostsKey),
-           let decoded = try? JSONDecoder().decode([HostProfile].self, from: data) {
+           let decoded = try? JSONDecoder().decode([HostProfile].self, from: data)
+        {
             savedHosts = decoded
         }
-        if let idStr = defaults.string(forKey: Self.activeIdKey),
-           let uuid = UUID(uuidString: idStr),
-           let match = savedHosts.first(where: { $0.id == uuid }) {
-            activeHost = match
-            activeToken = KeychainStore.loadToken(forHostId: match.id)
-        } else if let first = savedHosts.first {
-            activeHost = first
-            activeToken = KeychainStore.loadToken(forHostId: first.id)
+        if let data = defaults.data(forKey: Self.cloudAccountKey),
+           let decoded = try? JSONDecoder().decode(CloudAccountState.self, from: data),
+           KeychainStore.loadCloudSessionToken() != nil
+        {
+            cloudAccount = decoded
+            if let devData = defaults.data(forKey: Self.activeCloudDeviceKey),
+               let dev = try? JSONDecoder().decode(CloudDevice.self, from: devData)
+            {
+                activeCloudDevice = dev
+            }
+        }
+        if activeCloudDevice == nil {
+            if let idStr = defaults.string(forKey: Self.activeIdKey),
+               let uuid = UUID(uuidString: idStr),
+               let match = savedHosts.first(where: { $0.id == uuid })
+            {
+                activeHost = match
+                activeToken = KeychainStore.loadToken(forHostId: match.id)
+            } else if let first = savedHosts.first {
+                activeHost = first
+                activeToken = KeychainStore.loadToken(forHostId: first.id)
+            }
         }
     }
 
@@ -61,7 +126,115 @@ final class HubSessionModel: ObservableObject {
         } else {
             defaults.removeObject(forKey: Self.activeIdKey)
         }
+        if let cloudAccount, let data = try? JSONEncoder().encode(cloudAccount) {
+            defaults.set(data, forKey: Self.cloudAccountKey)
+        } else {
+            defaults.removeObject(forKey: Self.cloudAccountKey)
+        }
+        if let activeCloudDevice, let data = try? JSONEncoder().encode(activeCloudDevice) {
+            defaults.set(data, forKey: Self.activeCloudDeviceKey)
+        } else {
+            defaults.removeObject(forKey: Self.activeCloudDeviceKey)
+        }
     }
+
+    // MARK: - NekoHub Cloud (Multi-Device)
+
+    func signInCloud(origin: String, email: String, password: String) async {
+        cloudError = nil
+        isAuthenticatingCloud = true
+        defer { isAuthenticatingCloud = false }
+        do {
+            let (account, token) = try await CloudAccountService.login(
+                origin: origin,
+                email: email,
+                password: password
+            )
+            KeychainStore.saveCloudSessionToken(token)
+            cloudAccount = account
+            persistState()
+            HapticService.fire("success")
+            await refreshCloudDevices()
+            if activeCloudDevice == nil, let firstOnline = cloudDevices.first(where: { $0.online }) {
+                openCloudDevice(firstOnline)
+            }
+        } catch {
+            cloudError = error.localizedDescription
+            HapticService.fire("error")
+        }
+    }
+
+    func registerCloud(origin: String, email: String, displayName: String, password: String) async {
+        cloudError = nil
+        isAuthenticatingCloud = true
+        defer { isAuthenticatingCloud = false }
+        do {
+            let (account, token) = try await CloudAccountService.register(
+                origin: origin,
+                email: email,
+                displayName: displayName,
+                password: password
+            )
+            KeychainStore.saveCloudSessionToken(token)
+            cloudAccount = account
+            persistState()
+            HapticService.fire("success")
+            await refreshCloudDevices()
+        } catch {
+            cloudError = error.localizedDescription
+            HapticService.fire("error")
+        }
+    }
+
+    func refreshCloudDevices() async {
+        guard let account = cloudAccount,
+              let token = KeychainStore.loadCloudSessionToken()
+        else { return }
+        isRefreshingCloud = true
+        defer { isRefreshingCloud = false }
+        do {
+            let devices = try await CloudAccountService.fetchDevices(
+                origin: account.relayOrigin,
+                sessionToken: token
+            )
+            cloudDevices = devices
+            cloudError = nil
+            if let current = activeCloudDevice,
+               let updated = devices.first(where: { $0.id == current.id })
+            {
+                activeCloudDevice = updated
+                persistState()
+            }
+        } catch {
+            cloudError = error.localizedDescription
+        }
+    }
+
+    func openCloudDevice(_ device: CloudDevice) {
+        activeCloudDevice = device
+        activeHost = nil
+        activeToken = nil
+        webLoadError = nil
+        showingHostSwitcher = false
+        persistState()
+        HapticService.fire("light")
+        NotificationService.shared.requestAuthorizationIfNeeded()
+    }
+
+    func signOutCloud() {
+        KeychainStore.deleteCloudSessionToken()
+        cloudAccount = nil
+        cloudDevices = []
+        activeCloudDevice = nil
+        cloudError = nil
+        if let first = savedHosts.first {
+            activeHost = first
+            activeToken = KeychainStore.loadToken(forHostId: first.id)
+        }
+        persistState()
+    }
+
+    // MARK: - Direct Self-Hosted Hosts
 
     func connect(rawInput: String) async {
         connectionError = nil
@@ -97,6 +270,7 @@ final class HubSessionModel: ObservableObject {
 
         let (updatedList, chosen) = HostProfileList.upsert(savedHosts, parsed: parsed)
         savedHosts = updatedList
+        activeCloudDevice = nil
         activeHost = chosen
         activeToken = resolvedToken
         if let token = resolvedToken {
@@ -120,6 +294,7 @@ final class HubSessionModel: ObservableObject {
         refreshed.lastConnectedAt = Date()
         updated.insert(refreshed, at: 0)
         savedHosts = updated
+        activeCloudDevice = nil
         activeHost = refreshed
         activeToken = token
         persistState()
@@ -224,7 +399,8 @@ final class HubSessionModel: ObservableObject {
                let uhttp = uresp as? HTTPURLResponse, (200..<300).contains(uhttp.statusCode),
                let ujson = try? JSONSerialization.jsonObject(with: udata) as? [String: Any],
                let pools = ujson["pools"] as? [[String: Any]],
-               let firstPool = pools.first {
+               let firstPool = pools.first
+            {
                 calls5h = firstPool["calls5h"] as? Int
                 quota5hPct = firstPool["quotaPct5h"] as? Int
             }
@@ -252,7 +428,7 @@ final class HubSessionModel: ObservableObject {
     }
 
     func handleIncomingURL(_ url: URL) {
-        // Supports gravityhub://pair?url=https%3A%2F%2F...%2F%23token%3D...
+        // Supports nekohub://pair?url=... and gravityhub://pair?url=...
         guard let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return }
         if let encodedTarget = comps.queryItems?.first(where: { $0.name == "url" })?.value {
             Task { await connect(rawInput: encodedTarget) }

@@ -7,6 +7,12 @@ struct ConnectView: View {
 
     @State private var manualLink = ""
     @State private var showingScanner = false
+    @State private var showingCloudLogin = false
+    @State private var cloudIsRegister = false
+    @State private var cloudRelayOrigin = CloudAccountService.defaultRelayOrigin
+    @State private var cloudEmail = ""
+    @State private var cloudDisplayName = ""
+    @State private var cloudPassword = ""
     @State private var editingHost: HostProfile?
     @State private var editNickname = ""
     @State private var editGroup = ""
@@ -24,12 +30,12 @@ struct ConnectView: View {
                 ScrollView {
                     VStack(spacing: 20) {
                         headerSection
-                        primaryScanButton
+                        cloudSection
                         if !model.savedHosts.isEmpty {
                             savedHostsSection
                         }
-                        manualConnectSection
-                        if let error = model.connectionError {
+                        directConnectSection
+                        if let error = model.connectionError ?? model.cloudError {
                             Text(error)
                                 .font(.footnote)
                                 .foregroundStyle(Color(red: 248 / 255, green: 113 / 255, blue: 113 / 255))
@@ -42,23 +48,24 @@ struct ConnectView: View {
                         }
                     }
                     .padding(.horizontal, 20)
-                    .padding(.top, isSheet ? 16 : 44)
+                    .padding(.top, isSheet ? 16 : 36)
                     .padding(.bottom, 32)
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if !model.savedHosts.isEmpty {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button {
-                            Task { await model.refreshFleetStatus() }
-                        } label: {
-                            if model.isRefreshingFleet {
-                                ProgressView().tint(.white)
-                            } else {
-                                Image(systemName: "arrow.clockwise")
-                                    .foregroundStyle(.white)
-                            }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        Task {
+                            await model.refreshCloudDevices()
+                            await model.refreshFleetStatus()
+                        }
+                    } label: {
+                        if model.isRefreshingCloud || model.isRefreshingFleet {
+                            ProgressView().tint(.white)
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                                .foregroundStyle(.white)
                         }
                     }
                 }
@@ -72,6 +79,7 @@ struct ConnectView: View {
         }
         .preferredColorScheme(.dark)
         .task {
+            await model.refreshCloudDevices()
             await model.refreshFleetStatus()
         }
         .sheet(isPresented: $showingScanner) {
@@ -119,7 +127,7 @@ struct ConnectView: View {
             Text("NekoHub")
                 .font(.title2.weight(.semibold))
                 .foregroundStyle(.white)
-            Text("Chuyển nhanh giữa nhiều máy tính & tài khoản (<50ms với Warm Pool)")
+            Text("Điều khiển toàn bộ máy tính của bạn từ một nơi (<50ms Warm Pool)")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -127,32 +135,209 @@ struct ConnectView: View {
         .padding(.bottom, 2)
     }
 
-    private var primaryScanButton: some View {
-        Button {
-            showingScanner = true
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "qrcode.viewfinder")
-                    .font(.system(size: 18, weight: .semibold))
-                Text("Quét mã QR thêm máy / tài khoản")
-                    .font(.body.weight(.semibold))
+    // MARK: - NekoHub Cloud (Multi-Device Account)
+
+    private var cloudSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let account = model.cloudAccount {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("NekoHub Cloud · \(account.user.displayName)")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.white)
+                        Text(account.user.email)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Đăng xuất") {
+                        model.signOutCloud()
+                    }
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 4)
+
+                VStack(spacing: 0) {
+                    if model.cloudDevices.isEmpty {
+                        VStack(spacing: 6) {
+                            Text("Chưa có máy tính nào trong tài khoản")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.white)
+                            Text("Mở \(account.relayOrigin) trên PC và dán lệnh 1 dòng để máy tự xuất hiện tại đây.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(16)
+                    } else {
+                        ForEach(Array(model.cloudDevices.enumerated()), id: \.element.id) { index, device in
+                            Button {
+                                model.openCloudDevice(device)
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Circle()
+                                        .fill(
+                                            device.online
+                                                ? Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255)
+                                                : Color.secondary.opacity(0.45)
+                                        )
+                                        .frame(width: 9, height: 9)
+
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(device.name)
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(.white)
+                                            .lineLimit(1)
+                                        Text("\(device.online ? "Trực tuyến" : "Ngoại tuyến") · \(device.os) (\(device.arch))")
+                                            .font(.caption)
+                                            .foregroundStyle(device.online ? .secondary : Color(red: 248 / 255, green: 113 / 255, blue: 113 / 255))
+                                    }
+                                    Spacer()
+                                    if model.activeCloudDevice?.id == device.id {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .foregroundStyle(Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255))
+                                    } else if device.online {
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 13)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(!device.online)
+                            .opacity(device.online ? 1 : 0.6)
+
+                            if index < model.cloudDevices.count - 1 {
+                                Divider().overlay(borderColor)
+                            }
+                        }
+                    }
+                }
+                .background(cardBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(borderColor, lineWidth: 1)
+                )
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            showingCloudLogin.toggle()
+                        }
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "icloud.fill")
+                                .font(.system(size: 17, weight: .semibold))
+                            Text("Đăng nhập NekoHub Cloud (Đa máy tính)")
+                                .font(.body.weight(.semibold))
+                        }
+                        .foregroundStyle(Color(red: 14 / 255, green: 14 / 255, blue: 17 / 255))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 50)
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+
+                    if showingCloudLogin {
+                        VStack(spacing: 10) {
+                            Picker("", selection: $cloudIsRegister) {
+                                Text("Đăng nhập").tag(false)
+                                Text("Tạo tài khoản").tag(true)
+                            }
+                            .pickerStyle(.segmented)
+
+                            if cloudIsRegister {
+                                TextField("Tên hiển thị (vd: Hùng)", text: $cloudDisplayName)
+                                    .padding(11)
+                                    .background(obsidianBg, in: RoundedRectangle(cornerRadius: 10))
+                                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(borderColor, lineWidth: 1))
+                            }
+
+                            TextField("Email", text: $cloudEmail)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .keyboardType(.emailAddress)
+                                .padding(11)
+                                .background(obsidianBg, in: RoundedRectangle(cornerRadius: 10))
+                                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(borderColor, lineWidth: 1))
+
+                            SecureField("Mật khẩu (tối thiểu 8 ký tự)", text: $cloudPassword)
+                                .padding(11)
+                                .background(obsidianBg, in: RoundedRectangle(cornerRadius: 10))
+                                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(borderColor, lineWidth: 1))
+
+                            TextField("Relay URL", text: $cloudRelayOrigin)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .keyboardType(.URL)
+                                .font(.caption.monospaced())
+                                .foregroundStyle(.secondary)
+                                .padding(10)
+                                .background(obsidianBg, in: RoundedRectangle(cornerRadius: 10))
+                                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(borderColor, lineWidth: 1))
+
+                            Button {
+                                Task {
+                                    if cloudIsRegister {
+                                        await model.registerCloud(
+                                            origin: cloudRelayOrigin,
+                                            email: cloudEmail,
+                                            displayName: cloudDisplayName,
+                                            password: cloudPassword
+                                        )
+                                    } else {
+                                        await model.signInCloud(
+                                            origin: cloudRelayOrigin,
+                                            email: cloudEmail,
+                                            password: cloudPassword
+                                        )
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    if model.isAuthenticatingCloud {
+                                        ProgressView().tint(.white)
+                                    }
+                                    Text(cloudIsRegister ? "Tạo tài khoản Cloud" : "Đăng nhập Cloud")
+                                        .font(.subheadline.weight(.semibold))
+                                }
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 44)
+                                .background(
+                                    Color(red: 59 / 255, green: 130 / 255, blue: 246 / 255)
+                                        .opacity(cloudEmail.isEmpty || cloudPassword.count < 8 ? 0.45 : 1),
+                                    in: RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                )
+                            }
+                            .disabled(model.isAuthenticatingCloud || cloudEmail.isEmpty || cloudPassword.count < 8)
+                        }
+                        .padding(14)
+                        .background(cardBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(borderColor, lineWidth: 1)
+                        )
+                    }
+                }
             }
-            .foregroundStyle(Color(red: 14 / 255, green: 14 / 255, blue: 17 / 255))
-            .frame(maxWidth: .infinity)
-            .frame(height: 50)
-            .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        .disabled(model.isConnecting)
     }
+
+    // MARK: - Saved Direct Hosts (Self-Hosted / Private Tunnel)
 
     private var savedHostsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Danh sách máy & tài khoản (\(model.savedHosts.count))")
+                Text("Máy kết nối trực tiếp (\(model.savedHosts.count))")
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text("Chạm để chuyển tức thì")
+                Text("LAN / Tunnel riêng")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -201,26 +386,10 @@ struct ConnectView: View {
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
                                             .lineLimit(1)
-                                        if let snap, snap.online {
-                                            if snap.activeSessions > 0 {
-                                                Text("\(snap.activeSessions) đang chạy")
-                                                    .font(.caption2.weight(.medium))
-                                                    .foregroundStyle(Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255))
-                                            }
-                                            if let pct = snap.quota5hPct {
-                                                Text("5h: \(pct)%")
-                                                    .font(.caption2.monospacedDigit())
-                                                    .foregroundStyle(.secondary)
-                                            } else if let calls = snap.calls5h {
-                                                Text("\(calls) lượt/5h")
-                                                    .font(.caption2.monospacedDigit())
-                                                    .foregroundStyle(.secondary)
-                                            }
-                                            if let ms = snap.latencyMs {
-                                                Text("\(ms)ms")
-                                                    .font(.caption2.monospacedDigit())
-                                                    .foregroundStyle(.secondary)
-                                            }
+                                        if let snap, snap.online, let ms = snap.latencyMs {
+                                            Text("\(ms)ms")
+                                                .font(.caption2.monospacedDigit())
+                                                .foregroundStyle(.secondary)
                                         } else if snap != nil {
                                             Text("Ngoại tuyến")
                                                 .font(.caption2)
@@ -229,7 +398,7 @@ struct ConnectView: View {
                                     }
                                 }
                                 Spacer()
-                                if model.activeHost?.id == host.id {
+                                if model.activeHost?.id == host.id && model.activeCloudDevice == nil {
                                     Image(systemName: "checkmark.circle.fill")
                                         .foregroundStyle(Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255))
                                 }
@@ -270,21 +439,39 @@ struct ConnectView: View {
         }
     }
 
-    private var manualConnectSection: some View {
+    // MARK: - Direct QR / Manual Pair Link (Self-Hosted)
+
+    private var directConnectSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Hoặc dán liên kết ghép nối")
+            Text("Kết nối cục bộ / Tự host (QR hoặc liên kết)")
                 .font(.footnote.weight(.medium))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 4)
 
             VStack(spacing: 10) {
+                Button {
+                    showingScanner = true
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "qrcode.viewfinder")
+                            .font(.system(size: 16, weight: .semibold))
+                        Text("Quét mã QR trên máy tính")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 44)
+                    .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                }
+                .disabled(model.isConnecting)
+
                 TextField("https://your-hub.example.com/#token=...", text: $manualLink)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
-                    .font(.system(size: 15, design: .monospaced))
+                    .font(.system(size: 14, design: .monospaced))
                     .foregroundStyle(.white)
-                    .padding(12)
+                    .padding(11)
                     .background(obsidianBg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -298,12 +485,12 @@ struct ConnectView: View {
                         if model.isConnecting {
                             ProgressView().tint(.white)
                         }
-                        Text(model.isConnecting ? "Đang kết nối..." : "Thêm & Kết nối")
+                        Text(model.isConnecting ? "Đang kết nối..." : "Thêm & Kết nối trực tiếp")
                             .font(.subheadline.weight(.semibold))
                     }
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 44)
+                    .frame(height: 42)
                     .background(
                         Color(red: 59 / 255, green: 130 / 255, blue: 246 / 255)
                             .opacity(manualLink.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.4 : 1),

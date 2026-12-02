@@ -35,10 +35,9 @@ private struct RootView: View {
         ZStack {
             chromeBg.ignoresSafeArea()
 
-            if let host = model.activeHost {
+            if let target = model.activeWebTarget {
                 HubWebView(
-                    host: host,
-                    token: model.activeToken,
+                    target: target,
                     reloadNonce: model.reloadNonce,
                     onOpenHostSwitcher: {
                         model.showingHostSwitcher = true
@@ -61,12 +60,12 @@ private struct RootView: View {
                 .ignoresSafeArea(.container, edges: .bottom)
 
                 if isWebLoading && model.webLoadError == nil {
-                    brandedLoadingOverlay(hostLabel: host.displayTitle)
+                    brandedLoadingOverlay(hostLabel: target.displayTitle)
                         .transition(.opacity)
                 }
 
                 if let loadErr = model.webLoadError {
-                    offlineOverlay(hostLabel: host.displayTitle, message: loadErr)
+                    offlineOverlay(hostLabel: target.displayTitle, message: loadErr)
                 }
             } else {
                 ConnectView(model: model, isSheet: false)
@@ -140,7 +139,7 @@ private struct RootView: View {
                         Button {
                             model.showingHostSwitcher = true
                         } label: {
-                            Text("Đổi máy chủ / Quét QR")
+                            Text("Đổi máy tính / Tài khoản")
                                 .font(.subheadline.weight(.medium))
                                 .foregroundStyle(isLightTheme ? Color.primary : Color.white)
                                 .frame(maxWidth: .infinity)
@@ -193,7 +192,7 @@ private struct RootView: View {
                     Button {
                         model.showingHostSwitcher = true
                     } label: {
-                        Text("Quét QR / Đổi máy chủ")
+                        Text("Đổi máy tính / Quét QR")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)

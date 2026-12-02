@@ -151,11 +151,11 @@ export function renderPortalHtml(origin: string, prefillCode = ''): string {
     .btn-full { width: 100%; }
     .dl-grid {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 8px;
       margin-top: 10px;
     }
-    @media (max-width: 520px) { .dl-grid { grid-template-columns: 1fr; } }
+    @media (max-width: 420px) { .dl-grid { grid-template-columns: 1fr; } }
     .dl-btn {
       display: flex;
       flex-direction: column;
@@ -305,6 +305,7 @@ export function renderPortalHtml(origin: string, prefillCode = ''): string {
           <a class="dl-btn" href="/dl/windows"><strong>Windows (x64)</strong><span>nekohub.exe</span></a>
           <a class="dl-btn" href="/dl/macos"><strong>macOS (M1–M4)</strong><span>nekohub arm64</span></a>
           <a class="dl-btn" href="/dl/linux"><strong>Linux (x64)</strong><span>nekohub linux</span></a>
+          <a class="dl-btn" href="/dl/ios"><strong>iPhone (iOS App)</strong><span>NekoHub.ipa</span></a>
         </div>
       </div>
     </div>
@@ -349,6 +350,7 @@ export function renderPortalHtml(origin: string, prefillCode = ''): string {
               <a class="dl-btn" href="/dl/windows"><strong>Tải Windows (.exe)</strong><span>nekohub-windows-x86_64.exe</span></a>
               <a class="dl-btn" href="/dl/macos"><strong>Tải macOS (M1–M4)</strong><span>nekohub-macos-arm64</span></a>
               <a class="dl-btn" href="/dl/linux"><strong>Tải Linux (x64)</strong><span>nekohub-linux-x86_64</span></a>
+              <a class="dl-btn" href="/dl/ios"><strong>Tải iPhone (iOS App)</strong><span>NekoHub-unsigned.ipa</span></a>
             </div>
           </div>
         </details>
@@ -521,9 +523,21 @@ export function renderPortalHtml(origin: string, prefillCode = ''): string {
       }
     }
 
+    let pollTimer = null;
+
+    function startAutoPoll() {
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = setInterval(() => {
+        if (document.visibilityState === "visible" && !$("dashView").classList.contains("hidden")) {
+          loadDevices();
+        }
+      }, 3500);
+    }
+
     async function boot() {
       const res = await fetch("/api/relay/me");
       if (!res.ok) {
+        if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
         $("userBar").classList.add("hidden");
         $("dashView").classList.add("hidden");
         $("authView").classList.remove("hidden");
@@ -535,6 +549,7 @@ export function renderPortalHtml(origin: string, prefillCode = ''): string {
       $("authView").classList.add("hidden");
       $("dashView").classList.remove("hidden");
       await Promise.all([loadDevices(), mintSetupKey()]);
+      startAutoPoll();
     }
 
     boot();

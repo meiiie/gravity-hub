@@ -1,7 +1,13 @@
-import { useCallback, useRef, useState } from 'react';
-import { ChevronDown, Layers, QrCode, RefreshCw, Settings } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowUpRight, Check, ChevronDown, Cloud, Layers, QrCode, RefreshCw, Settings } from 'lucide-react';
 import { useDismissible } from '../../hooks/useDismissible';
 import { useI18n } from '../../i18n';
+import {
+  type CloudRelayDevice,
+  fetchCloudRelayDevices,
+  getCurrentCloudDeviceId,
+  isCloudRelayMode,
+} from '../../lib/basePath';
 import { isNativeIosApp, openNativeHostSwitcher } from '../../lib/nativeBridge';
 import type { HubHealthResponse } from '../../types';
 
@@ -26,11 +32,26 @@ export function HostStatusFooter({
   onOpenFleetModal: () => void;
   onSync: () => void;
 }) {
-  const { m } = useI18n();
+  const { locale, m } = useI18n();
   const [hostMenuOpen, setHostMenuOpen] = useState(false);
+  const [cloudDevices, setCloudDevices] = useState<CloudRelayDevice[]>([]);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const closeHostMenu = useCallback(() => setHostMenuOpen(false), []);
   useDismissible(hostMenuOpen, closeHostMenu, hostRef);
+
+  const cloudMode = isCloudRelayMode();
+  const currentCloudId = getCurrentCloudDeviceId();
+
+  useEffect(() => {
+    if (!hostMenuOpen || !cloudMode) return;
+    let active = true;
+    void fetchCloudRelayDevices().then((list) => {
+      if (active) setCloudDevices(list);
+    });
+    return () => {
+      active = false;
+    };
+  }, [hostMenuOpen, cloudMode]);
 
   const hostLabel = health?.nodeLabel || health?.hostname || 'gravity-host';
   const availableHarnesses = (health?.providers ?? []).filter((p) => p.available);
@@ -118,6 +139,58 @@ export function HostStatusFooter({
                 </span>
               </div>
             </div>
+            {cloudMode && cloudDevices.length > 0 && (
+              <div className="border-t border-[var(--border-subtle)] pt-2 space-y-1">
+                <div className="flex items-center justify-between text-[10.5px] font-medium text-[var(--ink-muted)]">
+                  <span className="inline-flex items-center gap-1">
+                    <Cloud className="h-3 w-3" />
+                    <span>{locale === 'vi' ? 'Máy trong NekoHub Cloud' : 'NekoHub Cloud devices'}</span>
+                  </span>
+                  <a
+                    href="/"
+                    className="inline-flex items-center gap-0.5 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                  >
+                    <span>{locale === 'vi' ? 'Cổng' : 'Portal'}</span>
+                    <ArrowUpRight className="h-3 w-3" />
+                  </a>
+                </div>
+                <div className="space-y-0.5 max-h-36 overflow-y-auto">
+                  {cloudDevices.map((dev) => {
+                    const isCurrent = dev.id === currentCloudId;
+                    return (
+                      <button
+                        key={dev.id}
+                        type="button"
+                        disabled={!dev.online && !isCurrent}
+                        onClick={() => {
+                          closeHostMenu();
+                          if (!isCurrent && dev.online) {
+                            window.location.assign(`/d/${encodeURIComponent(dev.id)}/`);
+                          }
+                        }}
+                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[11.5px] transition-colors ${
+                          isCurrent
+                            ? 'bg-[var(--bg-active)] font-medium text-[var(--ink-primary)]'
+                            : dev.online
+                              ? 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
+                              : 'text-[var(--ink-muted)]/55 cursor-not-allowed'
+                        }`}
+                      >
+                        <span className="inline-flex min-w-0 items-center gap-1.5">
+                          <span
+                            className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                              dev.online ? 'bg-[var(--status-online-dot)]' : 'bg-[var(--ink-muted)]/40'
+                            }`}
+                          />
+                          <span className="truncate">{dev.name}</span>
+                        </span>
+                        {isCurrent && <Check className="h-3 w-3 shrink-0 text-[var(--ink-primary)]" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-1.5 pt-0.5">
               <button
                 type="button"

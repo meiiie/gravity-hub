@@ -18,6 +18,14 @@ import {
 import { api } from '../api';
 import { HARNESS_ACCENT_CLASS, HarnessIcon } from './HarnessIcon';
 import { useI18n } from '../i18n';
+import {
+  type CloudRelayDevice,
+  type CloudSetupKeyBundle,
+  fetchCloudRelayDevices,
+  getCurrentCloudDeviceId,
+  isCloudRelayMode,
+  mintCloudSetupKey,
+} from '../lib/basePath';
 import { copyTextUniversal } from '../lib/nativeBridge';
 import type {
   FleetStatusResponse,
@@ -66,6 +74,11 @@ export function FleetModal({
   const [addingHarness, setAddingHarness] = useState<ProviderKind | null>(null);
   const [showAddDevice, setShowAddDevice] = useState(false);
   const [addDeviceMode, setAddDeviceMode] = useState<'new' | 'existing'>('new');
+  const [cloudDevices, setCloudDevices] = useState<CloudRelayDevice[]>([]);
+  const [cloudSetupKey, setCloudSetupKey] = useState<CloudSetupKeyBundle | null>(null);
+  const [cloudOsTab, setCloudOsTab] = useState<'win' | 'unix'>('win');
+  const cloudMode = isCloudRelayMode();
+  const currentCloudId = getCurrentCloudDeviceId();
   const [loading, setLoading] = useState(false);
   const [fleet, setFleet] = useState<FleetStatusResponse | null>(() =>
     health
@@ -193,12 +206,17 @@ export function FleetModal({
         .catch((err) => {
           firstErr ??= err;
         }),
+      cloudMode
+        ? fetchCloudRelayDevices()
+            .then((devs) => setCloudDevices(devs))
+            .catch(() => undefined)
+        : Promise.resolve(),
     ]);
     if (firstErr) {
       onToast?.(firstErr instanceof Error ? firstErr.message : 'Failed to load fleet status', 'error');
     }
     setLoading(false);
-  }, [onToast]);
+  }, [onToast, cloudMode]);
 
   useEffect(() => {
     if (!open) return;
@@ -606,6 +624,48 @@ export function FleetModal({
               ) : (
                 <div className="space-y-2.5">
                   {fleet && renderNodeCard(fleet.selfNode)}
+                  {cloudMode &&
+                    cloudDevices
+                      .filter((d) => d.id !== currentCloudId)
+                      .map((dev) => (
+                        <div
+                          key={dev.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3.5"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`h-2 w-2 shrink-0 rounded-full ${
+                                  dev.online
+                                    ? 'bg-[var(--status-online-dot)]'
+                                    : 'bg-[var(--ink-muted)]/45'
+                                }`}
+                              />
+                              <span className="truncate text-[13.5px] font-semibold text-[var(--ink-primary)]">
+                                {dev.name}
+                              </span>
+                              <span className="rounded-md bg-[var(--bg-active)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--ink-secondary)]">
+                                Cloud
+                              </span>
+                            </div>
+                            <div className="mt-1 text-[11.5px] text-[var(--ink-muted)]">
+                              {dev.online
+                                ? m.fleet.onlineBadge
+                                : m.fleet.offlineBadge}{' '}
+                              · {dev.os} ({dev.arch}) · v{dev.version}
+                            </div>
+                          </div>
+                          {dev.online && (
+                            <a
+                              href={`/d/${encodeURIComponent(dev.id)}/`}
+                              className="gh-pressable inline-flex items-center gap-1.5 rounded-lg bg-[var(--cta-fill)] px-3 py-1.5 text-[12px] font-medium text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)]"
+                            >
+                              <span>{locale === 'vi' ? 'Chuyển sang máy này' : 'Switch to device'}</span>
+                              <ExternalLink className="h-3.5 w-3.5" />
+                            </a>
+                          )}
+                        </div>
+                      ))}
                   {fleet?.peers.map((peer) => renderNodeCard(peer))}
                 </div>
               )}
@@ -619,7 +679,15 @@ export function FleetModal({
                   type="button"
                   data-toggle-add-device
                   aria-expanded={showAddDevice}
-                  onClick={() => setShowAddDevice((v) => !v)}
+                  onClick={() => {
+                    const next = !showAddDevice;
+                    setShowAddDevice(next);
+                    if (next && cloudMode && !cloudSetupKey) {
+                      void mintCloudSetupKey().then((k) => {
+                        if (k) setCloudSetupKey(k);
+                      });
+                    }
+                  }}
                   className="flex w-full items-center justify-between gap-2 px-3.5 py-3 text-left transition-colors hover:bg-[var(--bg-hover)]/60"
                 >
                   <span className="inline-flex items-center gap-2 min-w-0">
@@ -637,7 +705,74 @@ export function FleetModal({
                   />
                 </button>
 
-                {showAddDevice && (
+                {showAddDevice && cloudMode && (
+                  <div className="border-t border-[var(--border-subtle)] p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[12px] font-medium text-[var(--ink-primary)]">
+                        {locale === 'vi'
+                          ? 'Dán 1 lệnh này trên máy tính mới — tự cài & tự nối vào tài khoản Cloud'
+                          : 'Run this 1 command on your new computer — installs & pairs automatically'}
+                      </span>
+                      <div className="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[11px] font-medium">
+                        <button
+                          type="button"
+                          onClick={() => setCloudOsTab('win')}
+                          className={`rounded-md px-2 py-0.5 ${
+                            cloudOsTab === 'win'
+                              ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                              : 'text-[var(--ink-muted)]'
+                          }`}
+                        >
+                          Windows
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCloudOsTab('unix')}
+                          className={`rounded-md px-2 py-0.5 ${
+                            cloudOsTab === 'unix'
+                              ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                              : 'text-[var(--ink-muted)]'
+                          }`}
+                        >
+                          macOS / Linux
+                        </button>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2">
+                      <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[11px] text-[var(--ink-secondary)]">
+                        {cloudSetupKey
+                          ? cloudOsTab === 'win'
+                            ? cloudSetupKey.windowsCmd
+                            : cloudSetupKey.unixCmd
+                          : locale === 'vi'
+                            ? 'Đang tạo lệnh một lần…'
+                            : 'Generating one-time command…'}
+                      </code>
+                      <button
+                        type="button"
+                        disabled={!cloudSetupKey}
+                        onClick={() => {
+                          if (!cloudSetupKey) return;
+                          const cmd =
+                            cloudOsTab === 'win' ? cloudSetupKey.windowsCmd : cloudSetupKey.unixCmd;
+                          void copyTextUniversal(cmd);
+                          setCopiedPeerCmd(true);
+                          window.setTimeout(() => setCopiedPeerCmd(false), 1600);
+                        }}
+                        className="gh-pressable inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-primary)] disabled:opacity-45"
+                      >
+                        {copiedPeerCmd ? (
+                          <Check className="h-3 w-3 text-[var(--status-online-dot)]" />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                        <span>{copiedPeerCmd ? m.common.copied : m.fleet.copyCmd}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {showAddDevice && !cloudMode && (
                   <div className="border-t border-[var(--border-subtle)] p-3.5 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[11.5px] text-[var(--ink-muted)]">

@@ -32,7 +32,13 @@ function makeSessionCookie(token: string, requestUrl: URL, maxAgeSeconds = 30 * 
 }
 
 async function getAuthedUser(request: Request, env: Env) {
-  const token = parseCookie(request.headers.get('Cookie'), SESSION_COOKIE);
+  let token = parseCookie(request.headers.get('Cookie'), SESSION_COOKIE);
+  if (!token) {
+    const auth = request.headers.get('Authorization') ?? '';
+    if (auth.startsWith('Bearer ')) {
+      token = auth.slice(7).trim();
+    }
+  }
   if (!token) return null;
   const accounts = env.ACCOUNTS.getByName('global');
   return accounts.verifySession(token);
@@ -247,6 +253,9 @@ export default {
     if (request.method === 'GET' && path === '/dl/linux') {
       return Response.redirect(`${RELEASE_BASE}/nekohub-linux-x86_64`, 302);
     }
+    if (request.method === 'GET' && path === '/dl/ios') {
+      return Response.redirect(`${RELEASE_BASE}/NekoHub-unsigned.ipa`, 302);
+    }
 
     // Portal UI (Home, Download, & Device Code Approval shortcut)
     if (request.method === 'GET' && (path === '/' || path === '/pair' || path === '/download')) {
@@ -273,7 +282,7 @@ export default {
       );
       if (!res.ok) return Response.json({ error: res.error }, { status: 400 });
       return Response.json(
-        { ok: true, user: res.user },
+        { ok: true, user: res.user, sessionToken: res.sessionToken },
         { headers: { 'set-cookie': makeSessionCookie(res.sessionToken, url) } }
       );
     }
@@ -286,13 +295,17 @@ export default {
       const res = await accounts.loginUser(body.email ?? '', body.password ?? '');
       if (!res.ok) return Response.json({ error: res.error }, { status: 401 });
       return Response.json(
-        { ok: true, user: res.user },
+        { ok: true, user: res.user, sessionToken: res.sessionToken },
         { headers: { 'set-cookie': makeSessionCookie(res.sessionToken, url) } }
       );
     }
 
     if (request.method === 'POST' && path === '/api/relay/auth/logout') {
-      const token = parseCookie(request.headers.get('Cookie'), SESSION_COOKIE);
+      let token = parseCookie(request.headers.get('Cookie'), SESSION_COOKIE);
+      if (!token) {
+        const auth = request.headers.get('Authorization') ?? '';
+        if (auth.startsWith('Bearer ')) token = auth.slice(7).trim();
+      }
       if (token) await accounts.deleteSession(token);
       return Response.json(
         { ok: true },
