@@ -11,6 +11,9 @@ export function renderHomeHtml(origin: string): string {
   const icon = (paths: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
   const arrow = icon('<path d="M5 12h14m-6-6 6 6-6 6"/>');
   const diagonal = icon('<path d="M6 18 18 6M6 6h12v12"/>');
+  const windowsIcon = icon('<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/>');
+  const macIcon = icon('<path d="M9 9V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V9Z"/>');
+  const linuxIcon = icon('<path d="m5 6 6 6-6 6m9 0h5"/>');
   const art = renderHomeArt(cat);
 
   return `<!doctype html>
@@ -71,14 +74,27 @@ export function renderHomeHtml(origin: string): string {
       <div class="section-head"><div><p class="eyebrow"><span class="chapter-number">01</span> KHÁM PHÁ</p><h2 id="overview-title">Ít ràng buộc.<br><em>Nhiều tự do.</em></h2></div><p class="section-aside">Một góc nhỏ cho mọi agent.<br>Một khoảng trời cho bạn.</p></div>
       <div class="feature-grid">
         <article class="feature-local"><div class="feature-copy"><span class="feature-number">01 / LOCAL FIRST</span><h3>Máy của bạn.<br>Thế giới của bạn.</h3><p>Agent, mã nguồn và khóa AI<br>ở lại nơi chúng thuộc về.</p></div><div class="feature-art local-art" aria-hidden="true">${art.local}<span class="art-caption">MINH HỌA / KHÔNG GIAN CỤC BỘ</span></div></article>
-        <article class="feature-agents"><div class="feature-art" aria-hidden="true">${art.agents}</div><div class="feature-copy"><span class="feature-number">02 / MULTI AGENT</span><h3>Mọi agent. Một nhà.</h3><p>Đổi phiên. Đổi máy. Giữ mạch nghĩ.</p></div></article>
+        <article class="feature-agents"><div class="feature-art" aria-hidden="true">${art.agents}</div><div class="feature-copy"><span class="feature-number">02 / MULTI AGENT</span><h3>Nhiều agent. Một nhà.</h3><p>Đổi phiên. Đổi máy. Giữ mạch nghĩ.</p></div></article>
         <article class="feature-devices"><div class="feature-art" aria-hidden="true">${art.devices}</div><div class="feature-copy"><span class="feature-number">03 / MỌI MÀN HÌNH</span><h3>Rời bàn. Vẫn kết nối.</h3><p>Điện thoại, laptop. Cùng một không gian.</p></div></article>
       </div>
     </div></section>
 
     <section id="install" class="install-wrap" aria-labelledby="install-title"><div class="container">
       <div class="install-heading"><p class="eyebrow"><span class="chapter-number">02</span> BẮT ĐẦU Ở ĐÂY</p><h2 id="install-title">Một lệnh.<br><em>Rộng mở.</em></h2><p class="install-intro">Cài trên máy có coding agent của bạn.</p><a class="text-link" href="https://github.com/meiiie/neko-hub#quickstart" target="_blank" rel="noopener noreferrer">Xem hướng dẫn ${diagonal}</a><div class="install-trail" aria-hidden="true"><span>01 / CÀI</span><i></i><span>02 / GHÉP</span><i></i><span>03 / ĐI</span></div></div>
-      <div class="install-panel"><div class="terminal-bar"><span><i class="dot" aria-hidden="true"></i> NEKOHUB / QUICK START</span><span aria-hidden="true">↗</span></div><div class="os-tabs" role="tablist" aria-label="Hệ điều hành"><button type="button" role="tab" aria-selected="true" aria-controls="install-content" id="os-windows" data-os="windows">Windows</button><button type="button" role="tab" aria-selected="false" aria-controls="install-content" id="os-macos" data-os="macos" tabindex="-1">macOS</button><button type="button" role="tab" aria-selected="false" aria-controls="install-content" id="os-linux" data-os="linux" tabindex="-1">Linux</button></div><div class="install-content" id="install-content" role="tabpanel" aria-labelledby="os-windows" tabindex="0"><p class="step-label">01 &nbsp; CHẠY TRONG <span id="shell-name">POWERSHELL</span></p><div class="command-box"><code id="install-command">irm ${safeOrigin}/install.ps1 | iex</code><div class="command-bottom"><span id="os-hint">Windows x64</span><button type="button" class="copy" id="copy-command">Sao chép ↗</button></div></div><div class="step-two"><p class="step-label">02 &nbsp; MỞ KHÔNG GIAN CỦA BẠN</p><p>Mở Local URL được in trong terminal. Muốn kết nối từ xa? Chạy <code>nekohub login</code> rồi <a class="install-link" href="/app">đăng nhập và ghép máy</a>.</p></div><div class="download-row"><a id="direct-download" href="/dl/windows">Tải tệp cài đặt trực tiếp ↓</a><span id="download-label">.exe / x86_64</span></div></div></div>
+      <div class="install-panel">
+        <div class="terminal-bar"><span>NEKOHUB / QUICK START</span><span class="terminal-lights" aria-hidden="true"><i></i><i></i><i></i></span></div>
+        <div class="os-tabs" role="tablist" aria-label="Hệ điều hành">
+          <button type="button" role="tab" aria-selected="true" aria-controls="install-content" id="os-windows" data-os="windows">${windowsIcon}Windows</button>
+          <button type="button" role="tab" aria-selected="false" aria-controls="install-content" id="os-macos" data-os="macos" tabindex="-1">${macIcon}macOS</button>
+          <button type="button" role="tab" aria-selected="false" aria-controls="install-content" id="os-linux" data-os="linux" tabindex="-1">${linuxIcon}Linux</button>
+        </div>
+        <div class="install-content" id="install-content" role="tabpanel" aria-labelledby="os-windows" tabindex="0">
+          <p class="step-label">01 &nbsp; CHẠY TRONG <span id="shell-name">POWERSHELL</span></p>
+          <div class="command-box"><div class="command-line"><span id="command-prompt" class="command-prompt" aria-hidden="true">PS&gt;</span><code id="install-command">irm ${safeOrigin}/install.ps1 | iex</code></div><div class="command-bottom"><span id="os-hint">Windows x64</span><button type="button" class="copy" id="copy-command">Sao chép ↗</button></div></div>
+          <div class="step-two"><p class="step-label">02 &nbsp; MỞ KHÔNG GIAN CỦA BẠN</p><p>Mở Local URL được in trong terminal. Muốn kết nối từ xa? Chạy <code>nekohub login</code> rồi <a class="install-link" href="/app">đăng nhập và ghép máy</a>.</p></div>
+          <div class="download-row"><a id="direct-download" href="/dl/windows">Tải tệp cài đặt trực tiếp ↓</a><span id="download-label">.exe / x86_64</span></div>
+        </div>
+      </div>
     </div></section>
 
     <section id="faq" class="section container faq" aria-labelledby="faq-title"><div class="faq-heading"><p class="eyebrow"><span class="chapter-number">03</span> HỎI &amp; ĐÁP</p><h2 id="faq-title">Cần biết.<br><em>Vậy thôi.</em></h2><div class="faq-doodle" aria-hidden="true"><span>?</span><i></i></div></div><div class="faq-list"><details><summary><span class="question-number" aria-hidden="true">01</span><span>Cần có gì trước?</span></summary><p>Ít nhất một coding agent được hỗ trợ trên máy tính: Antigravity, Claude Code, Codex, OpenCode hoặc Neko Core. NekoHub giúp bạn điều khiển các agent đó, không thay thế agent hay cung cấp tài khoản AI.</p></details><details><summary><span class="question-number" aria-hidden="true">02</span><span>Code đi đâu?</span></summary><p>Agent, mã nguồn dự án và thông tin đăng nhập AI được giữ trên máy tính của bạn. Khi dùng Cloud Relay, lưu lượng điều khiển và nội dung hiển thị đi qua relay để tới thiết bị của bạn. Bạn có thể dùng mạng nội bộ hoặc tự host relay để tự quản lý đường truyền.</p></details><details><summary><span class="question-number" aria-hidden="true">03</span><span>Dùng điện thoại được chứ?</span></summary><p>Có. Mở NekoHub bằng trình duyệt trên điện thoại hoặc thêm PWA vào màn hình chính. Máy tính chạy agent cần bật và có kết nối mạng. Dự án cũng có ứng dụng iOS tự cài; đây không phải bản phát hành App Store.</p></details><details><summary><span class="question-number" aria-hidden="true">04</span><span>Có cần tài khoản?</span></summary><p>Không cần tài khoản NekoHub khi dùng trực tiếp trong mạng nội bộ. Để truy cập từ xa qua Cloud Relay, đăng nhập vào cổng NekoHub và ghép nối máy tính của bạn. Chi phí và tài khoản coding agent vẫn do bạn quản lý riêng.</p></details></div></section>
@@ -149,6 +165,7 @@ export function renderHomeHtml(origin: string): string {
         const platform = platforms[tab.dataset.os];
         tabs.forEach((item) => { const active = item === tab; item.setAttribute('aria-selected', String(active)); item.tabIndex = active ? 0 : -1; });
         command.textContent = platform.command;
+        document.getElementById('command-prompt').textContent = tab.dataset.os === 'windows' ? 'PS>' : '$';
         document.getElementById('shell-name').textContent = platform.shell;
         document.getElementById('os-hint').textContent = platform.hint;
         document.getElementById('download-label').textContent = platform.file;
