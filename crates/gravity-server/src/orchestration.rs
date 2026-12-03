@@ -469,14 +469,13 @@ pub(crate) async fn api_bus_send(
         .unwrap_or("butler")
         .to_string();
     let from_summary = state.runtime.get_session_summary(&from_id).await;
-    let from_label = from_summary
-        .as_ref()
-        .map(|s| s.role_label.clone().unwrap_or_else(|| s.title.clone()))
-        .unwrap_or_else(|| "Quản gia".to_string());
+    let from_label = from_summary.as_ref().map_or_else(
+        || "Quản gia".to_string(),
+        |s| s.role_label.clone().unwrap_or_else(|| s.title.clone()),
+    );
     let from_provider = from_summary
         .as_ref()
-        .map(|s| s.provider)
-        .unwrap_or(ProviderKind::Antigravity);
+        .map_or(ProviderKind::Antigravity, |s| s.provider);
 
     // Anti-cycle / max_cross_hops guardrail
     let butler_cfg = state.runtime.get_butler_config().await;
@@ -720,10 +719,13 @@ pub(crate) async fn api_reject_gate(
             .into_response();
     };
 
-    let opts = body.map(|b| b.0).unwrap_or(ResolveGateBody {
-        note: None,
-        discard_worktree: false,
-    });
+    let opts = body.map_or(
+        ResolveGateBody {
+            note: None,
+            discard_worktree: false,
+        },
+        |b| b.0,
+    );
 
     if opts.discard_worktree
         && let (Some(base), Some(wt), Some(branch)) = (
@@ -1002,8 +1004,7 @@ pub(crate) async fn api_butler_message(
         .or_else(|| cfg.default_cwd.clone())
         .unwrap_or_else(|| {
             std::env::current_dir()
-                .map(|p| p.to_string_lossy().to_string())
-                .unwrap_or_else(|_| ".".to_string())
+                .map_or_else(|_| ".".to_string(), |p| p.to_string_lossy().to_string())
         });
 
     let autonomy_desc = match cfg.autonomy_level {
@@ -1018,9 +1019,10 @@ pub(crate) async fn api_butler_message(
         }
     };
 
-    let bus_bin = std::env::current_exe()
-        .map(|p| p.to_string_lossy().to_string())
-        .unwrap_or_else(|_| "gravity-hub".to_string());
+    let bus_bin = std::env::current_exe().map_or_else(
+        |_| "nekohub".to_string(),
+        |p| p.to_string_lossy().to_string(),
+    );
 
     let memory_section = if cfg.memory_md.trim().is_empty() {
         "(Chưa có ghi nhớ dài hạn)".to_string()

@@ -16,10 +16,10 @@ import {
   X,
 } from 'lucide-react';
 import { formatRelativeTime } from '../domain/turn-grouping';
-import { useFocusTrap } from '../hooks/useFocusTrap';
 import type { ThemeMode } from '../hooks/useTheme';
 import { useI18n } from '../i18n';
 import type { ProjectGroup, SavedPrompt, SessionSummary, SlashCommandInfo } from '../types';
+import { NativeDialog } from './NativeDialog';
 import { StatusGlyph } from './StatusGlyph';
 
 type PaletteKind = 'session' | 'prompt' | 'project' | 'skill' | 'action';
@@ -94,8 +94,6 @@ export function CommandPalette({
   const [query, setQuery] = useState('');
   const [activeIdx, setActiveIdx] = useState(0);
   const listRef = useRef<HTMLDivElement | null>(null);
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  useFocusTrap(open, dialogRef);
 
   useEffect(() => {
     if (open) {
@@ -362,16 +360,14 @@ export function CommandPalette({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-[var(--bg-backdrop)] px-3 pt-[11vh] backdrop-blur-xs">
-      <div onClick={onClose} className="fixed inset-0" />
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label={m.palette.ariaLabel}
-        data-command-palette
-        className="gh-popover-in relative z-10 w-full max-w-[540px] overflow-hidden rounded-[14px] bg-[var(--bg-elevated)] shadow-[var(--shadow-modal)]"
-      >
+    <NativeDialog
+      open={open}
+      onClose={onClose}
+      ariaLabel={m.palette.ariaLabel}
+      align="top"
+      dataAttrs={{ 'data-command-palette': '' }}
+      panelClassName="w-[min(540px,calc(100vw-1.5rem))] overflow-hidden rounded-[14px] bg-[var(--bg-elevated)] shadow-[var(--shadow-modal)]"
+    >
         <div className="flex h-[46px] items-center gap-2.5 border-b border-[var(--border-subtle)] px-3.5">
           <Search className="h-4 w-4 shrink-0 text-[var(--ink-muted)]" />
           <input
@@ -403,7 +399,7 @@ export function CommandPalette({
           </kbd>
         </div>
 
-        <div ref={listRef} className="max-h-[340px] overflow-y-auto p-1.5">
+        <div ref={listRef} className="gh-scroll-hints max-h-[340px] overflow-y-auto p-1.5">
           {items.length === 0 ? (
             <div className="py-10 text-center text-[12.5px] text-[var(--ink-muted)]">
               {m.palette.noResults(query)}
@@ -512,7 +508,6 @@ export function CommandPalette({
           </div>
           <span className="font-mono tabular-nums">{m.common.itemsCount(items.length)}</span>
         </div>
-      </div>
-    </div>
+    </NativeDialog>
   );
 }

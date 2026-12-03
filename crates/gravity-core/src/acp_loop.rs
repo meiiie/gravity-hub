@@ -315,7 +315,7 @@ impl HubRuntime {
         let handle = match adapter.resume_session(session_id, &cwd_path).await {
             Ok(h) => h,
             Err(primary_err) => {
-                if let Some(alt) = self.alternate_adapter_for_session(&adapter).await {
+                if let Some(alt) = self.alternate_adapter_for_session(&adapter) {
                     match alt.resume_session(session_id, &cwd_path).await {
                         Ok(h) => h,
                         Err(_) => return Err(primary_err.into()),
@@ -403,7 +403,7 @@ impl HubRuntime {
     }
 
     /// Sends immediately if the session is idle, or enqueues cleanly if the session is currently
-    /// running (either on NekoHub ACP or externally in Antigravity Desktop) so turns never collide.
+    /// running (either on `NekoHub` ACP or externally in Antigravity Desktop) so turns never collide.
     pub async fn send_or_queue_prompt(
         self: &Arc<Self>,
         session_id: &str,
@@ -489,7 +489,7 @@ impl HubRuntime {
         Ok(self.emit_queue_snapshot(session_id).await)
     }
 
-    /// Promotes a queued message to run immediately. If a NekoHub ACP turn is currently active,
+    /// Promotes a queued message to run immediately. If a `NekoHub` ACP turn is currently active,
     /// cancels it so the turn-finished drain dispatches this item next; otherwise fires immediately.
     pub async fn send_queued_now(
         self: &Arc<Self>,
@@ -680,7 +680,7 @@ impl HubRuntime {
                             state.attached_in_acp = true;
                         }
                         result = adapter.send_prompt(&sid, &text, &images).await;
-                    } else if let Some(alt) = rt.alternate_adapter_for_session(&adapter).await
+                    } else if let Some(alt) = rt.alternate_adapter_for_session(&adapter)
                         && alt.resume_session(&sid, &cwd_path).await.is_ok()
                     {
                         if let Some(state) = rt.live.write().await.get_mut(&sid) {
@@ -1256,17 +1256,15 @@ pub(crate) fn extract_clean_error_message(raw: &str) -> String {
         && let Some(end) = s.rfind('}')
         && end > start
         && let Ok(val) = serde_json::from_str::<serde_json::Value>(&s[start..=end])
-    {
-        if let Some(msg) = val
+        && let Some(msg) = val
             .get("error")
             .and_then(|e| e.get("message"))
             .and_then(|m| m.as_str())
             .or_else(|| val.get("detail").and_then(|m| m.as_str()))
             .or_else(|| val.get("message").and_then(|m| m.as_str()))
-            && !msg.trim().is_empty()
-        {
-            return msg.trim().to_string();
-        }
+        && !msg.trim().is_empty()
+    {
+        return msg.trim().to_string();
     }
 
     if s.is_empty() {
@@ -1299,5 +1297,104 @@ mod acp_error_tests {
     fn strips_prefixes_for_plain_errors() {
         let raw = "adapter error: protocol error: CLI exited with status 1";
         assert_eq!(extract_clean_error_message(raw), "CLI exited with status 1");
+    }
+
+    #[tokio::test]
+    async fn queued_messages_fifo_edit_and_remove_work_on_busy_session() {
+        use crate::{HubRuntime, SendPromptOutcome};
+        use gravity_protocol::{ProviderKind, RunStatus, SessionOrigin, SessionSummary};
+
+        let tmp = std::env::temp_dir().join(format!(
+            "nekohub-queue-test-{}.sqlite",
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let runtime = HubRuntime::start(&tmp, None, None, None)
+            .await
+            .expect("runtime starts");
+
+        let sid = "sess-busy-1".to_string();
+        runtime.sessions.write().await.insert(
+            sid.clone(),
+            SessionSummary {
+                id: sid.clone(),
+                provider: ProviderKind::Antigravity,
+                origin: SessionOrigin::AntigravityApp,
+                title: "Busy session".into(),
+                preview: String::new(),
+                project_path: None,
+                project_key: "proj".into(),
+                project_name: "proj".into(),
+                status: RunStatus::Running,
+                step_count: 1,
+                updated_at: "2026-12-04T00:00:00Z".into(),
+                model: None,
+                mode: None,
+                thought_level: None,
+                context_used: None,
+                context_limit: None,
+                resumable: true,
+                is_live_attached: false,
+                has_background_tasks: false,
+                background_tasks: Vec::new(),
+                account_id: None,
+                account_label: None,
+                worktree_path: None,
+                worktree_branch: None,
+                parent_session_id: None,
+                role_label: None,
+                is_butler: false,
+            },
+        );
+
+        let first = runtime
+            .send_or_queue_prompt(&sid, "first follow-up".into(), Vec::new())
+            .await
+            .expect("first enqueue succeeds");
+        let q1_id = match first {
+            SendPromptOutcome::Queued(items) => {
+                assert_eq!(items.len(), 1);
+                assert_eq!(items[0].text, "first follow-up");
+                items[0].id.clone()
+            }
+            SendPromptOutcome::Sent => panic!("busy session must enqueue, not send immediately"),
+        };
+
+        let second = runtime
+            .send_or_queue_prompt(&sid, "second follow-up".into(), Vec::new())
+            .await
+            .expect("second enqueue succeeds");
+        let q2_id = match second {
+            SendPromptOutcome::Queued(items) => {
+                assert_eq!(items.len(), 2);
+                assert_eq!(items[0].id, q1_id);
+                assert_eq!(items[1].text, "second follow-up");
+                items[1].id.clone()
+            }
+            SendPromptOutcome::Sent => panic!("busy session must preserve FIFO queue"),
+        };
+
+        let edited = runtime
+            .update_queued_message(&sid, &q1_id, "  first follow-up edited  ".into())
+            .await
+            .expect("update succeeds");
+        assert_eq!(edited.len(), 2);
+        assert_eq!(edited[0].text, "first follow-up edited");
+        assert_eq!(edited[1].id, q2_id);
+
+        // Blank edit removes the item cleanly
+        let after_blank = runtime
+            .update_queued_message(&sid, &q1_id, "   ".into())
+            .await
+            .expect("blank update removes");
+        assert_eq!(after_blank.len(), 1);
+        assert_eq!(after_blank[0].id, q2_id);
+
+        let after_remove = runtime
+            .remove_queued_message(&sid, &q2_id)
+            .await
+            .expect("remove succeeds");
+        assert!(after_remove.is_empty());
+
+        let _ = std::fs::remove_file(&tmp);
     }
 }

@@ -101,6 +101,7 @@ struct PollResponse {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[allow(clippy::struct_field_names)]
 struct SetupRedeemResponse {
     device_id: String,
     device_token: String,
@@ -289,7 +290,7 @@ enum RelayInbound {
     WsClose { cid: String },
 }
 
-/// Spawns the resilient background outbound WebSocket bridge to NekoHub Cloud Relay.
+/// Spawns the resilient background outbound WebSocket bridge to `NekoHub` Cloud Relay.
 /// Reconnects automatically with exponential backoff; zero impact when idle (DO Hibernation).
 pub fn spawn_relay_loop(
     config: RelayConfig,

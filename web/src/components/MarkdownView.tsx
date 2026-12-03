@@ -110,7 +110,7 @@ const renderer = {
           `<tr>${row.map((cell) => `<td>${this.parser.parseInline(cell.tokens)}</td>`).join('')}</tr>`
       )
       .join('');
-    return `<div class="gh-table-wrap"><table><thead><tr>${headCells}</tr></thead><tbody>${bodyRows}</tbody></table></div>`;
+    return `<div class="gh-table-wrap gh-scroll-fade-x"><table><thead><tr>${headCells}</tr></thead><tbody>${bodyRows}</tbody></table></div>`;
   },
 };
 

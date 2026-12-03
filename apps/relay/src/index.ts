@@ -218,15 +218,20 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
+    const isReadMethod = request.method === 'GET' || request.method === 'HEAD';
+    const isHead = request.method === 'HEAD';
 
-    if (path === '/healthz') {
-      return Response.json({ status: 'ok', service: 'nekohub-relay' });
+    if (isReadMethod && path === '/healthz') {
+      const body = isHead ? null : JSON.stringify({ status: 'ok', service: 'nekohub-relay' });
+      return new Response(body, {
+        headers: { 'content-type': 'application/json; charset=utf-8' },
+      });
     }
 
     // ─── Branded 1-Line Installers & Direct Binary Downloads ────────────────
-    if (request.method === 'GET' && path === '/install.ps1') {
+    if (isReadMethod && path === '/install.ps1') {
       const key = url.searchParams.get('key') ?? '';
-      return new Response(renderWindowsInstallScript(url.origin, key), {
+      return new Response(isHead ? null : renderWindowsInstallScript(url.origin, key), {
         headers: {
           'content-type': 'text/plain; charset=utf-8',
           'cache-control': 'no-store',
@@ -234,9 +239,9 @@ export default {
       });
     }
 
-    if (request.method === 'GET' && path === '/install.sh') {
+    if (isReadMethod && path === '/install.sh') {
       const key = url.searchParams.get('key') ?? '';
-      return new Response(renderUnixInstallScript(url.origin, key), {
+      return new Response(isHead ? null : renderUnixInstallScript(url.origin, key), {
         headers: {
           'content-type': 'text/x-shellscript; charset=utf-8',
           'cache-control': 'no-store',
@@ -244,22 +249,22 @@ export default {
       });
     }
 
-    if (request.method === 'GET' && path === '/dl/windows') {
+    if (isReadMethod && path === '/dl/windows') {
       return Response.redirect(`${RELEASE_BASE}/nekohub-windows-x86_64.exe`, 302);
     }
-    if (request.method === 'GET' && path === '/dl/macos') {
+    if (isReadMethod && path === '/dl/macos') {
       return Response.redirect(`${RELEASE_BASE}/nekohub-macos-arm64`, 302);
     }
-    if (request.method === 'GET' && path === '/dl/linux') {
+    if (isReadMethod && path === '/dl/linux') {
       return Response.redirect(`${RELEASE_BASE}/nekohub-linux-x86_64`, 302);
     }
-    if (request.method === 'GET' && path === '/dl/ios') {
+    if (isReadMethod && path === '/dl/ios') {
       return Response.redirect(`${RELEASE_BASE}/NekoHub-unsigned.ipa`, 302);
     }
 
     // Public homepage; keep legacy /?code= links in the pairing flow.
-    if (request.method === 'GET' && path === '/' && !url.searchParams.has('code')) {
-      return new Response(renderHomeHtml(url.origin), {
+    if (isReadMethod && path === '/' && !url.searchParams.has('code')) {
+      return new Response(isHead ? null : renderHomeHtml(url.origin), {
         headers: {
           'content-type': 'text/html; charset=utf-8',
           'cache-control': 'public, max-age=300',
@@ -268,7 +273,7 @@ export default {
     }
 
     // Portal UI (Account, Download, & Device Code Approval shortcut)
-    if (request.method === 'GET' && (path === '/' || path === '/app' || path === '/pair' || path === '/download')) {
+    if (isReadMethod && (path === '/' || path === '/app' || path === '/pair' || path === '/download')) {
       const code = url.searchParams.get('code') ?? '';
       const nonceBytes = new Uint8Array(16);
       crypto.getRandomValues(nonceBytes);
@@ -280,7 +285,7 @@ export default {
         "frame-ancestors 'none'",
         "form-action 'self'",
       ].join('; ');
-      return new Response(renderPortalHtml(url.origin, code, nonce), {
+      return new Response(isHead ? null : renderPortalHtml(url.origin, code, nonce), {
         headers: {
           'content-type': 'text/html; charset=utf-8',
           'cache-control': 'no-cache',
@@ -298,6 +303,11 @@ export default {
 
     // ─── Auth APIs ──────────────────────────────────────────────────────────
     const accounts = env.ACCOUNTS.getByName('global');
+    const clientIp =
+      request.headers.get('cf-connecting-ip') ??
+      request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ??
+      'unknown';
+
     if (request.method === 'POST' && path === '/api/relay/auth/register') {
       const body = (await request.json().catch(() => ({}))) as {
         email?: string;
@@ -307,9 +317,18 @@ export default {
       const res = await accounts.registerUser(
         body.email ?? '',
         body.displayName ?? '',
-        body.password ?? ''
+        body.password ?? '',
+        clientIp
       );
-      if (!res.ok) return Response.json({ error: res.error }, { status: 400 });
+      if (!res.ok) {
+        return Response.json(
+          { error: res.error },
+          {
+            status: res.rateLimited ? 429 : 400,
+            headers: res.retryAfterSec ? { 'retry-after': String(res.retryAfterSec) } : undefined,
+          }
+        );
+      }
       return Response.json(
         { ok: true, user: res.user, sessionToken: res.sessionToken },
         { headers: { 'set-cookie': makeSessionCookie(res.sessionToken, url) } }
@@ -321,8 +340,16 @@ export default {
         email?: string;
         password?: string;
       };
-      const res = await accounts.loginUser(body.email ?? '', body.password ?? '');
-      if (!res.ok) return Response.json({ error: res.error }, { status: 401 });
+      const res = await accounts.loginUser(body.email ?? '', body.password ?? '', clientIp);
+      if (!res.ok) {
+        return Response.json(
+          { error: res.error },
+          {
+            status: res.rateLimited ? 429 : 401,
+            headers: res.retryAfterSec ? { 'retry-after': String(res.retryAfterSec) } : undefined,
+          }
+        );
+      }
       return Response.json(
         { ok: true, user: res.user, sessionToken: res.sessionToken },
         { headers: { 'set-cookie': makeSessionCookie(res.sessionToken, url) } }

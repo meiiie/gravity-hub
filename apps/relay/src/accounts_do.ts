@@ -38,6 +38,9 @@ export type PollCodeResult =
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const CODE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const AUTH_RATE_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
+const MAX_LOGIN_FAILURES_PER_WINDOW = 10;
+const MAX_REGISTERS_PER_WINDOW = 8;
 
 export class AccountsDO extends DurableObject<unknown> {
   constructor(ctx: DurableObjectState, env: unknown) {
@@ -87,15 +90,66 @@ export class AccountsDO extends DurableObject<unknown> {
           user_id TEXT NOT NULL,
           expires_at INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS auth_rate_limits (
+          bucket TEXT NOT NULL,
+          attempted_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_auth_rate_bucket ON auth_rate_limits(bucket, attempted_at);
       `);
     });
+  }
+
+  private checkRateLimit(bucket: string, limit: number): { allowed: boolean; retryAfterSec: number } {
+    const now = Date.now();
+    const cutoff = now - AUTH_RATE_WINDOW_MS;
+    this.ctx.storage.sql.exec('DELETE FROM auth_rate_limits WHERE attempted_at < ?', cutoff);
+    const rows = this.ctx.storage.sql
+      .exec<{ attempted_at: number }>(
+        'SELECT attempted_at FROM auth_rate_limits WHERE bucket = ? AND attempted_at >= ? ORDER BY attempted_at ASC',
+        bucket,
+        cutoff
+      )
+      .toArray();
+    if (rows.length >= limit) {
+      const oldest = rows[0].attempted_at;
+      const retryAfterSec = Math.max(1, Math.ceil((oldest + AUTH_RATE_WINDOW_MS - now) / 1000));
+      return { allowed: false, retryAfterSec };
+    }
+    return { allowed: true, retryAfterSec: 0 };
+  }
+
+  private recordRateAttempt(bucket: string): void {
+    this.ctx.storage.sql.exec(
+      'INSERT INTO auth_rate_limits (bucket, attempted_at) VALUES (?, ?)',
+      bucket,
+      Date.now()
+    );
+  }
+
+  private clearRateBucket(bucket: string): void {
+    this.ctx.storage.sql.exec('DELETE FROM auth_rate_limits WHERE bucket = ?', bucket);
   }
 
   async registerUser(
     emailRaw: string,
     displayNameRaw: string,
-    password: string
-  ): Promise<{ ok: true; user: UserInfo; sessionToken: string } | { ok: false; error: string }> {
+    password: string,
+    clientIp = 'unknown'
+  ): Promise<
+    | { ok: true; user: UserInfo; sessionToken: string }
+    | { ok: false; error: string; rateLimited?: boolean; retryAfterSec?: number }
+  > {
+    const ipBucket = `reg-ip:${clientIp}`;
+    const ipCheck = this.checkRateLimit(ipBucket, MAX_REGISTERS_PER_WINDOW);
+    if (!ipCheck.allowed) {
+      return {
+        ok: false,
+        error: `Quá nhiều lượt đăng ký. Thử lại sau ${ipCheck.retryAfterSec} giây.`,
+        rateLimited: true,
+        retryAfterSec: ipCheck.retryAfterSec,
+      };
+    }
+
     const email = emailRaw.trim().toLowerCase();
     const displayName = displayNameRaw.trim() || email.split('@')[0] || 'User';
     if (!email || !email.includes('@') || email.length > 160) {
@@ -109,9 +163,11 @@ export class AccountsDO extends DurableObject<unknown> {
       .exec<{ id: string }>('SELECT id FROM users WHERE email = ?', email)
       .toArray();
     if (existing.length > 0) {
+      this.recordRateAttempt(ipBucket);
       return { ok: false, error: 'Email này đã được đăng ký. Hãy chuyển sang Đăng nhập.' };
     }
 
+    this.recordRateAttempt(ipBucket);
     const id = crypto.randomUUID();
     const now = Date.now();
     const passwordHash = await hashPassword(password);
@@ -134,9 +190,34 @@ export class AccountsDO extends DurableObject<unknown> {
 
   async loginUser(
     emailRaw: string,
-    password: string
-  ): Promise<{ ok: true; user: UserInfo; sessionToken: string } | { ok: false; error: string }> {
+    password: string,
+    clientIp = 'unknown'
+  ): Promise<
+    | { ok: true; user: UserInfo; sessionToken: string }
+    | { ok: false; error: string; rateLimited?: boolean; retryAfterSec?: number }
+  > {
     const email = emailRaw.trim().toLowerCase();
+    const emailBucket = `login-email:${email}`;
+    const ipBucket = `login-ip:${clientIp}`;
+    const emailCheck = this.checkRateLimit(emailBucket, MAX_LOGIN_FAILURES_PER_WINDOW);
+    if (!emailCheck.allowed) {
+      return {
+        ok: false,
+        error: `Đăng nhập sai quá nhiều lần. Thử lại sau ${emailCheck.retryAfterSec} giây.`,
+        rateLimited: true,
+        retryAfterSec: emailCheck.retryAfterSec,
+      };
+    }
+    const ipCheck = this.checkRateLimit(ipBucket, MAX_LOGIN_FAILURES_PER_WINDOW * 2);
+    if (!ipCheck.allowed) {
+      return {
+        ok: false,
+        error: `Quá nhiều lượt thử từ địa chỉ này. Thử lại sau ${ipCheck.retryAfterSec} giây.`,
+        rateLimited: true,
+        retryAfterSec: ipCheck.retryAfterSec,
+      };
+    }
+
     const rows = this.ctx.storage.sql
       .exec<{
         id: string;
@@ -147,14 +228,19 @@ export class AccountsDO extends DurableObject<unknown> {
       }>('SELECT id, email, display_name, password_hash, created_at FROM users WHERE email = ?', email)
       .toArray();
     if (rows.length === 0) {
+      this.recordRateAttempt(emailBucket);
+      this.recordRateAttempt(ipBucket);
       return { ok: false, error: 'Email hoặc mật khẩu không đúng.' };
     }
     const row = rows[0];
     const valid = await verifyPassword(password, row.password_hash);
     if (!valid) {
+      this.recordRateAttempt(emailBucket);
+      this.recordRateAttempt(ipBucket);
       return { ok: false, error: 'Email hoặc mật khẩu không đúng.' };
     }
 
+    this.clearRateBucket(emailBucket);
     const sessionToken = await this.createSession(row.id);
     return {
       ok: true,

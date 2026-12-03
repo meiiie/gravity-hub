@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertTriangle, Check, Copy, Globe, QrCode, Smartphone, Usb, Wifi, X } from 'lucide-react';
 import { api, type PairInfoResponse } from '../api';
-import { useDismissible } from '../hooks/useDismissible';
-import { useFocusTrap } from '../hooks/useFocusTrap';
 import { useI18n } from '../i18n';
 import { copyTextUniversal } from '../lib/nativeBridge';
 import { IosInstallerPanel } from './IosInstallerPanel';
+import { NativeDialog } from './NativeDialog';
 import { QrCodeSvg } from './QrCodeSvg';
 
 export function MobilePairModal({
@@ -16,7 +15,6 @@ export function MobilePairModal({
   onClose: () => void;
 }) {
   const { m } = useI18n();
-  const dialogRef = useRef<HTMLDivElement | null>(null);
   const [tab, setTab] = useState<'qr' | 'install'>('install');
   const [info, setInfo] = useState<PairInfoResponse | null>(null);
   const [originInput, setOriginInput] = useState(() => window.location.origin);
@@ -46,9 +44,6 @@ export function MobilePairModal({
     };
   }, [open]);
 
-  useDismissible(open, onClose);
-  useFocusTrap(open, dialogRef);
-
   if (!open) return null;
 
   const cleanOrigin = originInput.trim().replace(/\/+$/, '') || window.location.origin;
@@ -68,15 +63,13 @@ export function MobilePairModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[var(--bg-backdrop)] p-0 sm:p-4 backdrop-blur-xs">
-      <div onClick={onClose} className="fixed inset-0" />
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label={m.mobilePair.dialogAria}
-        className="gh-modal-responsive-in relative z-10 w-full sm:max-w-[460px] max-h-[92dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-[var(--shadow-modal)] space-y-4"
-      >
+    <NativeDialog
+      open={open}
+      onClose={onClose}
+      ariaLabel={m.mobilePair.dialogAria}
+      align="bottom-sheet"
+      panelClassName="gh-scroll-hints w-full sm:w-[460px] sm:max-w-[calc(100vw-2rem)] max-h-[92dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-[var(--shadow-modal)] space-y-4"
+    >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Smartphone className="h-4 w-4 text-[var(--ink-secondary)]" />
@@ -228,7 +221,6 @@ export function MobilePairModal({
             </div>
           </div>
         )}
-      </div>
-    </div>
+    </NativeDialog>
   );
 }

@@ -537,15 +537,9 @@ impl HubRuntime {
     }
 }
 
-/// Extracts the clean human prompt if a persisted UserMessage contains an internal
+/// Extracts the clean human prompt if a persisted `UserMessage` contains an internal
 /// `[GRAVITYHUB CHIEF-OF-STAFF BRIEF]` or `[LIVE FLEET SNAPSHOT]` wrapper.
 fn strip_internal_butler_wrapper(raw: &str) -> &str {
-    let trimmed = raw.trim();
-    if !trimmed.starts_with("[GRAVITYHUB CHIEF-OF-STAFF BRIEF]")
-        && !trimmed.starts_with("[LIVE FLEET SNAPSHOT")
-    {
-        return trimmed;
-    }
     const MARKERS: [&str; 5] = [
         "Tin nhắn của chủ nhân:",
         "[/GRAVITYHUB CHIEF-OF-STAFF BRIEF]",
@@ -553,6 +547,12 @@ fn strip_internal_butler_wrapper(raw: &str) -> &str {
         "[USER REQUEST]",
         "[YÊU CẦU NGƯỜI DÙNG]",
     ];
+    let trimmed = raw.trim();
+    if !trimmed.starts_with("[GRAVITYHUB CHIEF-OF-STAFF BRIEF]")
+        && !trimmed.starts_with("[LIVE FLEET SNAPSHOT")
+    {
+        return trimmed;
+    }
     for marker in MARKERS {
         if let Some(idx) = trimmed.rfind(marker) {
             let after = trimmed[idx + marker.len()..].trim();

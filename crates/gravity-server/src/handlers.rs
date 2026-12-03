@@ -536,7 +536,7 @@ pub(crate) fn parse_local_file_reference(raw: &str) -> (PathBuf, Option<u32>, Op
         Some((before, after)) => (before, Some(after)),
         None => (trimmed, None),
     };
-    let (start_line, end_line) = frag.map(parse_line_fragment).unwrap_or((None, None));
+    let (start_line, end_line) = frag.map_or((None, None), parse_line_fragment);
 
     let without_scheme = if let Some(rest) = without_frag.strip_prefix("file:///") {
         // Windows `file:///C:/foo` -> `C:/foo`; POSIX `file:///Users/foo` -> `/Users/foo`
@@ -588,16 +588,22 @@ fn is_sensitive_path(canonical: &StdPath) -> bool {
     }
     if let Some(fname) = canonical.file_name().and_then(|n| n.to_str()) {
         let lower = fname.to_ascii_lowercase();
+        let sensitive_ext = canonical
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| {
+                e.eq_ignore_ascii_case("pem")
+                    || e.eq_ignore_ascii_case("key")
+                    || e.eq_ignore_ascii_case("p12")
+                    || e.eq_ignore_ascii_case("pfx")
+            });
         if lower == ".env"
             || lower.starts_with(".env.")
             || lower == "auth.token"
             || lower == "apple-account.json"
             || lower == "id_rsa"
             || lower == "id_ed25519"
-            || lower.ends_with(".pem")
-            || lower.ends_with(".key")
-            || lower.ends_with(".p12")
-            || lower.ends_with(".pfx")
+            || sensitive_ext
         {
             return true;
         }
@@ -662,12 +668,8 @@ fn classify_file_kind_and_mime(ext: &str) -> (&'static str, &'static str, &'stat
         "jsx" => ("code", "jsx", "text/plain; charset=utf-8"),
         "py" => ("code", "python", "text/plain; charset=utf-8"),
         "go" => ("code", "go", "text/plain; charset=utf-8"),
-        "swift" | "kt" | "java" | "c" | "cpp" | "cc" | "h" | "hpp" | "cs" => {
-            ("code", "plaintext", "text/plain; charset=utf-8")
-        }
         "json" | "jsonc" => ("code", "json", "application/json; charset=utf-8"),
         "yaml" | "yml" => ("code", "yaml", "text/plain; charset=utf-8"),
-        "toml" | "ini" | "cfg" | "conf" => ("code", "plaintext", "text/plain; charset=utf-8"),
         "css" | "scss" => ("code", "css", "text/css; charset=utf-8"),
         "html" | "htm" | "xml" => ("code", "html", "text/plain; charset=utf-8"),
         "sql" => ("code", "sql", "text/plain; charset=utf-8"),
@@ -675,7 +677,10 @@ fn classify_file_kind_and_mime(ext: &str) -> (&'static str, &'static str, &'stat
             ("code", "bash", "text/plain; charset=utf-8")
         }
         "diff" | "patch" => ("code", "diff", "text/plain; charset=utf-8"),
-        "txt" | "log" | "csv" | "jsonl" => ("code", "plaintext", "text/plain; charset=utf-8"),
+        "swift" | "kt" | "java" | "c" | "cpp" | "cc" | "h" | "hpp" | "cs" | "toml" | "ini"
+        | "cfg" | "conf" | "txt" | "log" | "csv" | "jsonl" => {
+            ("code", "plaintext", "text/plain; charset=utf-8")
+        }
         _ => ("binary", "binary", "application/octet-stream"),
     }
 }
@@ -768,7 +773,7 @@ pub(crate) async fn api_file_preview(
     let ext = canonical
         .extension()
         .and_then(|e| e.to_str())
-        .map(|s| s.to_ascii_lowercase())
+        .map(str::to_ascii_lowercase)
         .unwrap_or_default();
     let (kind, language, mime) = classify_file_kind_and_mime(&ext);
 
@@ -825,7 +830,7 @@ pub(crate) async fn api_file_preview(
 }
 
 /// Streams a local file with full HTTP `Range` (`206 Partial Content`) support so iOS Safari /
-/// WKWebView `<video playsInline>` plays and scrubs `.mp4`/`.mov` files natively from the laptop.
+/// `WKWebView` `<video playsInline>` plays and scrubs `.mp4`/`.mov` files natively from the laptop.
 pub(crate) async fn api_file_raw(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -846,23 +851,21 @@ pub(crate) async fn api_file_raw(
     let ext = canonical
         .extension()
         .and_then(|e| e.to_str())
-        .map(|s| s.to_ascii_lowercase())
+        .map(str::to_ascii_lowercase)
         .unwrap_or_default();
     let (_, _, mime) = classify_file_kind_and_mime(&ext);
 
     let range_header = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
 
     let (status, start, end) = if let Some(rh) = range_header {
-        match parse_single_byte_range(rh, total_len) {
-            Some((s, e)) => (StatusCode::PARTIAL_CONTENT, s, e),
-            None => {
-                let mut resp = StatusCode::RANGE_NOT_SATISFIABLE.into_response();
-                if let Ok(v) = HeaderValue::from_str(&format!("bytes */{total_len}")) {
-                    resp.headers_mut().insert(header::CONTENT_RANGE, v);
-                }
-                return resp;
+        let Some((s, e)) = parse_single_byte_range(rh, total_len) else {
+            let mut resp = StatusCode::RANGE_NOT_SATISFIABLE.into_response();
+            if let Ok(v) = HeaderValue::from_str(&format!("bytes */{total_len}")) {
+                resp.headers_mut().insert(header::CONTENT_RANGE, v);
             }
-        }
+            return resp;
+        };
+        (StatusCode::PARTIAL_CONTENT, s, e)
     } else if total_len == 0 {
         return (
             StatusCode::OK,

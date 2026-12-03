@@ -10,8 +10,8 @@ use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
 
 /// Fast, bounded read-only scanner for local Claude Code (`~/.claude/projects/*/*.jsonl`),
-/// Codex (`~/.codex/sessions/*/*/*/*.jsonl`), OpenCode (`~/.local/share/opencode/opencode.db`),
-/// Neko Core (`~/.neko/sessions/*`), plus scoped GravityHub per-nick directories.
+/// Codex (`~/.codex/sessions/*/*/*/*.jsonl`), `OpenCode` (`~/.local/share/opencode/opencode.db`),
+/// Neko Core (`~/.neko/sessions/*`), plus scoped `GravityHub` per-nick directories.
 pub fn scan_external_harness_history(max_per_provider: usize) -> Vec<SessionSummary> {
     let mut out = Vec::new();
     let Some(home) = dirs::home_dir() else {
@@ -98,7 +98,7 @@ fn collect_recent_jsonl_files(root: &Path, max_depth: usize, limit: usize) -> Ve
             }
         }
     }
-    found.sort_by(|a, b| b.1.cmp(&a.1));
+    found.sort_by_key(|b| std::cmp::Reverse(b.1));
     found.truncate(limit);
     found
 }
@@ -355,7 +355,7 @@ fn scan_codex_history(
     out
 }
 
-/// Strictly read-only SQLite reader for OpenCode (`~/.local/share/opencode/opencode.db`).
+/// Strictly read-only `SQLite` reader for `OpenCode` (`~/.local/share/opencode/opencode.db`).
 /// Filters out subagent child threads (`parent_id IS NULL`) and archived sessions.
 fn scan_opencode_sqlite(db_path: &Path, limit: usize, account_label: &str) -> Vec<SessionSummary> {
     if !db_path.is_file() || limit == 0 {
@@ -377,7 +377,8 @@ fn scan_opencode_sqlite(db_path: &Path, limit: usize, account_label: &str) -> Ve
         return Vec::new();
     };
 
-    let Ok(rows) = stmt.query_map([limit as i64], |row| {
+    let limit_i64 = i64::try_from(limit).unwrap_or(i64::MAX);
+    let Ok(rows) = stmt.query_map([limit_i64], |row| {
         Ok((
             row.get::<_, String>(0)?,
             row.get::<_, Option<String>>(1)?,

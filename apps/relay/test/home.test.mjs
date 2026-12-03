@@ -57,6 +57,18 @@ test('portal and old pairing links retain their form, code, and upstream nonce p
   }
 });
 
+test('HEAD preserves the public page and installer headers without rendering a body or calling accounts', async () => {
+  for (const path of ['/', '/app', '/download', '/pair?code=neko-ABC123', '/?code=neko-ABC123', '/healthz', '/install.ps1', '/install.sh']) {
+    const get = await worker.fetch(new Request('https://hub.example' + path), env);
+    const head = await worker.fetch(new Request('https://hub.example' + path, { method: 'HEAD' }), env);
+    assert.equal(head.status, get.status, path);
+    assert.equal(await head.text(), '', path);
+    for (const header of ['content-type', 'cache-control', 'x-content-type-options', 'x-frame-options']) {
+      assert.equal(head.headers.get(header), get.headers.get(header), path + ': ' + header);
+    }
+  }
+});
+
 test('all platform downloads still redirect to this project’s release assets', async () => {
   for (const [os, asset] of Object.entries({ windows: 'nekohub-windows-x86_64.exe', macos: 'nekohub-macos-arm64', linux: 'nekohub-linux-x86_64', ios: 'NekoHub-unsigned.ipa' })) {
     const response = await worker.fetch(new Request('https://hub.example/dl/' + os), env);

@@ -24,12 +24,11 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { formatUptime } from '../domain/time';
-import { useDismissible } from '../hooks/useDismissible';
-import { useFocusTrap } from '../hooks/useFocusTrap';
 import type { ThemeMode } from '../hooks/useTheme';
 import { type Locale, useI18n } from '../i18n';
 import { copyTextUniversal } from '../lib/nativeBridge';
 import type { HubHealthResponse, HubSettings, UsageSummaryResponse } from '../types';
+import { NativeDialog } from './NativeDialog';
 import { QrCodeSvg } from './QrCodeSvg';
 import { formatResetCountdown, QuotaRing } from './QuotaRing';
 
@@ -142,10 +141,8 @@ export function SettingsModal({
   const [usageWindow, setUsageWindow] = useState<'5h' | '7d'>('5h');
   const savedTimerRef = useRef<number | null>(null);
   const navRef = useRef<HTMLElement | null>(null);
-  const dialogRef = useRef<HTMLDivElement | null>(null);
   const sheetDragStartRef = useRef<{ y: number; at: number } | null>(null);
   const [sheetDragY, setSheetDragY] = useState(0);
-  useFocusTrap(open, dialogRef);
 
   useEffect(() => {
     if (!open) setSheetDragY(0);
@@ -190,8 +187,6 @@ export function SettingsModal({
       fetchUsage(false);
     }
   }, [open, section, fetchUsage]);
-
-  useDismissible(open, onClose);
 
   useEffect(() => {
     if (!open || section !== 'remote') return;
@@ -268,21 +263,20 @@ export function SettingsModal({
   const liveModelCount = liveModels.length;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[var(--bg-backdrop)] p-0 sm:p-5 backdrop-blur-xs">
-      <div onClick={onClose} className="fixed inset-0" />
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label={m.settings.title}
-        data-settings-dialog
-        style={
-          sheetDragY > 0
-            ? { transform: `translate3d(0, ${sheetDragY}px, 0)`, transition: 'none' }
-            : undefined
-        }
-        className="gh-modal-responsive-in relative z-10 flex h-[88dvh] sm:h-[min(600px,86dvh)] w-full max-w-[780px] flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl bg-[var(--bg-elevated)] shadow-[var(--shadow-modal)] transition-transform duration-200 ease-[var(--ease-out-expo)] sm:flex-row"
-      >
+    <NativeDialog
+      open={open}
+      onClose={onClose}
+      ariaLabel={m.settings.title}
+      align="bottom-sheet"
+      dataAttrs={{ 'data-settings-dialog': '' }}
+      panelStyle={
+        sheetDragY > 0
+          ? { transform: `translate3d(0, ${sheetDragY}px, 0)`, transition: 'none' }
+          : undefined
+      }
+      panelClassName="w-full sm:w-[min(780px,calc(100vw-2.5rem))] h-[88dvh] sm:h-[min(600px,86dvh)] overflow-hidden rounded-t-2xl sm:rounded-2xl bg-[var(--bg-elevated)] shadow-[var(--shadow-modal)]"
+    >
+      <div className="flex h-full w-full flex-col sm:flex-row">
         {/* Left Navigation */}
         <div className="relative shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] sm:w-[208px] sm:border-b-0 sm:border-r">
           <div
@@ -341,7 +335,7 @@ export function SettingsModal({
                   ?.focus();
               }
             }}
-            className="flex flex-row gap-1 overflow-x-auto p-2 pr-8 sm:flex-col sm:p-3"
+            className="gh-scroll-fade-x flex flex-row gap-1 overflow-x-auto p-2 sm:flex-col sm:p-3"
           >
             <div className="hidden px-2.5 pb-2 pt-1 text-[12px] font-semibold text-[var(--ink-muted)] sm:block">
               {m.settings.title}
@@ -369,10 +363,6 @@ export function SettingsModal({
               );
             })}
           </nav>
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-[var(--bg-sidebar)] to-transparent sm:hidden"
-          />
         </div>
 
         {/* Right Detail Panel */}
@@ -399,7 +389,7 @@ export function SettingsModal({
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+          <div className="gh-scroll-hints flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
             {section === 'general' && (
               <div className="space-y-4">
                 {/* Language Switcher + Identity */}
@@ -1364,6 +1354,6 @@ export function SettingsModal({
           </div>
         </div>
       </div>
-    </div>
+    </NativeDialog>
   );
 }

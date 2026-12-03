@@ -20,6 +20,7 @@ use uuid::Uuid;
 use crate::AppState;
 
 const PEER_KEYRING_SERVICE: &str = "gravityhub-peer";
+#[cfg(target_os = "windows")]
 const AGY_KEYRING_TARGET: &str = "gemini:antigravity";
 const AGY_KEYRING_SERVICE: &str = "gemini";
 const AGY_KEYRING_KEY: &str = "antigravity";
@@ -52,8 +53,7 @@ fn read_agy_oauth_secret() -> Result<Option<String>, String> {
     let entry = agy_keyring_entry().map_err(|e| e.to_string())?;
     match entry.get_secret() {
         Ok(bytes) if !bytes.is_empty() => Ok(Some(hex::encode(bytes))),
-        Ok(_) => Ok(None),
-        Err(keyring::Error::NoEntry) => Ok(None),
+        Ok(_) | Err(keyring::Error::NoEntry) => Ok(None),
         Err(err) => Err(err.to_string()),
     }
 }
@@ -275,10 +275,10 @@ async fn poll_peer_projects(client: &reqwest::Client, peer: PeerNodeConfig) -> F
         proj_req = proj_req.bearer_auth(tok);
     }
 
-    let (health_res, proj_res) = tokio::join!(health_req.send(), proj_req.send());
+    let (health_reply, proj_reply) = tokio::join!(health_req.send(), proj_req.send());
     let latency_ms = started.elapsed().as_millis() as u64;
 
-    let health = match health_res {
+    let health = match health_reply {
         Ok(r) if r.status().is_success() => r.json::<HubHealthResponse>().await.ok(),
         Ok(r) => {
             return FleetNodeProjects {
@@ -314,7 +314,7 @@ async fn poll_peer_projects(client: &reqwest::Client, peer: PeerNodeConfig) -> F
         }
     };
 
-    let projects = match proj_res {
+    let projects = match proj_reply {
         Ok(r) if r.status().is_success() => r
             .json::<RemoteProjectsPayload>()
             .await
@@ -610,15 +610,12 @@ pub(crate) async fn api_node_proxy(
         .get(axum::http::header::IF_NONE_MATCH)
         .and_then(|v| v.to_str().ok())
         .map(ToString::to_string);
-    let body_bytes = match axum::body::to_bytes(req.into_body(), 16 * 1024 * 1024).await {
-        Ok(b) => b,
-        Err(_) => {
-            return (
-                StatusCode::PAYLOAD_TOO_LARGE,
-                Json(json!({ "error": "Payload vượt quá 16 MB." })),
-            )
-                .into_response();
-        }
+    let Ok(body_bytes) = axum::body::to_bytes(req.into_body(), 16 * 1024 * 1024).await else {
+        return (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            Json(json!({ "error": "Payload vượt quá 16 MB." })),
+        )
+            .into_response();
     };
 
     let client = reqwest::Client::builder()
@@ -642,21 +639,21 @@ pub(crate) async fn api_node_proxy(
     }
 
     match builder.send().await {
-        Ok(resp) => {
+        Ok(upstream) => {
             let status =
-                StatusCode::from_u16(resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+                StatusCode::from_u16(upstream.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
             let mut out_headers = HeaderMap::new();
-            if let Some(ct) = resp.headers().get("content-type")
+            if let Some(ct) = upstream.headers().get("content-type")
                 && let Ok(val) = HeaderValue::from_bytes(ct.as_bytes())
             {
                 out_headers.insert(HeaderName::from_static("content-type"), val);
             }
-            if let Some(etag) = resp.headers().get("etag")
+            if let Some(etag) = upstream.headers().get("etag")
                 && let Ok(val) = HeaderValue::from_bytes(etag.as_bytes())
             {
                 out_headers.insert(HeaderName::from_static("etag"), val);
             }
-            let bytes = resp.bytes().await.unwrap_or_default();
+            let bytes = upstream.bytes().await.unwrap_or_default();
             (status, out_headers, Body::from(bytes)).into_response()
         }
         Err(err) => (

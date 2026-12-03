@@ -124,6 +124,7 @@ export function ImageLightbox({
         <img
           src={src}
           alt={m.lightbox.alt(index + 1)}
+          decoding="async"
           onClick={() => setZoomed((z) => !z)}
           className={`gh-popover-in rounded-xl border border-white/15 object-contain shadow-2xl transition-transform duration-200 ${
             zoomed

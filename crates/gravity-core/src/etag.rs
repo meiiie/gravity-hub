@@ -168,4 +168,29 @@ mod tests {
         let e3 = compute_live_session_etag(&s1, Some(&st), &[], "turbo");
         assert_ne!(e1, e3);
     }
+
+    #[test]
+    fn etag_changes_when_queued_messages_change() {
+        let s1 = sample_summary(RunStatus::Running);
+        let mut st = LiveSessionState::default();
+        let e0 = compute_live_session_etag(&s1, Some(&st), &[], "turbo");
+
+        st.queued_messages.push_back(crate::QueuedPromptEntry {
+            id: "q-1".into(),
+            adapter_text: "step one".into(),
+            display_text: "step one".into(),
+            images: Vec::new(),
+            created_at: "2026-12-04T00:00:00Z".into(),
+        });
+        let e1 = compute_live_session_etag(&s1, Some(&st), &[], "turbo");
+        assert_ne!(e0, e1);
+
+        st.queued_messages[0].display_text = "step one edited".into();
+        let e2 = compute_live_session_etag(&s1, Some(&st), &[], "turbo");
+        assert_ne!(e1, e2);
+
+        st.queued_messages.clear();
+        let e3 = compute_live_session_etag(&s1, Some(&st), &[], "turbo");
+        assert_eq!(e0, e3);
+    }
 }

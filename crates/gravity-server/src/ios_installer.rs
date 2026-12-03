@@ -1187,7 +1187,7 @@ pub(crate) async fn api_ios_upload_ipa(
     State(state): State<AppState>,
     mut multipart: Multipart,
 ) -> Response {
-    while let Ok(Some(field)) = multipart.next_field().await {
+    if let Ok(Some(field)) = multipart.next_field().await {
         let Ok(bytes) = field.bytes().await else {
             return (
                 StatusCode::BAD_REQUEST,

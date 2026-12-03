@@ -60,9 +60,9 @@ enum Commands {
         #[arg(long, env = "GRAVITY_HUB_AGY_BIN")]
         agy_bin: Option<PathBuf>,
     },
-    /// Connect this computer to NekoHub Cloud Relay (6-character pairing code)
+    /// Connect this computer to `NekoHub` Cloud Relay (6-character pairing code)
     Login {
-        /// NekoHub Cloud Relay URL
+        /// `NekoHub` Cloud Relay URL
         #[arg(
             long,
             env = "NEKOHUB_RELAY_URL",
@@ -72,16 +72,16 @@ enum Commands {
         /// Optional display name for this computer in the Cloud Portal
         #[arg(long, env = "GRAVITY_HUB_PROFILE_LABEL")]
         name: Option<String>,
-        /// Data directory for NekoHub relay credentials
+        /// Data directory for `NekoHub` relay credentials
         #[arg(long, env = "GRAVITY_HUB_DATA_DIR")]
         data_dir: Option<PathBuf>,
     },
-    /// Auto-pair this computer using a one-time setup key from NekoHub Cloud Portal
+    /// Auto-pair this computer using a one-time setup key from `NekoHub` Cloud Portal
     Connect {
         /// One-time setup key issued by the Cloud Portal
         #[arg(long)]
         key: String,
-        /// NekoHub Cloud Relay URL
+        /// `NekoHub` Cloud Relay URL
         #[arg(
             long,
             env = "NEKOHUB_RELAY_URL",
@@ -91,11 +91,11 @@ enum Commands {
         /// Optional display name for this computer in the Cloud Portal
         #[arg(long, env = "GRAVITY_HUB_PROFILE_LABEL")]
         name: Option<String>,
-        /// Data directory for NekoHub relay credentials
+        /// Data directory for `NekoHub` relay credentials
         #[arg(long, env = "GRAVITY_HUB_DATA_DIR")]
         data_dir: Option<PathBuf>,
     },
-    /// Disconnect this computer from NekoHub Cloud Relay (returns to local-only mode)
+    /// Disconnect this computer from `NekoHub` Cloud Relay (returns to local-only mode)
     Logout {
         #[arg(long, env = "GRAVITY_HUB_DATA_DIR")]
         data_dir: Option<PathBuf>,
@@ -281,10 +281,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 );
             }
 
-            let (adapter, cli_adapter): (
-                Option<Arc<dyn AgentAdapter>>,
-                Option<Arc<dyn AgentAdapter>>,
-            ) = if let Some(bin) = discover_agy_binary(agy_bin.as_deref()) {
+            let (adapter, cli_adapter) = if let Some(bin) = discover_agy_binary(agy_bin.as_deref())
+            {
                 info!("discovered agy binary at {}", bin.display());
                 // Primary ACP engine targets ~/.gemini/antigravity so all Antigravity Desktop
                 // conversations can be resumed/replied to directly from mobile AND new mobile
