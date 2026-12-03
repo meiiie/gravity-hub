@@ -215,6 +215,10 @@ h2 { font-size: clamp(46px, 5.3vw, 74px); line-height: 1.12; letter-spacing: -.0
 .back-top:hover > span, .back-top:focus-visible > span { background: #064b59; border-color: #064b59; color: #f2fffa; }
 .toast { position: fixed; z-index: 20; left: 50%; bottom: 24px; transform: translate(-50%, 15px); max-width: calc(100vw - 32px); width: max-content; padding: 15px 20px; background: #064b59; color: #f2fffa; box-shadow: 0 8px 30px #064b5933; border-radius: 14px; font-size: 14px; opacity: 0; visibility: hidden; transition: opacity .2s, transform .2s; }
 .toast.visible { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
+@media (forced-colors: active) {
+  .os-tabs button[aria-selected="true"] { border-color: Highlight; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+  .menu-toggle span { background: none; border-top: 1px solid currentColor; }
+}
 @media (min-width: 901px) and (hover: hover) and (pointer: fine) {
   html:not([data-motion-off]) .scene-depth, html:not([data-motion-off]) .galaxy-depth, html:not([data-motion-off]) .grass-depth { will-change: transform; }
 }
