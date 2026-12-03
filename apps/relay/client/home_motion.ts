@@ -1,17 +1,38 @@
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { animate, stagger } from 'animejs';
-import { createGalaxyScene } from './home_galaxy';
 
-// GSAP owns content/scroll/galaxy phase; anime.js v4 owns starlight only.
-// The HTML is visible and fully usable when this progressive enhancement fails.
+// GSAP owns entrances/scroll depth; anime.js v4 owns the desk's ambient details.
+// Content and installer controls do not depend on either library.
 gsap.registerPlugin(ScrollTrigger);
 const toggle = document.querySelector<HTMLButtonElement>('#motion-toggle')!;
+const hero = document.querySelector<HTMLElement>('.hero')!;
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
-const galaxy = createGalaxyScene(document.querySelector<HTMLImageElement>('.landscape img')!);
 let paused = false;
+let heroVisible = true;
 let media: gsap.MatchMedia | undefined;
 let hasEntered = false;
+
+// Keep these outside GSAP contexts: pause holds the frame, resume keeps its phase.
+const ambient = [
+  animate('.scene-lamp-glow', {
+    opacity: [0.45, 0.8, 0.45], duration: 5800,
+    loop: true, ease: 'inOutSine', autoplay: false,
+  }),
+  animate('.scene-signal', {
+    opacity: [0.35, 1, 0.35], duration: 3000, delay: stagger(600),
+    loop: true, ease: 'inOutSine', autoplay: false,
+  }),
+  animate('.scene-steam', {
+    y: [0, -4, 0], opacity: [0.3, 0.8, 0.3], duration: 4500,
+    loop: true, ease: 'inOutSine', autoplay: false,
+  }),
+];
+
+function updateAmbient() {
+  const running = !paused && !reduced.matches && heroVisible && !document.hidden;
+  ambient.forEach((animation) => running ? animation.resume() : animation.pause());
+}
 
 function configureMotion() {
   media?.revert();
@@ -20,70 +41,41 @@ function configureMotion() {
   toggle.disabled = reduced.matches;
   toggle.setAttribute('aria-pressed', String(paused || reduced.matches));
   toggle.textContent = reduced.matches ? 'Đã giảm chuyển động' : paused ? 'Bật chuyển động' : 'Tắt chuyển động';
+  updateAmbient();
   if (paused || reduced.matches) return;
 
   media = gsap.matchMedia();
   media.add({ desktop: '(min-width: 901px)', all: '(min-width: 0px)' }, (context) => {
     if (!hasEntered) {
       gsap.timeline({ defaults: { ease: 'power2.out' } })
-        .from('.nav', { y: -12, opacity: 0, duration: 0.8 })
-        .from('.hero-heading > *, .hero-action, .hero-bottom, .hero-meta', {
-          y: 22, opacity: 0, duration: 1, stagger: 0.1, clearProps: 'all',
-        }, 0.15);
+        .from('.nav', { y: -10, opacity: 0, duration: 0.7, clearProps: 'all' })
+        .from('.hero-copy > *, .workbench, .hero-foot', {
+          y: 18, opacity: 0, duration: 0.9, stagger: 0.08, clearProps: 'all',
+        }, 0.12);
       hasEntered = true;
     }
     if (context.conditions?.desktop) {
-      gsap.to('.landscape', {
-        yPercent: 7, ease: 'none',
-        scrollTrigger: { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: 1 },
+      gsap.to('.workbench', {
+        y: 18, ease: 'none',
+        scrollTrigger: { trigger: hero, start: 'top top', end: 'bottom top', scrub: 1 },
       });
     }
-    // Scroll reveals move only: never dim real content waiting for a callback.
-    gsap.utils.toArray<HTMLElement>('.section-head, .feature-grid > article, .feature-small, .install-panel, .faq > div, .closing').forEach((element) => {
+    // Move only: never hide text while waiting for a scroll callback.
+    gsap.utils.toArray<HTMLElement>('.section-head, .feature-local, .feature-small, .install-panel, .faq > div, .closing > .container').forEach((element) => {
       gsap.from(element, {
-        y: 24, duration: 0.8, ease: 'power2.out',
+        y: 20, duration: 0.8, ease: 'power2.out',
         scrollTrigger: { trigger: element, start: 'top 96%', once: true },
       });
     });
-    const stars = animate('.starlight i', {
-      y: [0, -9, 0], opacity: [0.15, 0.65, 0.15],
-      duration: 5200, delay: stagger(700), loop: true, ease: 'inOutSine',
-    });
-    const orbit = { turn: galaxy?.getTurn() ?? 0 };
-    let rotation: gsap.core.Tween | undefined;
-    // The shader phase is not a DOM style to revert. Own its lifetime explicitly
-    // so media.revert() cannot render angle zero before the cleanup freezes it.
-    context.ignore(() => {
-      if (galaxy) rotation = gsap.to(orbit, {
-        turn: orbit.turn + Math.PI * 2, duration: 80, repeat: -1, ease: 'none',
-        onUpdate: () => galaxy.setTurn(orbit.turn),
-      });
-    });
-    galaxy?.show();
-    const setVisible = (visible: boolean) => {
-      if (visible) { stars.resume(); rotation?.resume(); }
-      else { stars.pause(); rotation?.pause(); }
-    };
-    // Do not animate an offscreen hero or a hidden browser tab.
-    const observer = new IntersectionObserver(([entry]) => {
-      setVisible(entry.isIntersecting && !document.hidden);
-    });
-    observer.observe(document.querySelector('.hero')!);
-    const onVisibility = () => {
-      const hero = document.querySelector('.hero')!.getBoundingClientRect();
-      setVisible(!document.hidden && hero.bottom > 0);
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      stars.revert();
-      rotation?.kill();
-      galaxy?.hide();
-      observer.disconnect();
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
   });
 }
 
+const observer = new IntersectionObserver(([entry]) => {
+  heroVisible = entry.isIntersecting;
+  updateAmbient();
+});
+observer.observe(hero);
+document.addEventListener('visibilitychange', updateAmbient);
 toggle.addEventListener('click', () => { paused = !paused; configureMotion(); });
 reduced.addEventListener('change', configureMotion);
 configureMotion();
