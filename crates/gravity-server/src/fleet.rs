@@ -20,6 +20,7 @@ use uuid::Uuid;
 use crate::AppState;
 
 const PEER_KEYRING_SERVICE: &str = "gravityhub-peer";
+#[cfg(target_os = "windows")]
 const AGY_KEYRING_TARGET: &str = "gemini:antigravity";
 const AGY_KEYRING_SERVICE: &str = "gemini";
 const AGY_KEYRING_KEY: &str = "antigravity";

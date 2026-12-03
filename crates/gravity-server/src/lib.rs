@@ -315,3 +315,52 @@ pub fn build_router(state: AppState) -> Router {
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }
+
+#[cfg(test)]
+mod security_tests {
+    use super::*;
+    use axum::body::Body;
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn security_headers_middleware_sets_all_seven_headers() {
+        let app = Router::new()
+            .route("/probe", get(|| async { "ok" }))
+            .layer(middleware::from_fn(security_headers_middleware));
+
+        let resp = app
+            .oneshot(
+                Request::builder()
+                    .uri("/probe")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(resp.status(), StatusCode::OK);
+        let h = resp.headers();
+        assert_eq!(h.get("x-content-type-options").unwrap(), "nosniff");
+        assert_eq!(h.get("x-frame-options").unwrap(), "SAMEORIGIN");
+        assert_eq!(
+            h.get("referrer-policy").unwrap(),
+            "strict-origin-when-cross-origin"
+        );
+        assert_eq!(
+            h.get("permissions-policy").unwrap(),
+            "camera=(), geolocation=(), payment=()"
+        );
+        assert_eq!(
+            h.get("cross-origin-opener-policy").unwrap(),
+            "same-origin-allow-popups"
+        );
+        assert_eq!(
+            h.get("cross-origin-resource-policy").unwrap(),
+            "same-origin"
+        );
+        assert_eq!(
+            h.get("content-security-policy").unwrap(),
+            "frame-ancestors 'self'; object-src 'none'; base-uri 'self'"
+        );
+    }
+}
