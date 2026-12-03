@@ -76,7 +76,7 @@ export function renderHomeArt(cat: string) {
       <path d="M845 460c64-53 227-58 238-89 9-24-78-29-46-47 39-23 150-37 168-47-70 31-229 30-242 56-15 29 79 35 63 50-18 17-165 29-266 77h85Z" fill="#c1f4e3" fill-opacity=".6"/>
       <path d="M752 349c97-49 187-49 268-70m-105 105c123-46 267-37 456-107m-277 143c93-28 210-24 346-68" stroke="#a0f2d7" stroke-opacity=".23"/>
       <circle cx="1000" cy="107" r="2" fill="#beecdf"/><circle cx="1302" cy="186" r="2" fill="#beecdf"/><path d="M1290 57v10m-5-5h10" stroke="#beecdf" stroke-linecap="round"/>
-      ${neko(1186, 235, 84)}
+      <g class="horizon-cat">${neko(1186, 235, 84)}</g>
     </svg>`,
   };
 }
