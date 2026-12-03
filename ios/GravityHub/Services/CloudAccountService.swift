@@ -139,6 +139,16 @@ enum CloudAccountService {
         return decoded?.devices ?? []
     }
 
+    static func logout(origin rawOrigin: String, sessionToken: String) async {
+        guard let base = normalizedOrigin(rawOrigin), !sessionToken.isEmpty else { return }
+        var req = URLRequest(url: base.appendingPathComponent("api/relay/auth/logout"))
+        req.httpMethod = "POST"
+        req.setValue("Bearer \(sessionToken)", forHTTPHeaderField: "Authorization")
+        let session = makeSession()
+        defer { session.invalidateAndCancel() }
+        _ = try? await session.data(for: req)
+    }
+
     static func deviceWorkspaceURL(relayOrigin: String, deviceId: String) -> URL? {
         guard let base = normalizedOrigin(relayOrigin) else { return nil }
         return URL(string: "\(base.absoluteString)/d/\(deviceId)/")

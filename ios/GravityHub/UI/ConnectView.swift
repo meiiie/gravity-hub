@@ -51,6 +51,10 @@ struct ConnectView: View {
                     .padding(.top, isSheet ? 16 : 36)
                     .padding(.bottom, 32)
                 }
+                .refreshable {
+                    await model.refreshCloudDevices()
+                    await model.refreshFleetStatus()
+                }
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -68,6 +72,7 @@ struct ConnectView: View {
                                 .foregroundStyle(.white)
                         }
                     }
+                    .accessibilityLabel("Làm mới danh sách máy tính")
                 }
                 if isSheet {
                     ToolbarItem(placement: .topBarTrailing) {

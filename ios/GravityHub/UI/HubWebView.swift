@@ -137,7 +137,7 @@ struct HubWebView: UIViewRepresentable {
 
             let controller = WKUserContentController()
             let bootstrapJS = """
-            window.__GRAVITYHUB_NATIVE__ = Object.freeze({ platform: 'ios', version: '2.2.0', warmPool: true, brand: 'NekoHub' });
+            window.__GRAVITYHUB_NATIVE__ = Object.freeze({ platform: 'ios', version: '2.3.0', warmPool: true, brand: 'NekoHub' });
             """
             controller.addUserScript(
                 WKUserScript(source: bootstrapJS, injectionTime: .atDocumentStart, forMainFrameOnly: true)
@@ -318,17 +318,28 @@ struct HubWebView: UIViewRepresentable {
             decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
         ) {
             if navigationResponse.isForMainFrame,
-               let http = navigationResponse.response as? HTTPURLResponse,
-               http.statusCode >= 500
+               let http = navigationResponse.response as? HTTPURLResponse
             {
-                if let key = activeKey, pool[key] === webView {
-                    DispatchQueue.main.async { [weak self] in
-                        self?.onLoadingChanged(false)
-                        self?.onLoadError("Máy tính đang ngoại tuyến hoặc máy chủ phản hồi HTTP \(http.statusCode). Hãy kiểm tra NekoHub trên PC rồi thử lại.")
+                if http.statusCode == 401 {
+                    if let key = activeKey, pool[key] === webView {
+                        DispatchQueue.main.async { [weak self] in
+                            self?.onLoadingChanged(false)
+                            self?.onLoadError("Phiên đăng nhập đã hết hạn (HTTP 401). Hãy bấm Đổi máy tính / Tài khoản để đăng nhập lại.")
+                        }
                     }
+                    decisionHandler(.cancel)
+                    return
                 }
-                decisionHandler(.cancel)
-                return
+                if http.statusCode >= 500 {
+                    if let key = activeKey, pool[key] === webView {
+                        DispatchQueue.main.async { [weak self] in
+                            self?.onLoadingChanged(false)
+                            self?.onLoadError("Máy tính đang ngoại tuyến hoặc máy chủ phản hồi HTTP \(http.statusCode). Hãy kiểm tra NekoHub trên PC rồi thử lại.")
+                        }
+                    }
+                    decisionHandler(.cancel)
+                    return
+                }
             }
             decisionHandler(.allow)
         }
