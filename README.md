@@ -51,7 +51,7 @@ pnpm -C apps/relay dev
 
 Open `http://localhost:8787` for the homepage and `/app` for the account / computer portal. `/pair?code=…`, legacy `/?code=…`, `/download`, installers, and download routes remain available. Local development uses local Durable Objects, not production accounts. Wrangler builds `client/home_motion.ts` into the ignored `public/home-assets/motion.js` before dev, dry-run or deployment, and watches both `client/` and `src/` so homepage HTML/CSS changes also refresh locally. Static files are served only at matching `/home-assets/` paths, with other paths falling through to the existing Worker (no SPA fallback).
 
-Motion is optional: GSAP handles entrances and desktop scroll depth, anime.js v4 animates decorative starlight. Both honor reduced motion; the hero has a pause toggle. All content and installer controls remain usable without the motion bundle.
+Motion is optional: GSAP handles entrances, desktop scroll depth and an 80-second galaxy orbit; anime.js v4 animates decorative starlight. A small WebGL sky composite rotates only the galaxy light field over a local 7 KiB backplate, leaving the cat, horizon and terrain fixed. Drawing is capped at 30 fps and stops offscreen or in background tabs. The toggle and reduced-motion preference freeze the current frame; resuming continues from that phase. Unsupported/lost WebGL or missing textures retain the static artwork. All content and installer controls remain usable without the motion bundle.
 
 Verify with `pnpm -C apps/relay typecheck`, `pnpm -C apps/relay test`, and `pnpm -C apps/relay exec wrangler deploy --dry-run`. Do not deploy the Worker until ready to publish the homepage.
 

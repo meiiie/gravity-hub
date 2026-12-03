@@ -51,7 +51,9 @@ em { font-style: normal; color: var(--accent); }
 .hero { height: 100svh; min-height: 780px; max-height: 1200px; display: flex; align-items: end; position: relative; overflow: hidden; isolation: isolate; background: #3b4c68; }
 .landscape, .hero-shade, .starlight { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
 .landscape { bottom: -8%; }
-.landscape img { width: 100%; height: 100%; display: block; object-fit: cover; object-position: center 46%; }
+.landscape img, .galaxy-canvas { width: 100%; height: 100%; display: block; object-fit: cover; object-position: center 46%; }
+.galaxy-canvas { position: absolute; inset: 0; pointer-events: none; opacity: 0; }
+.galaxy-canvas.is-ready { opacity: 1; }
 .hero-shade { background: linear-gradient(180deg, #14213a12 0%, #14213a00 30%, #0b122221 46%, #0b1222a3 66%, #0b1222ed 100%); }
 .starlight i { position: absolute; width: 3px; height: 3px; border-radius: 50%; background: #f0e4ff; opacity: 0.35; box-shadow: 0 0 9px 3px #dfd9ff4d; }
 .starlight i:nth-child(1) { top: 17%; left: 31%; }
@@ -204,7 +206,7 @@ details > p { padding: 0 36px 24px 0; color: var(--body); font-size: 13px; }
   .nav-open { padding: 9px 12px; font-size: 11px; }
   .hero { height: 100svh; min-height: 820px; max-height: none; background: #0b1222; }
   .landscape { bottom: 24%; -webkit-mask-image: linear-gradient(#000 80%, transparent 100%); mask-image: linear-gradient(#000 80%, transparent 100%); }
-  .landscape img { object-position: 50% 35%; }
+  .landscape img, .galaxy-canvas { object-position: 50% 35%; }
   .hero-shade { background: linear-gradient(180deg, #14213a0d 0%, #14213a00 27%, #0b12224d 43%, #0b1222d9 67%, #0b1222fa 100%); }
   .hero-content { padding: 0 20px 22px; }
   .hero-main { display: block; padding-bottom: 23px; }

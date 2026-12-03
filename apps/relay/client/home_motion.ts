@@ -1,12 +1,14 @@
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { animate, stagger } from 'animejs';
+import { createGalaxyScene } from './home_galaxy';
 
-// GSAP owns content/scroll; anime.js v4 owns decorative starlight only.
+// GSAP owns content/scroll/galaxy phase; anime.js v4 owns starlight only.
 // The HTML is visible and fully usable when this progressive enhancement fails.
 gsap.registerPlugin(ScrollTrigger);
 const toggle = document.querySelector<HTMLButtonElement>('#motion-toggle')!;
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+const galaxy = createGalaxyScene(document.querySelector<HTMLImageElement>('.landscape img')!);
 let paused = false;
 let media: gsap.MatchMedia | undefined;
 let hasEntered = false;
@@ -47,20 +49,35 @@ function configureMotion() {
       y: [0, -9, 0], opacity: [0.15, 0.65, 0.15],
       duration: 5200, delay: stagger(700), loop: true, ease: 'inOutSine',
     });
+    const orbit = { turn: galaxy?.getTurn() ?? 0 };
+    let rotation: gsap.core.Tween | undefined;
+    // The shader phase is not a DOM style to revert. Own its lifetime explicitly
+    // so media.revert() cannot render angle zero before the cleanup freezes it.
+    context.ignore(() => {
+      if (galaxy) rotation = gsap.to(orbit, {
+        turn: orbit.turn + Math.PI * 2, duration: 80, repeat: -1, ease: 'none',
+        onUpdate: () => galaxy.setTurn(orbit.turn),
+      });
+    });
+    galaxy?.show();
+    const setVisible = (visible: boolean) => {
+      if (visible) { stars.resume(); rotation?.resume(); }
+      else { stars.pause(); rotation?.pause(); }
+    };
     // Do not animate an offscreen hero or a hidden browser tab.
     const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting && !document.hidden) stars.resume();
-      else stars.pause();
+      setVisible(entry.isIntersecting && !document.hidden);
     });
     observer.observe(document.querySelector('.hero')!);
     const onVisibility = () => {
       const hero = document.querySelector('.hero')!.getBoundingClientRect();
-      if (document.hidden || hero.bottom <= 0) stars.pause();
-      else stars.resume();
+      setVisible(!document.hidden && hero.bottom > 0);
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       stars.revert();
+      rotation?.kill();
+      galaxy?.hide();
       observer.disconnect();
       document.removeEventListener('visibilitychange', onVisibility);
     };
