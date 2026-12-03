@@ -50,7 +50,7 @@ em { font-style: normal; color: var(--accent); }
 .nav-menu[open] .menu-toggle span:first-child { transform: translateY(3px) rotate(45deg); }
 .nav-menu[open] .menu-toggle span:last-child { transform: translateY(-3px) rotate(-45deg); }
 .header[data-scrolled] .menu-toggle { border-color: #b8dcd3; }
-.menu-panel { position: absolute; top: calc(100% + 10px); left: 0; right: 0; padding: 25px; background: #f6fffa; color: var(--ink); border: 1px solid #baded4; border-radius: 24px; box-shadow: 0 22px 50px #003f4033; }
+.menu-panel { position: absolute; top: calc(100% + 10px); left: 0; right: 0; max-height: calc(100vh - 112px); max-height: calc(100dvh - 112px - env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 25px; background: #f6fffa; color: var(--ink); border: 1px solid #baded4; border-radius: 24px; box-shadow: 0 22px 50px #003f4033; }
 .menu-label { font: 9px/1.6 var(--mono); color: var(--muted); letter-spacing: 1px; margin-bottom: 14px; }
 .menu-panel > a { display: flex; gap: 16px; align-items: center; padding: 16px 0; font-size: 22px; letter-spacing: -.5px; border-bottom: 1px solid var(--line); }
 .menu-panel > a > span:first-child { font: 10px var(--mono); color: var(--muted); }
