@@ -1773,6 +1773,34 @@ export default function App() {
     return () => ro.disconnect();
   }, [scrollContainerRef, adjustForContainerResize, activeView]);
 
+  // Update document title dynamically across SPA views & sessions (WCAG 2.4.2)
+  useEffect(() => {
+    if (!authReady || !authenticated) {
+      document.title = 'NekoHub';
+      return;
+    }
+    const viewTitle =
+      activeView === 'session'
+        ? detail?.summary.title || activeTopSummary?.title || ''
+        : activeView === 'butler'
+          ? m.sidebar.butler
+          : activeView === 'prompts'
+            ? m.sidebar.promptVault
+            : activeView === 'customizations'
+              ? m.sidebar.customizations
+              : '';
+    document.title = viewTitle ? `${viewTitle} · NekoHub` : 'NekoHub';
+  }, [
+    authReady,
+    authenticated,
+    activeView,
+    detail?.summary.title,
+    activeTopSummary?.title,
+    m.sidebar.butler,
+    m.sidebar.promptVault,
+    m.sidebar.customizations,
+  ]);
+
   if (!authReady) return <ConnectingScreen />;
   if (!authenticated) return <PairingGate onAuthenticated={() => setAuthenticated(true)} />;
 
@@ -1817,21 +1845,6 @@ export default function App() {
       onOpenFleetModal={handleOpenFleetModal}
     />
   );
-
-  // Update document title dynamically across SPA views & sessions (WCAG 2.4.2)
-  useEffect(() => {
-    const viewTitle =
-      activeView === 'session'
-        ? detail?.summary.title || activeTopSummary?.title || ''
-        : activeView === 'butler'
-          ? m.sidebar.butler
-          : activeView === 'prompts'
-            ? m.sidebar.promptVault
-            : activeView === 'customizations'
-              ? m.sidebar.customizations
-              : '';
-    document.title = viewTitle ? `${viewTitle} · NekoHub` : 'NekoHub';
-  }, [activeView, detail?.summary.title, activeTopSummary?.title, m.sidebar.butler, m.sidebar.promptVault, m.sidebar.customizations]);
 
   return (
     <div className="gh-app-shell relative flex w-full overflow-hidden bg-[var(--bg-shell)] pt-[env(safe-area-inset-top)] md:pt-0 text-[var(--ink-primary)]">
