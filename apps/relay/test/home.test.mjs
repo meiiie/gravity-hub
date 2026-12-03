@@ -30,6 +30,10 @@ test('homepage is public HTML with a short public cache lifetime', async () => {
   assert.match(html, /AI ở nhà/);
   assert.match(html, /irm https:\/\/hub.example\/install.ps1 \| iex/);
   assert.match(html, /href="\/app"/);
+  const ids = new Set(Array.from(html.matchAll(/\bid="([^"]+)"/g), (match) => match[1]));
+  for (const [, references] of html.matchAll(/aria-labelledby="([^"]+)"/g)) {
+    for (const id of references.split(/\s+/)) assert.ok(ids.has(id), 'Missing accessible label: ' + id);
+  }
   new vm.Script(html.match(/<script>([\s\S]*?)<\/script>/)[1]);
 });
 
