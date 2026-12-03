@@ -5,7 +5,7 @@
   "compatibility_date": "2026-04-01",
   "build": {
     "command": "pnpm build:home",
-    "watch_dir": "./client"
+    "watch_dir": ["./client", "./src"]
   },
   "assets": {
     "directory": "./public",

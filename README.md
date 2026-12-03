@@ -49,7 +49,7 @@ pnpm -C apps/relay install --frozen-lockfile
 pnpm -C apps/relay dev
 ```
 
-Open `http://localhost:8787` for the homepage and `/app` for the account / computer portal. `/pair?code=…`, legacy `/?code=…`, `/download`, installers, and download routes remain available. Local development uses local Durable Objects, not production accounts. Wrangler builds `client/home_motion.ts` into the ignored `public/home-assets/motion.js` before dev, dry-run or deployment. Static files are served only at matching `/home-assets/` paths, with other paths falling through to the existing Worker (no SPA fallback).
+Open `http://localhost:8787` for the homepage and `/app` for the account / computer portal. `/pair?code=…`, legacy `/?code=…`, `/download`, installers, and download routes remain available. Local development uses local Durable Objects, not production accounts. Wrangler builds `client/home_motion.ts` into the ignored `public/home-assets/motion.js` before dev, dry-run or deployment, and watches both `client/` and `src/` so homepage HTML/CSS changes also refresh locally. Static files are served only at matching `/home-assets/` paths, with other paths falling through to the existing Worker (no SPA fallback).
 
 Motion is optional: GSAP handles entrances and desktop scroll depth, anime.js v4 animates decorative starlight. Both honor reduced motion; the hero has a pause toggle. All content and installer controls remain usable without the motion bundle.
 
