@@ -111,10 +111,7 @@ export function renderHomeHtml(origin: string): string {
       });
       header.addEventListener('focusin', showHeader);
       ['pointerdown', 'touchstart', 'wheel'].forEach(type => document.addEventListener(type, () => { keyboardNavigation = false; }, { passive: true }));
-      const desktopMenu = matchMedia('(min-width: 651px)');
-      const resizeMenu = event => { if (event.matches) closeMenu(); };
-      if (desktopMenu.addEventListener) desktopMenu.addEventListener('change', resizeMenu);
-      else desktopMenu.addListener(resizeMenu);
+      window.addEventListener('resize', () => { if (menu.open && window.innerWidth > 650) closeMenu(); }, { passive: true });
       function updateHeader() {
         const position = Math.max(0, window.scrollY);
         const delta = position - previousScroll;
@@ -131,7 +128,7 @@ export function renderHomeHtml(origin: string): string {
       const navLinks = Array.from(document.querySelectorAll('.nav-links a, .menu-panel > a'));
       const chapters = Array.from(document.querySelectorAll('#overview, #install, #faq'));
       const visibleChapters = new Set();
-      if ('IntersectionObserver' in window) {
+      if (typeof IntersectionObserver === 'function') {
         const chapterObserver = new IntersectionObserver(entries => {
           entries.forEach(entry => { if (entry.isIntersecting) visibleChapters.add(entry.target); else visibleChapters.delete(entry.target); });
           const current = [...chapters].reverse().find(chapter => visibleChapters.has(chapter));
