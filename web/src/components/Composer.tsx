@@ -453,7 +453,7 @@ export const Composer = memo(function Composer({
                     type="button"
                     aria-label={m.composer.removeImage}
                     onClick={() => onRemoveImage(i)}
-                    className="absolute right-1 top-1 sm:right-0.5 sm:top-0.5 inline-flex h-5 w-5 sm:h-4.5 sm:w-4.5 items-center justify-center rounded-full bg-black/75 text-white opacity-95 transition hover:bg-black sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100"
+                    className="absolute right-1 top-1 sm:right-0.5 sm:top-0.5 inline-flex h-5 w-5 sm:h-4.5 sm:w-4.5 items-center justify-center rounded-full bg-black/75 text-white opacity-95 transition hover:bg-black sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100"
                   >
                     <X className="h-3 w-3 sm:h-2.5 sm:w-2.5" />
                   </button>

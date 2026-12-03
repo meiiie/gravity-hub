@@ -215,7 +215,8 @@ function ToolStepRow({ step }: { step: ActivityToolStep }) {
         )}
         {hasPayload && (
           <ChevronRight
-            className={`ml-auto h-3 w-3 shrink-0 text-[var(--ink-muted)] opacity-0 group-hover:opacity-100 transition-all duration-150 ${
+            aria-hidden="true"
+            className={`ml-auto h-3 w-3 shrink-0 text-[var(--ink-muted)] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-70 transition-all duration-150 ${
               open ? 'rotate-90 opacity-100' : ''
             }`}
           />

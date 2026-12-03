@@ -110,7 +110,7 @@ const renderer = {
           `<tr>${row.map((cell) => `<td>${this.parser.parseInline(cell.tokens)}</td>`).join('')}</tr>`
       )
       .join('');
-    return `<div class="gh-table-wrap gh-scroll-fade-x"><table><thead><tr>${headCells}</tr></thead><tbody>${bodyRows}</tbody></table></div>`;
+    return `<div class="gh-table-wrap gh-scroll-fade-x" tabindex="0" role="region" aria-label="Scrollable table"><table><thead><tr>${headCells}</tr></thead><tbody>${bodyRows}</tbody></table></div>`;
   },
 };
 
@@ -135,7 +135,18 @@ function renderSanitizedMarkdown(input: string, cacheable: boolean, locale: Loca
   activeRenderLocale = locale;
   const rendered = markedInstance.parse(input) as string;
   const clean = DOMPurify.sanitize(rendered, {
-    ADD_ATTR: ['target', 'rel', 'data-copy-code', 'data-wrap-code', 'data-local-file', 'class', 'title'],
+    ADD_ATTR: [
+      'target',
+      'rel',
+      'data-copy-code',
+      'data-wrap-code',
+      'data-local-file',
+      'class',
+      'title',
+      'tabindex',
+      'role',
+      'aria-label',
+    ],
   });
   if (cacheable) {
     if (markdownHtmlCache.size >= MAX_MD_CACHE) {

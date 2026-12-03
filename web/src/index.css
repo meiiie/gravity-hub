@@ -58,9 +58,38 @@
   input:focus-visible,
   textarea:focus-visible,
   select:focus-visible,
+  summary:focus-visible,
   [tabindex]:focus-visible {
     outline: 2px solid var(--border-focus);
     outline-offset: 2px;
+  }
+
+  /* Orphan-free typographic wrapping (scoped, never on *) & overflow safety */
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  body {
+    overflow-wrap: break-word;
+  }
+
+  .gh-markdown p,
+  .gh-markdown li {
+    text-wrap: pretty;
+  }
+
+  .gh-markdown a,
+  .gh-markdown code {
+    overflow-wrap: anywhere;
+  }
+
+  /* Prevent focused controls from being obscured behind sticky bars / safe areas (WCAG 2.4.11) */
+  main,
+  [role='log'],
+  .gh-scroll-hints {
+    scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
   }
 
   /* Modern non-hostile form validation: only highlight after user interaction (never on empty load) */
