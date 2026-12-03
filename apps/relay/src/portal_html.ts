@@ -6,21 +6,25 @@
  * - 1-Line Zero-Code Auto-Pair installer for signed-in users (auto-mints 10-min one-time key)
  * - Live My Computers Dashboard with 1-click "Mở NekoHub →" + collapsible manual 6-char code
  */
-export function renderPortalHtml(origin: string, prefillCode = ''): string {
+export function renderPortalHtml(origin: string, prefillCode = '', scriptNonce = ''): string {
   const safeOrigin = origin.replace(/"/g, '&quot;');
   const safeCode = prefillCode.replace(/[^A-Za-z0-9-]/g, '').toUpperCase();
+  const safeNonce = scriptNonce.replace(/[^A-Za-z0-9+/=_-]/g, '');
 
   return `<!doctype html>
 <html lang="vi">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="color-scheme" content="dark" />
   <meta name="theme-color" content="#111114" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="NekoHub" />
   <title>NekoHub — Điều khiển AI đa máy tính</title>
   <style>
     :root {
+      color-scheme: dark;
+      accent-color: #3b82f6;
       --bg: #111114;
       --elev: #18181d;
       --elev2: #1f1f26;
@@ -34,6 +38,15 @@ export function renderPortalHtml(origin: string, prefillCode = ''): string {
       --cta-ink: #111114;
     }
     * { box-sizing: border-box; }
+    button:focus-visible, a:focus-visible, input:focus-visible, summary:focus-visible {
+      outline: 2px solid #8ab4f8;
+      outline-offset: 2px;
+    }
+    input:user-invalid { border-color: var(--red); }
+    ::selection { background: rgba(138,180,248,0.28); color: var(--ink); }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+    }
     html, body {
       margin: 0;
       min-height: 100dvh;
@@ -254,7 +267,7 @@ export function renderPortalHtml(origin: string, prefillCode = ''): string {
 </head>
 <body>
   <div class="wrap">
-    <div class="top">
+    <header class="top">
       <a class="brand" href="/" aria-label="NekoHub — Trang chủ">
         <svg width="28" height="28" viewBox="0 0 256 256" fill="none" aria-hidden="true">
           <path fill="#666363" d="M28 148C20 104 43 70 82 57c38-13 91-10 125 16 28 22 37 60 25 94-14 42-53 62-105 61-54-1-91-30-99-80Z"/>
@@ -268,10 +281,11 @@ export function renderPortalHtml(origin: string, prefillCode = ''): string {
       </a>
       <div id="userBar" class="user-pill hidden">
         <span id="userEmail"></span>
-        <button class="btn btn-ghost" id="btnLogout">Đăng xuất</button>
+        <button class="btn btn-ghost" id="btnLogout" type="button">Đăng xuất</button>
       </div>
-    </div>
+    </header>
 
+    <main id="main-content">
     <!-- Auth View -->
     <div id="authView" class="hidden">
       <div class="card">
@@ -281,7 +295,7 @@ export function renderPortalHtml(origin: string, prefillCode = ''): string {
           <button id="tabLogin" class="active" type="button">Đăng nhập</button>
           <button id="tabReg" type="button">Tạo tài khoản</button>
         </div>
-        <div id="authErr" class="err"></div>
+        <div id="authErr" class="err" role="alert" aria-live="assertive"></div>
         <form id="authForm">
           <div id="nameField" class="hidden">
             <label for="displayName">Tên hiển thị</label>
@@ -373,10 +387,12 @@ export function renderPortalHtml(origin: string, prefillCode = ''): string {
       </div>
     </div>
 
-    <div class="foot">NekoHub · Zero-Trust Relay · Mã nguồn &amp; AI chạy 100% cục bộ trên máy bạn</div>
+    </main>
+
+    <footer class="foot">NekoHub · Zero-Trust Relay · Mã nguồn &amp; AI chạy 100% cục bộ trên máy bạn</footer>
   </div>
 
-  <script>
+  <script${safeNonce ? ` nonce="${safeNonce}"` : ''}>
     let authMode = "login";
     let osMode = "win";
     let setupCmds = { win: "", unix: "" };

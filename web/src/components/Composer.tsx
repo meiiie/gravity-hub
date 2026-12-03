@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AlertCircle, ArrowRight, ImagePlus, Loader2, Mic, Plus, Square, X } from 'lucide-react';
 import { api } from '../api';
 import { useVoiceDictation } from '../hooks/useVoiceDictation';
@@ -104,6 +104,7 @@ export const Composer = memo(function Composer({
   onOpenUsageInspector?: () => void;
 }) {
   const { m } = useI18n();
+  const composerInputId = useId();
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [slashIdx, setSlashIdx] = useState(0);
@@ -146,22 +147,6 @@ export const Composer = memo(function Composer({
   useEffect(() => {
     if (autoFocus) textareaRef.current?.focus();
   }, [autoFocus]);
-
-  useEffect(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-    if (!prompt) {
-      el.style.height = '';
-      return;
-    }
-    const rafId = window.requestAnimationFrame(() => {
-      el.style.height = 'auto';
-      if (el.scrollHeight > 0) {
-        el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
-      }
-    });
-    return () => window.cancelAnimationFrame(rafId);
-  }, [prompt]);
 
   const activeMention = useMemo(() => findActiveAtMention(prompt, caretPos), [prompt, caretPos]);
 
@@ -233,6 +218,27 @@ export const Composer = memo(function Composer({
     prompt.length === 0 &&
     images.length === 0 &&
     !listening;
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    // Skip JS scrollHeight reflow when native CSS `field-sizing: content` is supported (non-collapsed mode)
+    if (!mobileCollapsed && typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content')) {
+      el.style.height = '';
+      return;
+    }
+    if (!prompt) {
+      el.style.height = '';
+      return;
+    }
+    const rafId = window.requestAnimationFrame(() => {
+      el.style.height = 'auto';
+      if (el.scrollHeight > 0) {
+        el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+      }
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [prompt, mobileCollapsed]);
 
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const items = e.clipboardData?.items;
@@ -475,7 +481,11 @@ export const Composer = memo(function Composer({
             </button>
           )}
 
+          <label htmlFor={composerInputId} className="visually-hidden">
+            {m.composer.sendMessage}
+          </label>
           <textarea
+            id={composerInputId}
             ref={textareaRef}
             value={prompt}
             onChange={(e) => {
@@ -581,7 +591,7 @@ export const Composer = memo(function Composer({
             className={`block w-full resize-none bg-transparent text-[16px] sm:text-[13.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]/85 outline-none ${
               mobileCollapsed
                 ? 'h-[38px] min-h-[38px] flex-1 overflow-hidden whitespace-nowrap px-1.5 py-[7px] leading-[24px] sm:h-auto sm:min-h-[44px] sm:whitespace-normal sm:px-3.5 sm:pt-3 sm:pb-1.5 sm:leading-[1.48]'
-                : 'min-h-[46px] sm:min-h-[44px] px-4 sm:px-3.5 pt-3 pb-1.5 leading-[1.48]'
+                : 'gh-composer-autosize min-h-[46px] sm:min-h-[44px] px-4 sm:px-3.5 pt-3 pb-1.5 leading-[1.48]'
             }`}
           />
 

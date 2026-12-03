@@ -55,9 +55,58 @@
 
   button:focus-visible,
   a:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible,
   [tabindex]:focus-visible {
     outline: 2px solid var(--border-focus);
-    outline-offset: 1px;
+    outline-offset: 2px;
+  }
+
+  /* Modern non-hostile form validation: only highlight after user interaction (never on empty load) */
+  input:not([type='range']):not([type='checkbox']):not([type='radio']):user-invalid,
+  textarea:user-invalid,
+  select:user-invalid {
+    border-color: var(--status-error);
+  }
+
+  ::selection {
+    background-color: color-mix(in srgb, var(--link) 32%, transparent);
+    color: var(--ink-primary);
+  }
+}
+
+/* Accessible visually-hidden utility (reveals on :focus-within / :active for skip links) */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+/* High Contrast / Forced Colors Mode focus-ring safety */
+@media (forced-colors: active) {
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
+/* Native auto-sizing composer textarea (progressive enhancement where field-sizing is supported) */
+@supports (field-sizing: content) {
+  .gh-composer-autosize {
+    field-sizing: content;
+    height: auto;
+    max-block-size: 168px;
   }
 }
 
@@ -314,34 +363,26 @@
   opacity: 0.82;
 }
 
-/* Whisper sidebar scrollbar: standard scrollbar-width/color + WebKit refinement */
+/* Standard WCAG-contrasting sidebar scrollbar (never mutating scrollbar-color on :hover to prevent WebKit flicker) */
 .gh-sidebar-scroll {
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
-.gh-sidebar-scroll:hover {
-  scrollbar-color: color-mix(in srgb, var(--border-strong) 72%, transparent) transparent;
-}
+@supports not (scrollbar-color: auto) {
+  .gh-sidebar-scroll {
+    scrollbar-width: auto;
+  }
 
-.gh-sidebar-scroll::-webkit-scrollbar {
-  width: 4px;
-}
+  .gh-sidebar-scroll::-webkit-scrollbar {
+    width: 6px;
+  }
 
-.gh-sidebar-scroll::-webkit-scrollbar-thumb {
-  background: transparent;
-  border-radius: 9999px;
-  transition: background-color 180ms ease;
-}
-
-.gh-sidebar-scroll:hover::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--border-strong) 72%, transparent);
-}
-
-.gh-sidebar-scroll::-webkit-scrollbar-thumb:hover {
-  background: var(--ink-muted);
+  .gh-sidebar-scroll::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 9999px;
+  }
 }
 
 /* Smooth GPU-friendly sidebar folder accordion with true visibility isolation when closed */
@@ -1044,26 +1085,32 @@
   color: var(--syn-tag);
 }
 
-/* Whisper-quiet precision scrollbars (zero universal *:hover invalidation overhead) */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+/* Standard scrollbars with WCAG 1.4.11 >=3:1 contrast thumb; WebKit fallback gated behind @supports */
+:root {
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
-::-webkit-scrollbar-track {
-  background: transparent;
-}
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
 
-::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--border-strong) 75%, transparent);
-  border-radius: 9999px;
-  border: 1.5px solid transparent;
-  background-clip: content-box;
-}
+  ::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
 
-::-webkit-scrollbar-thumb:hover {
-  background: var(--ink-muted);
-  background-clip: content-box;
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 9999px;
+    border: 1.5px solid transparent;
+    background-clip: content-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--ink-secondary);
+    background-clip: content-box;
+  }
 }
 
 /* Subtle accent highlight pulse when jumping to a turn via Ctrl+F search or Inspector outline */

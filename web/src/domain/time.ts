@@ -1,12 +1,46 @@
 export type TimeLocale = 'vi' | 'en';
 
+interface DurationInput {
+  hours?: number;
+  minutes?: number;
+  seconds?: number;
+}
+
+interface IntlDurationFormatLike {
+  format(duration: DurationInput): string;
+}
+
+type IntlWithDurationFormat = typeof Intl & {
+  DurationFormat?: new (
+    locales?: string | string[],
+    options?: { style?: 'long' | 'short' | 'narrow' | 'digital' }
+  ) => IntlDurationFormatLike;
+};
+
+let cachedEnDurationFmt: IntlDurationFormatLike | null | undefined;
+
+function getEnNarrowDurationFormat(): IntlDurationFormatLike | null {
+  if (cachedEnDurationFmt !== undefined) return cachedEnDurationFmt;
+  const Ctor = (typeof Intl !== 'undefined' ? (Intl as IntlWithDurationFormat).DurationFormat : undefined);
+  cachedEnDurationFmt = typeof Ctor === 'function' ? new Ctor('en', { style: 'narrow' }) : null;
+  return cachedEnDurationFmt;
+}
+
 export function formatDuration(seconds: number | null, locale: TimeLocale = 'en'): string | null {
   if (seconds === null || seconds < 1) return null;
-  if (seconds < 60) return `${seconds}s`;
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
-  const minUnit = locale === 'vi' ? 'p' : 'm';
-  return s > 0 ? `${m}${minUnit} ${s}s` : `${m}${minUnit}`;
+  const total = Math.round(seconds);
+  const minutes = Math.floor(total / 60);
+  const remSec = total % 60;
+  const parts: DurationInput = {};
+  if (minutes > 0) parts.minutes = minutes;
+  if (remSec > 0 || minutes === 0) parts.seconds = remSec;
+
+  if (locale === 'en') {
+    const fmt = getEnNarrowDurationFormat();
+    if (fmt) return fmt.format(parts);
+    return minutes > 0 ? (remSec > 0 ? `${minutes}m ${remSec}s` : `${minutes}m`) : `${remSec}s`;
+  }
+  return minutes > 0 ? (remSec > 0 ? `${minutes}p ${remSec}s` : `${minutes}p`) : `${remSec}s`;
 }
 
 export function computeElapsedSec(startIso: string, endIso: string): number | null {

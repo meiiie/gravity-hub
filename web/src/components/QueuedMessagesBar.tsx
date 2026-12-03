@@ -81,9 +81,11 @@ export function QueuedMessagesBar({
                   >
                     <input
                       type="text"
+                      aria-label={m.composer.queuedEdit}
                       value={draft}
                       onChange={(e) => setDraft(e.target.value)}
                       onKeyDown={(e) => {
+                        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                         if (e.key === 'Escape') {
                           e.preventDefault();
                           setEditingId(null);

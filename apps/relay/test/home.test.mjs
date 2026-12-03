@@ -37,14 +37,22 @@ test('homepage is public HTML with a short public cache lifetime', async () => {
   new vm.Script(html.match(/<script>([\s\S]*?)<\/script>/)[1]);
 });
 
-test('portal and old pairing links retain their form, code, and no-store policy', async () => {
+test('portal and old pairing links retain their form, code, and upstream nonce policy', async () => {
+  const nonces = new Set();
   for (const path of ['/app', '/download', '/pair?code=neko-ABC123', '/?code=neko-ABC123']) {
     const response = await worker.fetch(new Request('https://hub.example' + path), env);
     assert.equal(response.status, 200, path);
-    assert.equal(response.headers.get('cache-control'), 'no-store', path);
+    assert.equal(response.headers.get('cache-control'), 'no-cache', path);
     const html = await response.text();
     assert.match(html, /id="authForm"/, path);
     assert.match(html, /id="pairForm"/, path);
+    assert.match(html, /<header class="top">\s*<a class="brand" href="\/"/, path);
+    const script = html.match(/<script nonce="([^"]+)">([\s\S]*?)<\/script>/);
+    assert.ok(script, 'Portal script must carry a CSP nonce: ' + path);
+    assert.ok(response.headers.get('content-security-policy').includes("'nonce-" + script[1] + "'"), path);
+    assert.ok(!nonces.has(script[1]), 'Each portal response must use a fresh nonce');
+    nonces.add(script[1]);
+    new vm.Script(script[2]);
     if (path.includes('code=')) assert.match(html, /value="NEKO-ABC123"/, path);
   }
 });
