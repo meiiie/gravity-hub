@@ -40,6 +40,19 @@ Measured by `.\target\release\gravity-harness.exe --all` and live Playwright scr
 
 ## Quickstart
 
+### Homepage development (no deployment)
+
+The Vietnamese public homepage lives in `apps/relay/src/home_html.ts` and is served by the existing relay Worker. It uses no external fonts, assets, or frontend dependencies.
+
+```bash
+pnpm -C apps/relay install --frozen-lockfile
+pnpm -C apps/relay dev
+```
+
+Open `http://localhost:8787` for the homepage and `/app` for the account / computer portal. `/pair?code=…`, legacy `/?code=…`, `/download`, installers, and download routes remain available. Local development uses local Durable Objects, not production accounts. The UI preview on the homepage is illustrative, not a live session.
+
+Verify with `pnpm -C apps/relay typecheck`, `pnpm -C apps/relay test`, and `pnpm -C apps/relay exec wrangler deploy --dry-run`. Do not deploy the Worker until ready to publish the homepage.
+
 ### 1-Line Install (Windows · macOS · Linux)
 
 **Windows (PowerShell):**

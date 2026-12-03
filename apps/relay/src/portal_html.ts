@@ -61,6 +61,8 @@ export function renderPortalHtml(origin: string, prefillCode = ''): string {
       font-weight: 600;
       font-size: 16px;
       letter-spacing: -0.02em;
+      color: inherit;
+      text-decoration: none;
     }
     .badge {
       font-size: 11px;
@@ -253,7 +255,7 @@ export function renderPortalHtml(origin: string, prefillCode = ''): string {
 <body>
   <div class="wrap">
     <div class="top">
-      <div class="brand">
+      <a class="brand" href="/" aria-label="NekoHub — Trang chủ">
         <svg width="28" height="28" viewBox="0 0 256 256" fill="none" aria-hidden="true">
           <path fill="#666363" d="M28 148C20 104 43 70 82 57c38-13 91-10 125 16 28 22 37 60 25 94-14 42-53 62-105 61-54-1-91-30-99-80Z"/>
           <path fill="#F5F0E6" d="M61 133c-7-22-6-53 1-77 5-18 18-25 34-15 21-11 49-14 76-8 10-18 28-18 37 1 10 21 12 52 4 78-8 26-36 42-72 43-36 1-70-7-80-22Z"/>
@@ -263,7 +265,7 @@ export function renderPortalHtml(origin: string, prefillCode = ''): string {
         </svg>
         <span>NekoHub</span>
         <span class="badge">Cloud</span>
-      </div>
+      </a>
       <div id="userBar" class="user-pill hidden">
         <span id="userEmail"></span>
         <button class="btn btn-ghost" id="btnLogout">Đăng xuất</button>

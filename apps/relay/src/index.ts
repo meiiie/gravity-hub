@@ -2,6 +2,7 @@ import { AccountsDO } from './accounts_do';
 import { base64ToBytes, bytesToBase64 } from './crypto';
 import { DeviceRelayDO } from './device_relay_do';
 import { renderPortalHtml } from './portal_html';
+import { renderHomeHtml } from './home_html';
 
 export { AccountsDO, DeviceRelayDO };
 
@@ -217,7 +218,6 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
-    const accounts = env.ACCOUNTS.getByName('global');
 
     if (path === '/healthz') {
       return Response.json({ status: 'ok', service: 'nekohub-relay' });
@@ -257,8 +257,18 @@ export default {
       return Response.redirect(`${RELEASE_BASE}/NekoHub-unsigned.ipa`, 302);
     }
 
-    // Portal UI (Home, Download, & Device Code Approval shortcut)
-    if (request.method === 'GET' && (path === '/' || path === '/pair' || path === '/download')) {
+    // Public homepage; keep legacy /?code= links in the pairing flow.
+    if (request.method === 'GET' && path === '/' && !url.searchParams.has('code')) {
+      return new Response(renderHomeHtml(url.origin), {
+        headers: {
+          'content-type': 'text/html; charset=utf-8',
+          'cache-control': 'public, max-age=300',
+        },
+      });
+    }
+
+    // Portal UI (Account, Download, & Device Code Approval shortcut)
+    if (request.method === 'GET' && (path === '/' || path === '/app' || path === '/pair' || path === '/download')) {
       const code = url.searchParams.get('code') ?? '';
       return new Response(renderPortalHtml(url.origin, code), {
         headers: {
@@ -269,6 +279,7 @@ export default {
     }
 
     // ─── Auth APIs ──────────────────────────────────────────────────────────
+    const accounts = env.ACCOUNTS.getByName('global');
     if (request.method === 'POST' && path === '/api/relay/auth/register') {
       const body = (await request.json().catch(() => ({}))) as {
         email?: string;
