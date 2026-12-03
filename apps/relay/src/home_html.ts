@@ -101,19 +101,24 @@ export function renderHomeHtml(origin: string): string {
       menu.querySelectorAll('a').forEach(link => link.addEventListener('click', () => closeMenu()));
       document.addEventListener('click', event => { if (menu.open && !menu.contains(event.target)) closeMenu(); });
       document.addEventListener('keydown', event => { if (event.key === 'Escape' && menu.open) { event.preventDefault(); closeMenu(true); } });
-      matchMedia('(min-width: 651px)').addEventListener('change', event => { if (event.matches) closeMenu(); });
+      const desktopMenu = matchMedia('(min-width: 651px)');
+      const resizeMenu = event => { if (event.matches) closeMenu(); };
+      if (desktopMenu.addEventListener) desktopMenu.addEventListener('change', resizeMenu);
+      else desktopMenu.addListener(resizeMenu);
       function updateHeader() { header.toggleAttribute('data-scrolled', window.scrollY > 32); }
       window.addEventListener('scroll', updateHeader, { passive: true });
       updateHeader();
       const navLinks = Array.from(document.querySelectorAll('.nav-links a, .menu-panel > a'));
       const chapters = Array.from(document.querySelectorAll('#overview, #install, #faq'));
       const visibleChapters = new Set();
-      const chapterObserver = new IntersectionObserver(entries => {
-        entries.forEach(entry => { if (entry.isIntersecting) visibleChapters.add(entry.target); else visibleChapters.delete(entry.target); });
-        const current = [...chapters].reverse().find(chapter => visibleChapters.has(chapter));
-        navLinks.forEach(link => { if (current && link.hash === '#' + current.id) link.setAttribute('aria-current', 'location'); else link.removeAttribute('aria-current'); });
-      }, { rootMargin: '-18% 0px -70% 0px' });
-      chapters.forEach(chapter => chapterObserver.observe(chapter));
+      if ('IntersectionObserver' in window) {
+        const chapterObserver = new IntersectionObserver(entries => {
+          entries.forEach(entry => { if (entry.isIntersecting) visibleChapters.add(entry.target); else visibleChapters.delete(entry.target); });
+          const current = [...chapters].reverse().find(chapter => visibleChapters.has(chapter));
+          navLinks.forEach(link => { if (current && link.hash === '#' + current.id) link.setAttribute('aria-current', 'location'); else link.removeAttribute('aria-current'); });
+        }, { rootMargin: '-18% 0px -70% 0px' });
+        chapters.forEach(chapter => chapterObserver.observe(chapter));
+      }
       const command = document.getElementById('install-command');
       const windowsCommand = command.textContent;
       const unixCommand = windowsCommand.replace(/^irm /, 'curl -fsSL ').replace('/install.ps1 | iex', '/install.sh | sh');
