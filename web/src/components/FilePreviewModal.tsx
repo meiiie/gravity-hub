@@ -12,11 +12,11 @@ import {
   X,
 } from 'lucide-react';
 import { api, type LocalFilePreviewResponse } from '../api';
-import { useFocusTrap } from '../hooks/useFocusTrap';
 import { useI18n } from '../i18n';
 import { copyTextUniversal } from '../lib/nativeBridge';
 import { FileTypeBadge } from './FileTypeBadge';
 import { MarkdownView } from './MarkdownView';
+import { NativeDialog } from './NativeDialog';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -41,21 +41,7 @@ export function FilePreviewModal({
   const [imgZoomed, setImgZoomed] = useState(false);
   const [imgLoaded, setImgLoaded] = useState(false);
 
-  const dialogRef = useRef<HTMLDivElement | null>(null);
   const highlightLineRef = useRef<HTMLDivElement | null>(null);
-  useFocusTrap(Boolean(filePath), dialogRef);
-
-  useEffect(() => {
-    if (!filePath) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [filePath, onClose]);
 
   useEffect(() => {
     if (!filePath) {
@@ -120,14 +106,13 @@ export function FilePreviewModal({
   // Full-bleed dark-cinema zoomable lightbox for screenshots & images (zero cramped white sheet on iPhone!)
   if (isImagePreview && !error) {
     return (
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={displayName}
-        data-file-preview-modal
-        data-image-cinema-viewer
-        onClick={onClose}
-        className="gh-backdrop-in fixed inset-0 z-50 flex flex-col bg-black/92 backdrop-blur-md select-none"
+      <NativeDialog
+        open={Boolean(filePath)}
+        onClose={onClose}
+        ariaLabel={displayName}
+        align="center"
+        dataAttrs={{ 'data-file-preview-modal': '', 'data-image-cinema-viewer': '' }}
+        panelClassName="flex h-[100dvh] w-screen max-w-none max-h-none flex-col border-0 bg-black/92 backdrop-blur-md select-none outline-none"
       >
         {/* Safe-area floating top pill bar */}
         <div
@@ -179,6 +164,7 @@ export function FilePreviewModal({
             <img
               src={data.streamUrl}
               alt={data.fileName}
+              decoding="async"
               onLoad={() => setImgLoaded(true)}
               onClick={(e) => {
                 e.stopPropagation();
@@ -194,25 +180,19 @@ export function FilePreviewModal({
             />
           )}
         </div>
-      </div>
+      </NativeDialog>
     );
   }
 
   return (
-    <div
-      className="gh-backdrop-in fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[var(--bg-backdrop)] sm:p-4"
-      onClick={onClose}
+    <NativeDialog
+      open={Boolean(filePath)}
+      onClose={onClose}
+      ariaLabel={displayName}
+      align="bottom-sheet"
+      dataAttrs={{ 'data-file-preview-modal': '' }}
+      panelClassName="flex h-[92dvh] sm:h-[85dvh] w-full sm:max-w-3xl flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] shadow-[var(--shadow-modal)] outline-none"
     >
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label={displayName}
-        tabIndex={-1}
-        data-file-preview-modal
-        onClick={(e) => e.stopPropagation()}
-        className="gh-modal-responsive-in flex h-[92dvh] sm:h-[85dvh] w-full sm:max-w-3xl flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] shadow-[var(--shadow-modal)] outline-none"
-      >
         {/* Mobile grab handle */}
         <div className="flex justify-center pt-2 pb-1 sm:hidden">
           <div className="h-1 w-9 rounded-full bg-[var(--border-strong)]" />
@@ -297,7 +277,7 @@ export function FilePreviewModal({
         </div>
 
         {/* Body */}
-        <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--bg-canvas)] px-4 sm:px-6 py-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+        <div className="gh-scroll-hints min-h-0 flex-1 overflow-y-auto bg-[var(--bg-canvas)] px-4 sm:px-6 py-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
           {loading ? (
             <div className="flex h-full min-h-[220px] items-center justify-center gap-2 text-[13px] text-[var(--ink-muted)]">
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -344,6 +324,7 @@ export function FilePreviewModal({
                   <img
                     src={data.streamUrl}
                     alt={data.fileName}
+                    decoding="async"
                     className="max-h-[70dvh] max-w-full rounded-xl border border-[var(--border-subtle)] object-contain shadow-sm"
                   />
                 </div>
@@ -442,7 +423,6 @@ export function FilePreviewModal({
             </button>
           </div>
         )}
-      </div>
-    </div>
+      </NativeDialog>
   );
 }

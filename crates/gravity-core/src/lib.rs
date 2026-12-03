@@ -549,7 +549,7 @@ impl HubRuntime {
         }
     }
 
-    pub(crate) async fn alternate_adapter_for_session(
+    pub(crate) fn alternate_adapter_for_session(
         &self,
         current: &Arc<dyn AgentAdapter>,
     ) -> Option<Arc<dyn AgentAdapter>> {
@@ -1224,10 +1224,17 @@ impl HubRuntime {
     // ── Chặng A: Per-Harness Account Management ──────────────────────────────
 
     async fn ensure_default_provider_accounts(&self) {
+        type ProviderAccountSeed<'a> = (
+            ProviderKind,
+            &'a str,
+            &'a str,
+            Option<String>,
+            Option<&'a str>,
+        );
         let mut db = self.state_db.lock().await;
         let existing = db.list_provider_accounts(None).unwrap_or_default();
         let home = dirs::home_dir();
-        let seeds: &[(ProviderKind, &str, &str, Option<String>, Option<&str>)] = &[
+        let seeds: &[ProviderAccountSeed<'_>] = &[
             (
                 ProviderKind::Antigravity,
                 "acc_agy_default",
@@ -1646,8 +1653,7 @@ impl HubRuntime {
                 }
                 let due = match rec.next_run_at.as_deref() {
                     Some(ts) => chrono::DateTime::parse_from_rfc3339(ts)
-                        .map(|dt| dt.with_timezone(&chrono::Utc) <= now_dt)
-                        .unwrap_or(true),
+                        .map_or(true, |dt| dt.with_timezone(&chrono::Utc) <= now_dt),
                     None => true,
                 };
                 if !due {

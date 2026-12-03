@@ -1144,3 +1144,202 @@ mark.gh-search-mark {
   color: #18181b;
   box-shadow: 0 0 0 1px rgba(202, 138, 4, 0.35);
 }
+
+/* Native HTML <dialog> Top-Layer Modal + Scroll Containment + @starting-style transitions */
+dialog.gh-native-dialog {
+  margin: auto;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  max-width: none;
+  max-height: none;
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 180ms;
+  transition-timing-function: var(--ease-out-expo);
+  transition-behavior: allow-discrete;
+}
+
+dialog.gh-native-dialog.gh-native-dialog-top {
+  margin: 11vh auto auto;
+}
+
+@media (max-width: 639px) {
+  dialog.gh-native-dialog.gh-native-dialog-sheet {
+    margin: auto 0 0 0;
+    width: 100%;
+    max-width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.gh-native-dialog {
+    transform: translateY(8px) scale(0.985);
+  }
+}
+
+dialog.gh-native-dialog[open] {
+  opacity: 1;
+}
+
+@starting-style {
+  dialog.gh-native-dialog[open] {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.gh-native-dialog[open] {
+    transform: translateY(0) scale(1);
+  }
+
+  @starting-style {
+    dialog.gh-native-dialog[open] {
+      transform: translateY(8px) scale(0.985);
+    }
+  }
+}
+
+/* MANDATORY: Prevent scroll gestures over dialog or backdrop from chaining to the page underneath */
+dialog.gh-native-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.gh-native-dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: transparent;
+  backdrop-filter: blur(0px);
+  transition-property: background-color, backdrop-filter, display, overlay;
+  transition-duration: 180ms;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+dialog.gh-native-dialog[open]::backdrop {
+  background-color: var(--bg-backdrop);
+  backdrop-filter: blur(4px);
+}
+
+@starting-style {
+  dialog.gh-native-dialog[open]::backdrop {
+    background-color: transparent;
+    backdrop-filter: blur(0px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.gh-native-dialog,
+  dialog.gh-native-dialog::backdrop {
+    transition-duration: 80ms;
+  }
+}
+
+/* Pure-CSS Scrollability Affordance Shadows (scroll-state container query + scroll-driven fallback) */
+.gh-scroll-hints {
+  container-type: scroll-state;
+}
+
+.gh-scroll-hints::before,
+.gh-scroll-hints::after {
+  content: '';
+  display: block;
+  position: sticky;
+  block-size: 0.75rem;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+
+.gh-scroll-hints::before {
+  inset-block-start: 0;
+  margin-block-end: -0.75rem;
+  background: radial-gradient(farthest-side at 50% 0, rgb(0 0 0 / 0.22), transparent);
+}
+
+.gh-scroll-hints::after {
+  inset-block-end: 0;
+  margin-block-start: -0.75rem;
+  background: radial-gradient(farthest-side at 50% 100%, rgb(0 0 0 / 0.22), transparent);
+}
+
+@container scroll-state(scrollable: block-start) {
+  .gh-scroll-hints::before {
+    opacity: 1;
+  }
+}
+
+@container scroll-state(scrollable: block-end) {
+  .gh-scroll-hints::after {
+    opacity: 1;
+  }
+}
+
+@supports not (container-type: scroll-state) {
+  @supports (animation-timeline: scroll()) {
+    .gh-scroll-hints::before,
+    .gh-scroll-hints::after {
+      animation: gh-scroll-hint-fade linear both;
+      animation-timeline: scroll();
+    }
+
+    .gh-scroll-hints::before {
+      animation-range: 0 2rem;
+    }
+
+    .gh-scroll-hints::after {
+      animation-direction: reverse;
+      animation-range: calc(100% - 2rem) 100%;
+    }
+  }
+}
+
+@keyframes gh-scroll-hint-fade {
+  to {
+    opacity: 1;
+  }
+}
+
+/* Pure-CSS Horizontal Scroll Fade Affordance (scroll-driven animation + @property) */
+@property --gh-fade-start {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --gh-fade-end {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@supports (animation-timeline: scroll(self inline)) {
+  .gh-scroll-fade-x {
+    --gh-fade-size: 2rem;
+    scroll-padding-inline: var(--gh-fade-size);
+    mask:
+      linear-gradient(black, black) no-clip subtract,
+      linear-gradient(to right, black, transparent) 0 0 / var(--gh-fade-start) 100% no-repeat no-clip,
+      linear-gradient(to right, transparent, black) 100% 0 / var(--gh-fade-end) 100% no-repeat no-clip;
+    animation:
+      gh-reveal-fade-start linear both,
+      gh-hide-fade-end linear both;
+    animation-timeline: scroll(self inline);
+    animation-range:
+      0 var(--gh-fade-size),
+      calc(100% - var(--gh-fade-size)) 100%;
+  }
+}
+
+@keyframes gh-reveal-fade-start {
+  to {
+    --gh-fade-start: var(--gh-fade-size);
+  }
+}
+
+@keyframes gh-hide-fade-end {
+  from {
+    --gh-fade-end: var(--gh-fade-size);
+  }
+}

@@ -206,6 +206,7 @@ export function InlineFileTabViewer({
           <img
             src={cacheBustStreamUrl}
             alt={data.fileName}
+            decoding="async"
             className="max-h-full max-w-full rounded-lg object-contain"
           />
         </div>

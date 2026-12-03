@@ -56,7 +56,11 @@ async fn handle_ws_socket(socket: WebSocket, state: AppState) {
         loop {
             tokio::select! {
                 _ = keepalive.tick() => {
-                    if sink.send(Message::Ping(Default::default())).await.is_err() {
+                    if sink
+                        .send(Message::Ping(axum::body::Bytes::default()))
+                        .await
+                        .is_err()
+                    {
                         break;
                     }
                 }

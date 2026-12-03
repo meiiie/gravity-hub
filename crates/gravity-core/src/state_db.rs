@@ -15,8 +15,7 @@ static PROMPT_ID_SEQ: AtomicU64 = AtomicU64::new(1);
 fn next_prompt_id() -> String {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64)
-        .unwrap_or(0);
+        .map_or(0, |d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX));
     let seq = PROMPT_ID_SEQ.fetch_add(1, Ordering::Relaxed);
     format!("pr_{nanos:x}_{seq:x}")
 }
@@ -340,9 +339,8 @@ impl StateDb {
             id
         } else {
             let id = next_prompt_id();
-            let resolved_title = explicit_title
-                .map(ToOwned::to_owned)
-                .unwrap_or_else(|| derive_prompt_title(trimmed));
+            let resolved_title =
+                explicit_title.map_or_else(|| derive_prompt_title(trimmed), ToOwned::to_owned);
             tx.execute(
                 "INSERT INTO saved_prompts (id, title, content, pinned, use_count, created_at, updated_at) \
                  VALUES (?1, ?2, ?3, ?4, 0, ?5, ?5)",
@@ -873,7 +871,8 @@ impl StateDb {
             "SELECT id, from_session_id, from_label, from_provider, to_session_id, to_label, to_provider, kind, text, hop_count, status, created_at, reply_text, answered_at \
              FROM bus_messages ORDER BY created_at DESC LIMIT ?1",
         )?;
-        let rows = stmt.query_map(params![limit as i64], |r| {
+        let limit_i64 = i64::try_from(limit).unwrap_or(i64::MAX);
+        let rows = stmt.query_map(params![limit_i64], |r| {
             let fp: String = r.get(3)?;
             let tp: String = r.get(6)?;
             Ok(BusMessage {
@@ -984,7 +983,8 @@ impl StateDb {
             "SELECT id, session_id, worker_session_id, title, summary, worktree_path, branch_name, base_repo_path, diff_summary_json, checks_summary, status, created_at, resolved_at, resolution_note \
              FROM approval_gates ORDER BY CASE WHEN status = 'pending' THEN 0 ELSE 1 END, created_at DESC LIMIT ?1",
         )?;
-        let rows = stmt.query_map(params![limit as i64], |r| {
+        let limit_i64 = i64::try_from(limit).unwrap_or(i64::MAX);
+        let rows = stmt.query_map(params![limit_i64], |r| {
             let diff_str: Option<String> = r.get(8)?;
             let diff_summary =
                 diff_str.and_then(|s| serde_json::from_str::<GateDiffSummary>(&s).ok());
@@ -1080,7 +1080,8 @@ impl StateDb {
              FROM butler_pings WHERE dismissed = 0 ORDER BY CASE priority WHEN 'urgent' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END, created_at DESC LIMIT ?1"
         };
         let mut stmt = self.conn.prepare_cached(sql)?;
-        let rows = stmt.query_map(params![limit as i64], |r| {
+        let limit_i64 = i64::try_from(limit).unwrap_or(i64::MAX);
+        let rows = stmt.query_map(params![limit_i64], |r| {
             Ok(ButlerPing {
                 id: r.get(0)?,
                 kind: r.get(1)?,
@@ -1497,10 +1498,12 @@ mod tests {
             db.upsert_approval_gate(&gate).expect("upsert gate");
             assert_eq!(db.list_approval_gates(10).expect("list gates").len(), 1);
 
-            let mut bcfg = ButlerConfig::default();
-            bcfg.provider = ProviderKind::ClaudeCode;
-            bcfg.max_cross_hops = 8;
-            bcfg.max_parallel_workers = 4;
+            let bcfg = ButlerConfig {
+                provider: ProviderKind::ClaudeCode,
+                max_cross_hops: 8,
+                max_parallel_workers: 4,
+                ..ButlerConfig::default()
+            };
             db.save_butler_config(&bcfg).expect("save butler");
         }
 

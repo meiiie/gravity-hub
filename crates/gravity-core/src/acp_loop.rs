@@ -315,7 +315,7 @@ impl HubRuntime {
         let handle = match adapter.resume_session(session_id, &cwd_path).await {
             Ok(h) => h,
             Err(primary_err) => {
-                if let Some(alt) = self.alternate_adapter_for_session(&adapter).await {
+                if let Some(alt) = self.alternate_adapter_for_session(&adapter) {
                     match alt.resume_session(session_id, &cwd_path).await {
                         Ok(h) => h,
                         Err(_) => return Err(primary_err.into()),
@@ -403,7 +403,7 @@ impl HubRuntime {
     }
 
     /// Sends immediately if the session is idle, or enqueues cleanly if the session is currently
-    /// running (either on NekoHub ACP or externally in Antigravity Desktop) so turns never collide.
+    /// running (either on `NekoHub` ACP or externally in Antigravity Desktop) so turns never collide.
     pub async fn send_or_queue_prompt(
         self: &Arc<Self>,
         session_id: &str,
@@ -489,7 +489,7 @@ impl HubRuntime {
         Ok(self.emit_queue_snapshot(session_id).await)
     }
 
-    /// Promotes a queued message to run immediately. If a NekoHub ACP turn is currently active,
+    /// Promotes a queued message to run immediately. If a `NekoHub` ACP turn is currently active,
     /// cancels it so the turn-finished drain dispatches this item next; otherwise fires immediately.
     pub async fn send_queued_now(
         self: &Arc<Self>,
@@ -680,7 +680,7 @@ impl HubRuntime {
                             state.attached_in_acp = true;
                         }
                         result = adapter.send_prompt(&sid, &text, &images).await;
-                    } else if let Some(alt) = rt.alternate_adapter_for_session(&adapter).await
+                    } else if let Some(alt) = rt.alternate_adapter_for_session(&adapter)
                         && alt.resume_session(&sid, &cwd_path).await.is_ok()
                     {
                         if let Some(state) = rt.live.write().await.get_mut(&sid) {
@@ -1256,17 +1256,15 @@ pub(crate) fn extract_clean_error_message(raw: &str) -> String {
         && let Some(end) = s.rfind('}')
         && end > start
         && let Ok(val) = serde_json::from_str::<serde_json::Value>(&s[start..=end])
-    {
-        if let Some(msg) = val
+        && let Some(msg) = val
             .get("error")
             .and_then(|e| e.get("message"))
             .and_then(|m| m.as_str())
             .or_else(|| val.get("detail").and_then(|m| m.as_str()))
             .or_else(|| val.get("message").and_then(|m| m.as_str()))
-            && !msg.trim().is_empty()
-        {
-            return msg.trim().to_string();
-        }
+        && !msg.trim().is_empty()
+    {
+        return msg.trim().to_string();
     }
 
     if s.is_empty() {

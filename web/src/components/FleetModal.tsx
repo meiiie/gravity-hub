@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { HARNESS_ACCENT_CLASS, HarnessIcon } from './HarnessIcon';
+import { NativeDialog } from './NativeDialog';
 import { useI18n } from '../i18n';
 import {
   type CloudRelayDevice,
@@ -532,15 +533,15 @@ export function FleetModal({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={m.fleet.title}
-      data-fleet-modal
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[var(--bg-backdrop)] p-0 sm:p-4"
+    <NativeDialog
+      open={open}
+      onClose={onClose}
+      ariaLabel={m.fleet.title}
+      align="bottom-sheet"
+      dataAttrs={{ 'data-fleet-modal': '' }}
+      panelClassName="w-full sm:w-[min(680px,calc(100vw-2rem))] max-h-[92dvh] overflow-hidden rounded-t-2xl sm:rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] shadow-[var(--shadow-modal)]"
     >
-      <div className="fixed inset-0" onClick={onClose} />
-      <div className="gh-sheet-in relative z-10 flex max-h-[92dvh] w-full max-w-[680px] flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] shadow-[var(--shadow-modal)]">
+      <div className="flex max-h-[92dvh] w-full flex-col">
         {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] px-4 sm:px-5 py-3.5">
           <div className="min-w-0">
@@ -613,7 +614,7 @@ export function FleetModal({
         </div>
 
         {/* Body */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 sm:px-5 py-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4">
+        <div className="gh-scroll-hints min-h-0 flex-1 overflow-y-auto px-4 sm:px-5 py-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4">
           {tab === 'nodes' ? (
             <>
               {loading && !fleet ? (
@@ -1302,6 +1303,6 @@ export function FleetModal({
           )}
         </div>
       </div>
-    </div>
+    </NativeDialog>
   );
 }
