@@ -464,7 +464,7 @@ export default {
         if (subPath.startsWith('/api/')) {
           return Response.json({ error: 'unauthorized' }, { status: 401 });
         }
-        return Response.redirect(`${url.origin}/`, 302);
+        return Response.redirect(`${url.origin}/app`, 302);
       }
 
       const owned = await accounts.verifyDeviceOwner(user.id, deviceId);

@@ -57,6 +57,15 @@ test('all platform downloads still redirect to this project’s release assets',
   }
 });
 
+test('a saved computer link opens sign-in, while APIs remain unauthorized', async () => {
+  const localEnv = { ACCOUNTS: { getByName: () => ({}) } };
+  const response = await worker.fetch(new Request('https://hub.example/d/abc-123/'), localEnv);
+  assert.equal(response.status, 302);
+  assert.equal(response.headers.get('location'), 'https://hub.example/app');
+  const api = await worker.fetch(new Request('https://hub.example/d/abc-123/api/sessions'), localEnv);
+  assert.equal(api.status, 401);
+});
+
 test('the origin is escaped as text and cannot inject a script into the homepage', () => {
   const html = renderHomeHtml('https://hub.example/<script>"&\'');
   assert.match(html, /https:\/\/hub.example\/&lt;script&gt;&quot;&amp;&#39;/);
