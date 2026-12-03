@@ -19,7 +19,7 @@ export function renderHomeHtml(origin: string): string {
   <meta property="og:locale" content="vi_VN">
   <title>NekoHub — AI ở nhà. Bạn ở bất cứ đâu.</title>
   <style>
-    :root { color-scheme: dark; --bg:#111114; --canvas:#0b0b0e; --surface:#18181d; --hover:#202025; --line:#2b2b31; --soft-line:#232329; --ink:#f0f0f4; --body:#c6c6ce; --muted:#a0a0ab; --quiet:#777782; --accent:#e3aa89; --green:#a3c39b; --mono:ui-monospace,SFMono-Regular,Consolas,monospace; --ease:cubic-bezier(.19,1,.22,1); }
+    :root { color-scheme: dark; --bg:#111114; --canvas:#0b0b0e; --surface:#18181d; --hover:#202025; --line:#2b2b31; --soft-line:#232329; --ink:#f0f0f4; --body:#c6c6ce; --muted:#a0a0ab; --quiet:#8c8c98; --accent:#e3aa89; --green:#a3c39b; --mono:ui-monospace,SFMono-Regular,Consolas,monospace; --ease:cubic-bezier(.19,1,.22,1); }
     * { box-sizing:border-box; }
     html { scroll-behavior:smooth; scroll-padding-top:94px; }
     body { margin:0; background:var(--bg); color:var(--ink); font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; -webkit-font-smoothing:antialiased; }
