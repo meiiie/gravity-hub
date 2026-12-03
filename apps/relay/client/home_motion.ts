@@ -82,7 +82,7 @@ const revealObserver = new IntersectionObserver(entries => {
     }));
   });
 }, { rootMargin: '0px 0px -4% 0px' });
-document.querySelectorAll('.section-head, .feature-grid article, .install-heading, .install-panel, .faq > div, .closing > .container')
+document.querySelectorAll('.agent-strip > .container, .section-head, .feature-grid article, .install-heading, .install-panel, .faq > div, .closing > .container, .footer-top, .footer-wordmark')
   .forEach(element => revealObserver.observe(element));
 
 function configureMotion() {

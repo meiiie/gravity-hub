@@ -1,4 +1,5 @@
 import { homeStyles } from './home_styles';
+import { renderHomeArt } from './home_art';
 
 /** Public homepage with optional, locally bundled motion. Product stays at /app. */
 export function renderHomeHtml(origin: string): string {
@@ -10,8 +11,7 @@ export function renderHomeHtml(origin: string): string {
   const icon = (paths: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
   const arrow = icon('<path d="M5 12h14m-6-6 6 6-6 6"/>');
   const diagonal = icon('<path d="M6 18 18 6M6 6h12v12"/>');
-  const computer = icon('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 21h8m-4-5v5"/>');
-  const phone = icon('<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 5h4m-3 14h2"/>');
+  const art = renderHomeArt(cat);
 
   return `<!doctype html>
 <html lang="vi">
@@ -30,13 +30,23 @@ export function renderHomeHtml(origin: string): string {
   <link rel="preload" as="image" href="/home-assets/aqua-meadow.webp" fetchpriority="high">
   <style>${homeStyles}</style>
 </head>
-<body>
+<body id="top">
   <a class="skip" href="#main">Đi đến nội dung chính</a>
   <header class="header">
     <nav class="nav" aria-label="Điều hướng chính">
       <a class="brand" href="/" aria-label="NekoHub — Trang chủ">${cat}<span>NekoHub</span></a>
-      <div class="nav-links"><a href="#overview">Khám phá</a><a href="#install">Cài đặt</a></div>
-      <a class="nav-open" href="/app" data-magnetic>Mở NekoHub <span aria-hidden="true">↗</span></a>
+      <div class="nav-links"><a href="#overview">Khám phá</a><a href="#install">Cài đặt</a><a href="#faq">Hỏi &amp; đáp</a></div>
+      <a class="nav-open" href="/app" data-magnetic><span class="open-full">Mở NekoHub</span><span class="open-short">Mở app</span><span aria-hidden="true">↗</span></a>
+      <details class="nav-menu">
+        <summary class="menu-toggle" aria-label="Mở điều hướng"><span></span><span></span></summary>
+        <div class="menu-panel">
+          <p class="menu-label">ĐI MỘT VÒNG</p>
+          <a href="#overview"><span>01</span>Khám phá <span aria-hidden="true">↗</span></a>
+          <a href="#install"><span>02</span>Cài đặt <span aria-hidden="true">↗</span></a>
+          <a href="#faq"><span>03</span>Hỏi &amp; đáp <span aria-hidden="true">↗</span></a>
+          <div class="menu-foot"><span>LOCAL FIRST</span><a href="https://github.com/meiiie/neko-hub" target="_blank" rel="noopener noreferrer">GitHub ↗</a></div>
+        </div>
+      </details>
     </nav>
   </header>
   <main id="main">
@@ -55,26 +65,55 @@ export function renderHomeHtml(origin: string): string {
       </div>
     </section>
 
-    <div class="agent-strip"><div class="container"><div class="agent-list" aria-label="Các coding agent được hỗ trợ"><span>Antigravity</span><span>Claude Code</span><span>Codex</span><span>OpenCode</span><span>Neko Core</span></div></div></div>
+    <div class="agent-strip"><div class="container"><p class="agent-label"><i class="dot" aria-hidden="true"></i> ĐỒNG HÀNH CÙNG</p><div class="agent-list" aria-label="Các coding agent được hỗ trợ"><span>Antigravity</span><span>Claude Code</span><span>Codex</span><span>OpenCode</span><span>Neko Core</span></div></div></div>
 
     <section id="overview" class="section overview" aria-labelledby="overview-title"><div class="container">
-      <div class="section-head"><h2 id="overview-title">Ít ràng buộc.<br><em>Nhiều tự do.</em></h2><div class="connection-art" aria-hidden="true"><span>${computer}</span><i></i><span class="connection-neko">${cat}</span><i></i><span>${phone}</span></div></div>
-      <div class="feature-grid"><article><span class="feature-number">01 / LOCAL FIRST</span><h3>Máy của bạn.</h3><p>Agent và mã nguồn ở lại máy.</p></article><article><span class="feature-number">02 / MULTI AGENT</span><h3>Mọi agent.</h3><p>Đổi phiên. Đổi máy. Giữ mạch nghĩ.</p></article><article><span class="feature-number">03 / MỌI MÀN HÌNH</span><h3>Tự do kết nối.</h3><p>Mở từ điện thoại, laptop, bất cứ đâu.</p></article></div>
+      <div class="section-head"><div><p class="eyebrow"><span class="chapter-number">01</span> KHÁM PHÁ</p><h2 id="overview-title">Ít ràng buộc.<br><em>Nhiều tự do.</em></h2></div><p class="section-aside">Một góc nhỏ cho mọi agent.<br>Một khoảng trời cho bạn.</p></div>
+      <div class="feature-grid">
+        <article class="feature-local"><div class="feature-copy"><span class="feature-number">01 / LOCAL FIRST</span><h3>Máy của bạn.<br>Thế giới của bạn.</h3><p>Agent, mã nguồn và khóa AI<br>ở lại nơi chúng thuộc về.</p></div><div class="feature-art local-art" aria-hidden="true">${art.local}<span class="art-caption">MINH HỌA / KHÔNG GIAN CỤC BỘ</span></div></article>
+        <article class="feature-agents"><div class="feature-art" aria-hidden="true">${art.agents}</div><div class="feature-copy"><span class="feature-number">02 / MULTI AGENT</span><h3>Mọi agent. Một nhà.</h3><p>Đổi phiên. Đổi máy. Giữ mạch nghĩ.</p></div></article>
+        <article class="feature-devices"><div class="feature-art" aria-hidden="true">${art.devices}</div><div class="feature-copy"><span class="feature-number">03 / MỌI MÀN HÌNH</span><h3>Rời bàn. Vẫn kết nối.</h3><p>Điện thoại, laptop. Cùng một không gian.</p></div></article>
+      </div>
     </div></section>
 
     <section id="install" class="install-wrap" aria-labelledby="install-title"><div class="container">
-      <div class="install-heading"><div class="eyebrow">BẮT ĐẦU Ở ĐÂY</div><h2 id="install-title">Một lệnh.<br><em>Rộng mở.</em></h2><p class="install-intro">Cài trên máy có coding agent của bạn.</p><a class="text-link" href="https://github.com/meiiie/neko-hub" target="_blank" rel="noopener noreferrer">GitHub ${diagonal}</a></div>
+      <div class="install-heading"><p class="eyebrow"><span class="chapter-number">02</span> BẮT ĐẦU Ở ĐÂY</p><h2 id="install-title">Một lệnh.<br><em>Rộng mở.</em></h2><p class="install-intro">Cài trên máy có coding agent của bạn.</p><a class="text-link" href="https://github.com/meiiie/neko-hub#quickstart" target="_blank" rel="noopener noreferrer">Xem hướng dẫn ${diagonal}</a><div class="install-trail" aria-hidden="true"><span>01 / CÀI</span><i></i><span>02 / GHÉP</span><i></i><span>03 / ĐI</span></div></div>
       <div class="install-panel"><div class="terminal-bar"><span><i class="dot" aria-hidden="true"></i> NEKOHUB / QUICK START</span><span aria-hidden="true">↗</span></div><div class="os-tabs" role="tablist" aria-label="Hệ điều hành"><button type="button" role="tab" aria-selected="true" aria-controls="install-content" id="os-windows" data-os="windows">Windows</button><button type="button" role="tab" aria-selected="false" aria-controls="install-content" id="os-macos" data-os="macos" tabindex="-1">macOS</button><button type="button" role="tab" aria-selected="false" aria-controls="install-content" id="os-linux" data-os="linux" tabindex="-1">Linux</button></div><div class="install-content" id="install-content" role="tabpanel" aria-labelledby="os-windows" tabindex="0"><p class="step-label">01 &nbsp; CHẠY TRONG <span id="shell-name">POWERSHELL</span></p><div class="command-box"><code id="install-command">irm ${safeOrigin}/install.ps1 | iex</code><div class="command-bottom"><span id="os-hint">Windows x64</span><button type="button" class="copy" id="copy-command">Sao chép ↗</button></div></div><div class="step-two"><p class="step-label">02 &nbsp; MỞ KHÔNG GIAN CỦA BẠN</p><p>Mở Local URL được in trong terminal. Muốn kết nối từ xa? Chạy <code>nekohub login</code> rồi <a class="install-link" href="/app">đăng nhập và ghép máy</a>.</p></div><div class="download-row"><a id="direct-download" href="/dl/windows">Tải tệp cài đặt trực tiếp ↓</a><span id="download-label">.exe / x86_64</span></div></div></div>
     </div></section>
 
-    <section id="faq" class="section container faq" aria-labelledby="faq-title"><div><div class="eyebrow">HỎI &amp; ĐÁP</div><h2 id="faq-title">Cần biết.</h2></div><div><details><summary>Cần có gì trước?</summary><p>Ít nhất một coding agent được hỗ trợ trên máy tính: Antigravity, Claude Code, Codex, OpenCode hoặc Neko Core. NekoHub giúp bạn điều khiển các agent đó, không thay thế agent hay cung cấp tài khoản AI.</p></details><details><summary>Code đi đâu?</summary><p>Agent, mã nguồn dự án và thông tin đăng nhập AI được giữ trên máy tính của bạn. Khi dùng Cloud Relay, lưu lượng điều khiển và nội dung hiển thị đi qua relay để tới thiết bị của bạn. Bạn có thể dùng mạng nội bộ hoặc tự host relay để tự quản lý đường truyền.</p></details><details><summary>Dùng điện thoại được chứ?</summary><p>Có. Mở NekoHub bằng trình duyệt trên điện thoại hoặc thêm PWA vào màn hình chính. Máy tính chạy agent cần bật và có kết nối mạng. Dự án cũng có ứng dụng iOS tự cài; đây không phải bản phát hành App Store.</p></details><details><summary>Có cần tài khoản?</summary><p>Không cần tài khoản NekoHub khi dùng trực tiếp trong mạng nội bộ. Để truy cập từ xa qua Cloud Relay, đăng nhập vào cổng NekoHub và ghép nối máy tính của bạn. Chi phí và tài khoản coding agent vẫn do bạn quản lý riêng.</p></details></div></section>
+    <section id="faq" class="section container faq" aria-labelledby="faq-title"><div class="faq-heading"><p class="eyebrow"><span class="chapter-number">03</span> HỎI &amp; ĐÁP</p><h2 id="faq-title">Cần biết.<br><em>Vậy thôi.</em></h2><div class="faq-doodle" aria-hidden="true"><span>?</span><i></i></div></div><div class="faq-list"><details><summary><span class="question-number" aria-hidden="true">01</span><span>Cần có gì trước?</span></summary><p>Ít nhất một coding agent được hỗ trợ trên máy tính: Antigravity, Claude Code, Codex, OpenCode hoặc Neko Core. NekoHub giúp bạn điều khiển các agent đó, không thay thế agent hay cung cấp tài khoản AI.</p></details><details><summary><span class="question-number" aria-hidden="true">02</span><span>Code đi đâu?</span></summary><p>Agent, mã nguồn dự án và thông tin đăng nhập AI được giữ trên máy tính của bạn. Khi dùng Cloud Relay, lưu lượng điều khiển và nội dung hiển thị đi qua relay để tới thiết bị của bạn. Bạn có thể dùng mạng nội bộ hoặc tự host relay để tự quản lý đường truyền.</p></details><details><summary><span class="question-number" aria-hidden="true">03</span><span>Dùng điện thoại được chứ?</span></summary><p>Có. Mở NekoHub bằng trình duyệt trên điện thoại hoặc thêm PWA vào màn hình chính. Máy tính chạy agent cần bật và có kết nối mạng. Dự án cũng có ứng dụng iOS tự cài; đây không phải bản phát hành App Store.</p></details><details><summary><span class="question-number" aria-hidden="true">04</span><span>Có cần tài khoản?</span></summary><p>Không cần tài khoản NekoHub khi dùng trực tiếp trong mạng nội bộ. Để truy cập từ xa qua Cloud Relay, đăng nhập vào cổng NekoHub và ghép nối máy tính của bạn. Chi phí và tài khoản coding agent vẫn do bạn quản lý riêng.</p></details></div></section>
 
-    <section class="closing" aria-labelledby="closing-title"><div class="closing-orbit" aria-hidden="true"></div><div class="container"><h2 id="closing-title">Cứ đi thôi.</h2><a class="button" href="/app" data-magnetic>Mở NekoHub ${arrow}</a></div></section>
+    <section class="closing" aria-labelledby="closing-title"><div class="closing-horizon" aria-hidden="true">${art.horizon}</div><div class="container"><p class="eyebrow">MỘT CHÚT TỰ DO, MỖI NGÀY.</p><h2 id="closing-title">Cứ đi thôi.</h2><a class="button" href="/app" data-magnetic>Mở NekoHub ${arrow}</a></div></section>
   </main>
-  <footer class="footer container"><a class="footer-brand" href="/">${cat}<span>NekoHub</span></a><div class="footer-links"><a href="https://github.com/meiiie/neko-hub" target="_blank" rel="noopener noreferrer">GitHub ↗</a><a href="https://github.com/meiiie/neko-hub/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a><a href="#faq">Hỏi &amp; đáp</a></div></footer>
+  <footer class="footer"><div class="container">
+    <div class="footer-top"><div class="footer-intro"><a class="footer-brand" href="/" aria-label="NekoHub — Trang chủ">${cat}<span>NekoHub</span></a><p>Một không gian nhỏ.<br>Mọi khả năng mở.</p></div><nav class="footer-links" aria-label="Khám phá thêm"><p class="footer-label">ĐI MỘT VÒNG</p><a href="#overview">Khám phá</a><a href="#install">Cài đặt</a><a href="#faq">Hỏi &amp; đáp</a></nav><nav class="footer-links" aria-label="Dự án NekoHub"><p class="footer-label">DỰ ÁN</p><a href="https://github.com/meiiie/neko-hub" target="_blank" rel="noopener noreferrer">GitHub ↗</a><a href="https://github.com/meiiie/neko-hub#quickstart" target="_blank" rel="noopener noreferrer">Tài liệu ↗</a><a href="https://github.com/meiiie/neko-hub/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License ↗</a></nav></div>
+    <div class="footer-wordmark" aria-hidden="true">NekoHub<span class="footer-star">${icon('<path d="M12 2v20M2 12h20M5 5l14 14M5 19 19 5"/>')}</span></div>
+    <div class="footer-bottom"><span>LOCAL FIRST. OPEN SOURCE.</span><a class="back-top" href="#top">Về đầu trang <span aria-hidden="true">↑</span></a></div>
+  </div></footer>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script>
     (() => {
+      const header = document.querySelector('.header');
+      const menu = document.querySelector('.nav-menu');
+      const menuToggle = menu.querySelector('summary');
+      function closeMenu(restoreFocus = false) { menu.open = false; if (restoreFocus) menuToggle.focus(); }
+      menu.addEventListener('toggle', () => menuToggle.setAttribute('aria-label', menu.open ? 'Đóng điều hướng' : 'Mở điều hướng'));
+      menu.querySelectorAll('a').forEach(link => link.addEventListener('click', () => closeMenu()));
+      document.addEventListener('click', event => { if (menu.open && !menu.contains(event.target)) closeMenu(); });
+      document.addEventListener('keydown', event => { if (event.key === 'Escape' && menu.open) { event.preventDefault(); closeMenu(true); } });
+      matchMedia('(min-width: 651px)').addEventListener('change', event => { if (event.matches) closeMenu(); });
+      function updateHeader() { header.toggleAttribute('data-scrolled', window.scrollY > 32); }
+      window.addEventListener('scroll', updateHeader, { passive: true });
+      updateHeader();
+      const navLinks = Array.from(document.querySelectorAll('.nav-links a, .menu-panel > a'));
+      const chapters = Array.from(document.querySelectorAll('#overview, #install, #faq'));
+      const visibleChapters = new Set();
+      const chapterObserver = new IntersectionObserver(entries => {
+        entries.forEach(entry => { if (entry.isIntersecting) visibleChapters.add(entry.target); else visibleChapters.delete(entry.target); });
+        const current = [...chapters].reverse().find(chapter => visibleChapters.has(chapter));
+        navLinks.forEach(link => { if (current && link.hash === '#' + current.id) link.setAttribute('aria-current', 'location'); else link.removeAttribute('aria-current'); });
+      }, { rootMargin: '-18% 0px -70% 0px' });
+      chapters.forEach(chapter => chapterObserver.observe(chapter));
       const command = document.getElementById('install-command');
       const windowsCommand = command.textContent;
       const unixCommand = windowsCommand.replace(/^irm /, 'curl -fsSL ').replace('/install.ps1 | iex', '/install.sh | sh');
