@@ -42,14 +42,16 @@ Measured by `.\target\release\gravity-harness.exe --all` and live Playwright scr
 
 ### Homepage development (no deployment)
 
-The Vietnamese public homepage lives in `apps/relay/src/home_html.ts` and is served by the existing relay Worker. It uses no external fonts, assets, or frontend dependencies.
+The Vietnamese public homepage lives in `apps/relay/src/home_html.ts` and is served by the existing relay Worker. Its generated landscape artwork is stored locally as WebP. GSAP 3.13 and anime.js 4.1 are bundled locally with esbuild; there are no external font, image, script or CDN requests.
 
 ```bash
 pnpm -C apps/relay install --frozen-lockfile
 pnpm -C apps/relay dev
 ```
 
-Open `http://localhost:8787` for the homepage and `/app` for the account / computer portal. `/pair?code=…`, legacy `/?code=…`, `/download`, installers, and download routes remain available. Local development uses local Durable Objects, not production accounts. The UI preview on the homepage is illustrative, not a live session.
+Open `http://localhost:8787` for the homepage and `/app` for the account / computer portal. `/pair?code=…`, legacy `/?code=…`, `/download`, installers, and download routes remain available. Local development uses local Durable Objects, not production accounts. Wrangler builds `client/home_motion.ts` into the ignored `public/home-assets/motion.js` before dev, dry-run or deployment. Static files are served only at matching `/home-assets/` paths, with other paths falling through to the existing Worker (no SPA fallback).
+
+Motion is optional: GSAP handles entrances and desktop scroll depth, anime.js v4 animates decorative starlight. Both honor reduced motion; the hero has a pause toggle. All content and installer controls remain usable without the motion bundle.
 
 Verify with `pnpm -C apps/relay typecheck`, `pnpm -C apps/relay test`, and `pnpm -C apps/relay exec wrangler deploy --dry-run`. Do not deploy the Worker until ready to publish the homepage.
 

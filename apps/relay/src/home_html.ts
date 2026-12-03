@@ -1,6 +1,6 @@
 import { homeStyles } from './home_styles';
 
-/** Public, dependency-free homepage. The connected product stays at /app. */
+/** Public homepage with optional, locally bundled motion. Product stays at /app. */
 export function renderHomeHtml(origin: string): string {
   const safeOrigin = origin.replace(/[&<>"']/g, (char) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -19,50 +19,45 @@ export function renderHomeHtml(origin: string): string {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#101211">
+  <meta name="theme-color" content="#111622">
   <meta name="description" content="Rời bàn, vẫn trong mạch code. Điều khiển Antigravity, Claude Code, Codex, OpenCode và Neko Core trên máy tính của bạn, từ mọi màn hình.">
   <meta property="og:title" content="NekoHub — Rời bàn. Vẫn trong mạch code.">
   <meta property="og:description" content="AI ở nhà. Bạn ở bất cứ đâu. Một không gian cho mọi coding agent, trên máy tính của chính bạn.">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="vi_VN">
   <title>NekoHub — Rời bàn. Vẫn trong mạch code.</title>
+  <link rel="icon" href="/home-assets/neko.svg" type="image/svg+xml">
+  <link rel="preload" as="image" href="/home-assets/neko-valley.webp">
   <style>${homeStyles}</style>
 </head>
 <body>
   <a class="skip" href="#main">Đi đến nội dung chính</a>
   <header class="header">
-    <nav class="container nav" aria-label="Điều hướng chính">
-      <a class="brand" href="/" aria-label="NekoHub — Trang chủ">${cat}<span>NekoHub</span><sup>LOCAL—FIRST</sup></a>
+    <nav class="nav" aria-label="Điều hướng chính">
+      <a class="brand" href="/" aria-label="NekoHub — Trang chủ">${cat}<span>NekoHub</span></a>
       <div class="nav-links"><a href="#overview">Khám phá</a><a href="#install">Cài đặt</a><a href="#faq">Hỏi &amp; đáp</a><a href="https://github.com/meiiie/neko-hub" target="_blank" rel="noopener noreferrer">GitHub ↗</a></div>
-      <div class="nav-end"><a class="nav-login" href="/app">Đăng nhập</a><a class="button small" href="/app">Mở NekoHub ${diagonal}</a></div>
+      <a class="nav-open" href="/app">Mở NekoHub <span aria-hidden="true">↗</span></a>
     </nav>
   </header>
   <main id="main">
-    <section class="hero container" aria-labelledby="hero-title">
-      <div class="hero-index mono"><span><i class="dot" aria-hidden="true"></i> MỘT KHÔNG GIAN. MỌI CODING AGENT.</span><span>AI Ở NHÀ. BẠN Ở BẤT CỨ ĐÂU.</span></div>
-      <div class="hero-grid">
-        <div class="hero-copy">
-          <h1 id="hero-title"><span class="headline-top">Rời bàn.</span><br>Vẫn trong<br><em>mạch code.</em></h1>
-          <p class="hero-intro">Máy tính lo chạy agent.<br>Bạn tiếp tục ý tưởng — từ điện thoại, laptop,<br class="desktop-break"> hay bất cứ nơi nào thấy thoải mái.</p>
-          <div class="hero-actions"><a class="button" href="#install">Cài NekoHub ${arrow}</a><a class="text-link" href="#overview">Khám phá cách dùng <span aria-hidden="true">↓</span></a></div>
-          <div class="hero-note"><span>Mã nguồn mở</span><span>Windows · macOS · Linux</span></div>
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="landscape" aria-hidden="true"><img src="/home-assets/neko-valley.webp" width="1536" height="1024" alt="" fetchpriority="high"></div>
+      <div class="hero-shade" aria-hidden="true"></div>
+      <div class="starlight" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="hero-content">
+        <div class="hero-main">
+          <div class="hero-heading"><p class="hero-eyebrow">MỘT KHÔNG GIAN. MỌI CODING AGENT.</p><h1 id="hero-title">NekoHub</h1><p class="hero-subtitle">Rời bàn. Vẫn trong mạch code.</p></div>
+          <div class="hero-action"><a class="button glass" href="#install">Bắt đầu khám phá ${diagonal}</a></div>
         </div>
-        <figure class="hero-art" aria-label="Minh họa cùng một phiên Claude Code trên máy tính và điện thoại">
-          <div class="art-label" aria-hidden="true">CÙNG MỘT PHIÊN. KHÁC MÀN HÌNH.</div>
-          <div class="workspace" aria-hidden="true">
-            <div class="windowbar"><div class="traffic"><i></i><i></i><i></i></div><span>nekohub / workspace</span><span>STUDIO PC</span></div>
-            <div class="workspace-body">
-              <aside class="ws-sidebar"><div class="ws-brand">${cat} NekoHub</div><div class="ws-label">MÁY TÍNH</div><div class="ws-host active"><i class="monitor"></i> Studio PC <i class="dot"></i></div><div class="ws-host"><i class="monitor"></i> MacBook Pro</div><div class="ws-label">DỰ ÁN</div><div class="ws-project"><span class="project-icon">N</span> neko-hub</div><div class="ws-session selected">Hoàn thiện giao diện</div><div class="ws-session">Review thay đổi</div><div class="ws-project"><span class="project-icon">W</span> website</div><div class="ws-label">AGENT</div><div class="ws-host"><span class="claude-mark">✳</span> Claude Code</div></aside>
-              <div class="ws-main"><div class="ws-top"><span>neko-hub &nbsp;/&nbsp; <b>Hoàn thiện giao diện</b></span><span>⌘ K</span></div><div class="ws-conversation"><div class="user-message">Tiếp tục phần giao diện nhé.<br>Giữ mọi thứ thật gọn.</div><div class="agent-name"><span class="claude-mark">✳</span> Claude Code</div><p>Mình đã tinh chỉnh bố cục. Bạn có thể xem lại thay đổi ngay trên điện thoại.</p><div class="file-change"><span>▧ &nbsp; src/home.tsx</span><span>+24 −8</span></div><div class="code-lines"><div><span>+</span> &lt;main className="workspace"&gt;</div><div><span>+</span> &nbsp; &lt;AgentTimeline /&gt;</div></div></div><div class="ws-composer">Tiếp tục cuộc trò chuyện…<div class="composer-tools"><span>＋ &nbsp; Claude Code &nbsp;⌄</span><span class="send">↑</span></div></div></div>
-            </div><div class="workspace-bottom"><span>◉ &nbsp; Studio PC đã kết nối</span><span>~/projects/neko-hub</span></div>
-          </div>
-          <div class="phone" aria-hidden="true"><div class="phone-island"></div><div class="phone-screen"><div class="phone-time"><span>9:41</span><span>▥ ▰</span></div><div class="phone-title">NekoHub <span>☰</span></div><div class="phone-host"><i class="dot"></i> Studio PC / neko-hub</div><div class="phone-message"><strong>✳ Claude Code</strong><p>Thay đổi đã sẵn sàng.<br>Bạn muốn xem lại không?</p><div class="phone-approval">Xem thay đổi &nbsp; →</div></div><div class="phone-home"></div></div></div>
-          <div class="connection-label" aria-hidden="true">MÁY Ở NHÀ. BẠN Ở ĐÂU CŨNG ĐƯỢC.</div>
-          <figcaption class="preview-caption">Giao diện minh họa · Không phải phiên đang chạy</figcaption>
-        </figure>
+        <div class="hero-bottom">
+          <p class="hero-manifesto">Code ở lại.<br>Ý tưởng đi cùng bạn.</p>
+          <div class="hero-description"><p>Một nơi để tiếp tục cùng các coding agent trên máy tính của bạn. Từ điện thoại, laptop, hay bất cứ đâu bạn muốn.</p><a class="hero-more" href="#overview">Khám phá NekoHub <span aria-hidden="true">↓</span></a></div>
+        </div>
+        <div class="hero-meta"><span>AI ở nhà. Bạn ở bất cứ đâu.</span><button id="motion-toggle" class="motion-toggle" type="button" aria-pressed="false" hidden>Tắt chuyển động</button><span>LOCAL-FIRST &nbsp; / &nbsp; MÃ NGUỒN MỞ</span></div>
       </div>
-      <div class="agents"><p class="agents-label">KẾT NỐI NHỮNG AGENT<br> BẠN ĐÃ QUEN DÙNG</p><div class="agent-list" aria-label="Các coding agent được hỗ trợ"><span><b aria-hidden="true">◈</b> Antigravity</span><span><b class="claude-mark" aria-hidden="true">✳</b> Claude Code</span><span><b aria-hidden="true">⌘</b> Codex</span><span><b aria-hidden="true">▣</b> OpenCode</span><span><b aria-hidden="true">⌁</b> Neko Core</span></div></div>
     </section>
+
+    <div class="agent-strip"><div class="container"><p>ĐỒNG HÀNH CÙNG AGENT CỦA BẠN</p><div class="agent-list" aria-label="Các coding agent được hỗ trợ"><span>Antigravity</span><span>Claude Code</span><span>Codex</span><span>OpenCode</span><span>Neko Core</span></div></div></div>
 
     <section id="overview" class="section container" aria-labelledby="overview-title">
       <div class="eyebrow">01 / Ít khoảng cách hơn</div>
@@ -127,6 +122,7 @@ export function renderHomeHtml(origin: string): string {
       });
     })();
   </script>
+  <script src="/home-assets/motion.js" defer></script>
 </body>
 </html>`;
 }
