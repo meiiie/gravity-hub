@@ -6,6 +6,7 @@ import { useI18n } from '../i18n';
 import type {
   AvailableModelInfo,
   ConfigOption,
+  QueuedMessage,
   SavedPrompt,
   SlashCommandInfo,
   WorkspaceFileEntry,
@@ -18,6 +19,7 @@ import {
 } from './composer/ComposerPopovers';
 import { PromptVaultPopover } from './composer/PromptVaultPopover';
 import { FileTypeBadge } from './FileTypeBadge';
+import { QueuedMessagesBar } from './QueuedMessagesBar';
 
 export interface PendingImage {
   id: string;
@@ -55,11 +57,15 @@ export const Composer = memo(function Composer({
   defaultMode,
   enterToSend = true,
   isRunning,
+  queuedMessages = [],
   embedded = false,
   autoFocus = false,
   floatingSlot,
   onSend,
   onCancel,
+  onSendQueuedNow,
+  onUpdateQueued,
+  onRemoveQueued,
   onConfigChange,
   onSelectModelAndEffort,
   onSelectSavedPrompt,
@@ -82,11 +88,15 @@ export const Composer = memo(function Composer({
   defaultMode?: string;
   enterToSend?: boolean;
   isRunning: boolean;
+  queuedMessages?: QueuedMessage[];
   embedded?: boolean;
   autoFocus?: boolean;
   floatingSlot?: React.ReactNode;
   onSend: () => void;
   onCancel: () => void;
+  onSendQueuedNow?: (id: string) => void;
+  onUpdateQueued?: (id: string, text: string) => void;
+  onRemoveQueued?: (id: string) => void;
   onConfigChange: (opt: ConfigOption, value: string) => void;
   onSelectModelAndEffort?: (modelValue: string, effortValue?: string) => void;
   onSelectSavedPrompt?: (prompt: SavedPrompt) => void;
@@ -325,6 +335,15 @@ export const Composer = memo(function Composer({
         </div>
       )}
 
+      {queuedMessages.length > 0 && onSendQueuedNow && onUpdateQueued && onRemoveQueued && (
+        <QueuedMessagesBar
+          items={queuedMessages}
+          onSendNow={onSendQueuedNow}
+          onUpdate={onUpdateQueued}
+          onRemove={onRemoveQueued}
+        />
+      )}
+
       <form
         data-composer-collapsed={mobileCollapsed ? 'true' : 'false'}
         onFocus={() => {
@@ -350,7 +369,7 @@ export const Composer = memo(function Composer({
         }}
         onSubmit={(e) => {
           e.preventDefault();
-          if (canSend && !isRunning) onSend();
+          if (canSend) onSend();
         }}
         onDragOver={(e) => {
           e.preventDefault();
@@ -551,7 +570,7 @@ export const Composer = memo(function Composer({
                 : e.key === 'Enter' && (e.ctrlKey || e.metaKey);
               if (shouldSubmit) {
                 e.preventDefault();
-                if (canSend && !isRunning) {
+                if (canSend) {
                   setHistoryIdx(null);
                   onSend();
                 }
@@ -580,16 +599,28 @@ export const Composer = memo(function Composer({
                 </button>
               )}
               {isRunning ? (
-                <button
-                  type="button"
-                  onClick={onCancel}
-                  title={m.composer.stopTurn}
-                  aria-label={m.composer.stopTurn}
-                  className="gh-pressable relative inline-flex h-[38px] w-[38px] items-center justify-center rounded-full bg-[#dc2626] text-white shadow-xs hover:bg-[#ef4444]"
-                >
-                  <span className="absolute inset-0 rounded-full ring-2 ring-[#ef4444]/35 animate-pulse" />
-                  <Square className="h-3.5 w-3.5 fill-current" />
-                </button>
+                <>
+                  {canSend && (
+                    <button
+                      type="submit"
+                      title={m.composer.queueMessage}
+                      aria-label={m.composer.queueMessage}
+                      className="gh-pressable inline-flex h-[38px] w-[38px] items-center justify-center rounded-full bg-[#3b82f6] text-white shadow-[0_2px_10px_rgba(59,130,246,0.35)] hover:bg-[#60a5fa]"
+                    >
+                      <ArrowRight className="h-[18px] w-[18px]" strokeWidth={2.1} />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={onCancel}
+                    title={m.composer.stopTurn}
+                    aria-label={m.composer.stopTurn}
+                    className="gh-pressable relative inline-flex h-[38px] w-[38px] items-center justify-center rounded-full bg-[#dc2626] text-white shadow-xs hover:bg-[#ef4444]"
+                  >
+                    <span className="absolute inset-0 rounded-full ring-2 ring-[#ef4444]/35 animate-pulse" />
+                    <Square className="h-3.5 w-3.5 fill-current" />
+                  </button>
+                </>
               ) : (
                 <button
                   type="submit"
@@ -708,16 +739,29 @@ export const Composer = memo(function Composer({
               )}
 
               {isRunning ? (
-                <button
-                  type="button"
-                  onClick={onCancel}
-                  title={m.composer.stopTurn}
-                  aria-label={m.composer.stopTurn}
-                  className="gh-pressable relative inline-flex h-[36px] w-[36px] sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-full bg-[#dc2626] text-white shadow-xs hover:bg-[#ef4444]"
-                >
-                  <span className="absolute inset-0 rounded-full ring-2 ring-[#ef4444]/35 animate-pulse" />
-                  <Square className="h-3 w-3 sm:h-2.5 sm:w-2.5 fill-current" />
-                </button>
+                <>
+                  {canSend && (
+                    <button
+                      type="submit"
+                      data-composer-queue-send
+                      title={m.composer.queueMessage}
+                      aria-label={m.composer.queueMessage}
+                      className="gh-pressable inline-flex h-[36px] w-[36px] sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-full bg-[#3b82f6] text-white shadow-[0_2px_10px_rgba(59,130,246,0.35)] hover:bg-[#60a5fa]"
+                    >
+                      <ArrowRight className="h-[17px] w-[17px] sm:h-3.5 sm:w-3.5" strokeWidth={2.1} />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={onCancel}
+                    title={m.composer.stopTurn}
+                    aria-label={m.composer.stopTurn}
+                    className="gh-pressable relative inline-flex h-[36px] w-[36px] sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-full bg-[#dc2626] text-white shadow-xs hover:bg-[#ef4444]"
+                  >
+                    <span className="absolute inset-0 rounded-full ring-2 ring-[#ef4444]/35 animate-pulse" />
+                    <Square className="h-3 w-3 sm:h-2.5 sm:w-2.5 fill-current" />
+                  </button>
+                </>
               ) : (
                 <button
                   type="submit"

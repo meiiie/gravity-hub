@@ -1303,12 +1303,19 @@ export default function App() {
     draftsByKeyRef.current[targetSessionId] = '';
     persistDrafts();
     scrollPosBySessionRef.current.delete(targetSessionId);
+    const wasRunning = isRunning;
     setPrompt('');
     setImages([]);
-    setSending(true);
+    if (!wasRunning) setSending(true);
     jumpToBottomInstant();
     try {
-      await api.sendPrompt(targetSessionId, text, attached, activeNodeIdRef.current);
+      const sendRes = await api.sendPrompt(targetSessionId, text, attached, activeNodeIdRef.current);
+      if (sendRes.queued) {
+        setSending(false);
+        if (sendRes.queuedMessages && activeIdRef.current === targetSessionId) {
+          setDetail((cur) => (cur ? { ...cur, queuedMessages: sendRes.queuedMessages } : cur));
+        }
+      }
       if (activeNodeIdRef.current !== 'self') {
         const latest = await api
           .getSession(targetSessionId, null, activeNodeIdRef.current)
@@ -2158,6 +2165,40 @@ export default function App() {
               defaultMode={settings.defaultMode}
               enterToSend={settings.enterToSend}
               isRunning={isRunning}
+              queuedMessages={detail?.queuedMessages ?? []}
+              onSendQueuedNow={(qid) => {
+                if (!activeSessionId) return;
+                void api
+                  .sendQueuedNow(activeSessionId, qid, activeNodeIdRef.current)
+                  .then((res) => {
+                    if (activeIdRef.current === activeSessionId) {
+                      setDetail((cur) => (cur ? { ...cur, queuedMessages: res.queuedMessages } : cur));
+                    }
+                  })
+                  .catch((err) => showToast(err instanceof Error ? err.message : m.errors.sendFailed));
+              }}
+              onUpdateQueued={(qid, newText) => {
+                if (!activeSessionId) return;
+                void api
+                  .updateQueuedMessage(activeSessionId, qid, newText, activeNodeIdRef.current)
+                  .then((res) => {
+                    if (activeIdRef.current === activeSessionId) {
+                      setDetail((cur) => (cur ? { ...cur, queuedMessages: res.queuedMessages } : cur));
+                    }
+                  })
+                  .catch((err) => showToast(err instanceof Error ? err.message : m.errors.sendFailed));
+              }}
+              onRemoveQueued={(qid) => {
+                if (!activeSessionId) return;
+                void api
+                  .deleteQueuedMessage(activeSessionId, qid, activeNodeIdRef.current)
+                  .then((res) => {
+                    if (activeIdRef.current === activeSessionId) {
+                      setDetail((cur) => (cur ? { ...cur, queuedMessages: res.queuedMessages } : cur));
+                    }
+                  })
+                  .catch((err) => showToast(err instanceof Error ? err.message : m.errors.sendFailed));
+              }}
               floatingSlot={
                 showJumpPill ? (
                   <button

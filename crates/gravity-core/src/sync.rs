@@ -16,7 +16,7 @@ use crate::config::{
 };
 
 impl HubRuntime {
-    pub async fn refresh_sessions_from_vault(&self) -> bool {
+    pub async fn refresh_sessions_from_vault(self: &Arc<Self>) -> bool {
         let Some(ref roots) = self.vault_roots else {
             return false;
         };
@@ -131,14 +131,25 @@ impl HubRuntime {
 
         // Flush trailing transcript deltas right before announcing Running -> Idle
         // so the final assistant reply and diff stats arrive before the turn closes.
+        let mut sessions_to_drain: Vec<String> = Vec::new();
         for (sid, status, title, became_idle) in status_events {
-            if became_idle
-                && let Some(path) = self
+            if became_idle {
+                if let Some(path) = self
                     .vault_roots
                     .as_ref()
                     .and_then(|r| r.transcript_path(&sid))
-            {
-                self.handle_transcript_delta(sid.clone(), path).await;
+                {
+                    self.handle_transcript_delta(sid.clone(), path).await;
+                }
+                let has_queued = self
+                    .live
+                    .read()
+                    .await
+                    .get(&sid)
+                    .is_some_and(|st| !st.in_flight_acp_turn && !st.queued_messages.is_empty());
+                if has_queued {
+                    sessions_to_drain.push(sid.clone());
+                }
             }
             self.event_bus
                 .emit(
@@ -146,6 +157,15 @@ impl HubRuntime {
                     HubEventPayload::SessionStatusChanged { status, title },
                 )
                 .await;
+        }
+
+        // Wait briefly for Antigravity Desktop SQLite WAL flush before draining queued mobile prompts.
+        for sid in sessions_to_drain {
+            let rt = Arc::clone(self);
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+                rt.drain_next_queued_prompt(&sid).await;
+            });
         }
 
         any_changed

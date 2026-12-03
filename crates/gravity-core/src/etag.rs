@@ -63,6 +63,12 @@ pub(crate) fn compute_live_session_etag(
             u8::from(st.user_set_model),
             u8::from(st.user_set_thought_level),
         ]);
+        mix(&(st.queued_messages.len() as u64).to_le_bytes());
+        for q in &st.queued_messages {
+            mix(q.id.as_bytes());
+            mix(q.display_text.as_bytes());
+            mix(&(q.images.len() as u64).to_le_bytes());
+        }
     } else {
         mix(&0u64.to_le_bytes());
         mix(default_mode.as_bytes());

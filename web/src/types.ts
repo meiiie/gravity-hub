@@ -147,12 +147,20 @@ export interface ApprovalRequest {
   createdAt: string;
 }
 
+export interface QueuedMessage {
+  id: string;
+  text: string;
+  imageCount: number;
+  createdAt: string;
+}
+
 export interface SessionDetail {
   summary: SessionSummary;
   items: TimelineItem[];
   configOptions: ConfigOption[];
   slashCommands: SlashCommandInfo[];
   pendingApprovals: ApprovalRequest[];
+  queuedMessages?: QueuedMessage[];
   latestSeq: number;
 }
 
@@ -532,6 +540,7 @@ export type HubEventPayload =
   | { type: 'usage_updated'; used: number; limit: number }
   | { type: 'config_options_updated'; options: ConfigOption[] }
   | { type: 'slash_commands_updated'; commands: SlashCommandInfo[] }
+  | { type: 'queue_updated'; queued_messages: QueuedMessage[] }
   | { type: 'approval_requested'; approval: ApprovalRequest }
   | { type: 'approval_resolved'; request_id: string; selected_option_id?: string; cancelled: boolean }
   | { type: 'turn_finished'; stop_reason: string; usage?: TokenUsage }

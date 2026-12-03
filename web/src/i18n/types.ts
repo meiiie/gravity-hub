@@ -127,6 +127,13 @@ export interface Messages {
     startVoice: string;
     stopTurn: string;
     sendMessage: string;
+    queueMessage: string;
+    queuedTitle: string;
+    queuedHint: string;
+    queuedSendNow: string;
+    queuedEdit: string;
+    queuedRemove: string;
+    queuedImageOnly: string;
     sendTitleEnter: string;
     sendTitleCtrlEnter: string;
     modelHeader: string;

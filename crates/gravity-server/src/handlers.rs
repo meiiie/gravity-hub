@@ -1097,8 +1097,65 @@ pub(crate) async fn api_send_prompt(
     Path(id): Path<String>,
     Json(body): Json<PromptBody>,
 ) -> Response {
-    match state.runtime.send_prompt(&id, body.text, body.images).await {
-        Ok(()) => (StatusCode::ACCEPTED, Json(json!({ "ok": true }))).into_response(),
+    match state
+        .runtime
+        .send_or_queue_prompt(&id, body.text, body.images)
+        .await
+    {
+        Ok(gravity_core::SendPromptOutcome::Sent) => (
+            StatusCode::ACCEPTED,
+            Json(json!({ "ok": true, "queued": false })),
+        )
+            .into_response(),
+        Ok(gravity_core::SendPromptOutcome::Queued(queued)) => (
+            StatusCode::ACCEPTED,
+            Json(json!({ "ok": true, "queued": true, "queuedMessages": queued })),
+        )
+            .into_response(),
+        Err(err) => map_core_error(&err),
+    }
+}
+
+#[derive(Deserialize)]
+pub(crate) struct UpdateQueuedBody {
+    text: String,
+}
+
+pub(crate) async fn api_update_queued_message(
+    State(state): State<AppState>,
+    Path((id, qid)): Path<(String, String)>,
+    Json(body): Json<UpdateQueuedBody>,
+) -> Response {
+    match state
+        .runtime
+        .update_queued_message(&id, &qid, body.text)
+        .await
+    {
+        Ok(queued) => Json(json!({ "ok": true, "queuedMessages": queued })).into_response(),
+        Err(err) => map_core_error(&err),
+    }
+}
+
+pub(crate) async fn api_delete_queued_message(
+    State(state): State<AppState>,
+    Path((id, qid)): Path<(String, String)>,
+) -> Response {
+    match state.runtime.remove_queued_message(&id, &qid).await {
+        Ok(queued) => Json(json!({ "ok": true, "queuedMessages": queued })).into_response(),
+        Err(err) => map_core_error(&err),
+    }
+}
+
+pub(crate) async fn api_send_queued_now(
+    State(state): State<AppState>,
+    Path((id, qid)): Path<(String, String)>,
+) -> Response {
+    match state.runtime.send_queued_now(&id, &qid).await {
+        Ok(queued) => (
+            StatusCode::ACCEPTED,
+            Json(json!({ "ok": true, "queuedMessages": queued })),
+        )
+            .into_response(),
         Err(err) => map_core_error(&err),
     }
 }

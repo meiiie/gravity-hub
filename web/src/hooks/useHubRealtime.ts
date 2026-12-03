@@ -447,6 +447,11 @@ export function useHubRealtime({
             case 'slash_commands_updated':
               setDetail((cur) => (cur ? { ...cur, slashCommands: payload.commands } : cur));
               break;
+            case 'queue_updated':
+              setDetail((cur) =>
+                cur ? { ...cur, queuedMessages: payload.queued_messages } : cur
+              );
+              break;
             case 'session_status_changed':
               setDetail((cur) =>
                 cur

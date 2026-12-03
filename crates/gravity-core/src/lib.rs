@@ -7,7 +7,7 @@ pub mod state_db;
 mod sync;
 pub mod worktree;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -16,10 +16,11 @@ use gravity_adapter::{AdapterError, AdapterEvent, AgentAdapter, AntigravityAcpAd
 use gravity_protocol::{
     AccountTierInfo, ApprovalGate, ApprovalRequest, AvailableModelInfo, BackgroundTaskKind,
     BusMessage, ButlerConfig, ButlerPing, ButlerRecipe, ConfigOption, CustomizationsResponse,
-    HubEventPayload, HubHealthResponse, HubSettings, PeerNodeConfig, ProjectGroup, ProviderAccount,
-    ProviderKind, ProviderStatusInfo, RunStatus, SavedAntigravityAccount, SessionDetail,
-    SessionOrigin, SessionSummary, SlashCommandInfo, TimelineItem, UsageSummaryResponse,
-    WorkspaceFileEntry, WorkspaceGitInfo, normalize_workspace_path,
+    HubEventPayload, HubHealthResponse, HubSettings, PeerNodeConfig, ProjectGroup,
+    PromptImageAttachment, ProviderAccount, ProviderKind, ProviderStatusInfo, QueuedMessage,
+    RunStatus, SavedAntigravityAccount, SessionDetail, SessionOrigin, SessionSummary,
+    SlashCommandInfo, TimelineItem, UsageSummaryResponse, WorkspaceFileEntry, WorkspaceGitInfo,
+    normalize_workspace_path,
 };
 use gravity_vault::{
     BackgroundTaskTracker, RegisteredProject, VaultRoots, VaultWatcherHandle,
@@ -64,6 +65,31 @@ pub enum SessionDetailFetch {
     },
 }
 
+pub enum SendPromptOutcome {
+    Sent,
+    Queued(Vec<QueuedMessage>),
+}
+
+#[derive(Clone)]
+pub(crate) struct QueuedPromptEntry {
+    pub(crate) id: String,
+    pub(crate) adapter_text: String,
+    pub(crate) display_text: String,
+    pub(crate) images: Vec<PromptImageAttachment>,
+    pub(crate) created_at: String,
+}
+
+impl QueuedPromptEntry {
+    pub(crate) fn to_public(&self) -> QueuedMessage {
+        QueuedMessage {
+            id: self.id.clone(),
+            text: self.display_text.clone(),
+            image_count: self.images.len(),
+            created_at: self.created_at.clone(),
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct LiveSessionState {
     pub(crate) attached_in_acp: bool,
@@ -82,6 +108,7 @@ pub(crate) struct LiveSessionState {
     pub(crate) transcript_offset: u64,
     pub(crate) next_step_index: u64,
     pub(crate) bg_tracker: BackgroundTaskTracker,
+    pub(crate) queued_messages: VecDeque<QueuedPromptEntry>,
 }
 
 const REGISTERED_PROJECTS_TTL: std::time::Duration = std::time::Duration::from_secs(5);
@@ -1130,7 +1157,9 @@ impl HubRuntime {
 
         // 3. Modified path: assemble full SessionDetail payload
         let catalog_fallback = self.default_catalog_options(&default_mode).await;
-        let (items, config_options, slash_commands) = if let Some(entry) = state_ref {
+        let (items, config_options, slash_commands, queued_messages) = if let Some(entry) =
+            state_ref
+        {
             if summary.model.is_none() && entry.cached_model.is_some() {
                 summary.model.clone_from(&entry.cached_model);
             }
@@ -1163,9 +1192,14 @@ impl HubRuntime {
                 .flatten();
             let opts =
                 augment_config_options(base_opts, eff_mode, inferred_model.as_deref(), inferred_tl);
-            (items, opts, entry.slash_commands.clone())
+            let queued: Vec<QueuedMessage> = entry
+                .queued_messages
+                .iter()
+                .map(QueuedPromptEntry::to_public)
+                .collect();
+            (items, opts, entry.slash_commands.clone(), queued)
         } else {
-            (Vec::new(), catalog_fallback, Vec::new())
+            (Vec::new(), catalog_fallback, Vec::new(), Vec::new())
         };
         drop(live_guard);
 
@@ -1180,6 +1214,7 @@ impl HubRuntime {
                 config_options,
                 slash_commands,
                 pending_approvals,
+                queued_messages,
                 latest_seq: self.event_bus.latest_seq(),
             }),
             etag,

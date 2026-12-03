@@ -288,6 +288,16 @@ pub struct ApprovalRequest {
     pub created_at: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct QueuedMessage {
+    pub id: String,
+    pub text: String,
+    #[serde(default)]
+    pub image_count: usize,
+    pub created_at: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionDetail {
@@ -296,6 +306,8 @@ pub struct SessionDetail {
     pub config_options: Vec<ConfigOption>,
     pub slash_commands: Vec<SlashCommandInfo>,
     pub pending_approvals: Vec<ApprovalRequest>,
+    #[serde(default)]
+    pub queued_messages: Vec<QueuedMessage>,
     pub latest_seq: u64,
 }
 
@@ -339,6 +351,9 @@ pub enum HubEventPayload {
     },
     SlashCommandsUpdated {
         commands: Vec<SlashCommandInfo>,
+    },
+    QueueUpdated {
+        queued_messages: Vec<QueuedMessage>,
     },
     ApprovalRequested {
         approval: ApprovalRequest,

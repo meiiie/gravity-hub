@@ -344,10 +344,35 @@ export const api = {
     images: { mimeType: string; dataBase64: string }[] = [],
     nodeId?: string
   ) =>
-    apiFetch<{ ok: boolean }>(`${nodeApiBase(nodeId)}/sessions/${encodeURIComponent(id)}/prompt`, {
-      method: 'POST',
-      body: JSON.stringify({ text, images }),
-    }),
+    apiFetch<{ ok: boolean; queued?: boolean; queuedMessages?: import('./types').QueuedMessage[] }>(
+      `${nodeApiBase(nodeId)}/sessions/${encodeURIComponent(id)}/prompt`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ text, images }),
+      }
+    ),
+  updateQueuedMessage: (id: string, qid: string, text: string, nodeId?: string) =>
+    apiFetch<{ ok: boolean; queuedMessages: import('./types').QueuedMessage[] }>(
+      `${nodeApiBase(nodeId)}/sessions/${encodeURIComponent(id)}/queue/${encodeURIComponent(qid)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ text }),
+      }
+    ),
+  deleteQueuedMessage: (id: string, qid: string, nodeId?: string) =>
+    apiFetch<{ ok: boolean; queuedMessages: import('./types').QueuedMessage[] }>(
+      `${nodeApiBase(nodeId)}/sessions/${encodeURIComponent(id)}/queue/${encodeURIComponent(qid)}`,
+      {
+        method: 'DELETE',
+      }
+    ),
+  sendQueuedNow: (id: string, qid: string, nodeId?: string) =>
+    apiFetch<{ ok: boolean; queuedMessages: import('./types').QueuedMessage[] }>(
+      `${nodeApiBase(nodeId)}/sessions/${encodeURIComponent(id)}/queue/${encodeURIComponent(qid)}/send-now`,
+      {
+        method: 'POST',
+      }
+    ),
   cancelTurn: (id: string, nodeId?: string) =>
     apiFetch<{ ok: boolean }>(`${nodeApiBase(nodeId)}/sessions/${encodeURIComponent(id)}/cancel`, {
       method: 'POST',

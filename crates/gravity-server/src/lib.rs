@@ -214,6 +214,15 @@ pub fn build_router(state: AppState) -> Router {
             "/api/sessions/{id}/prompt",
             post(handlers::api_send_prompt).layer(DefaultBodyLimit::max(32 * 1024 * 1024)),
         )
+        .route(
+            "/api/sessions/{id}/queue/{qid}",
+            axum::routing::patch(handlers::api_update_queued_message)
+                .delete(handlers::api_delete_queued_message),
+        )
+        .route(
+            "/api/sessions/{id}/queue/{qid}/send-now",
+            post(handlers::api_send_queued_now),
+        )
         .route("/api/sessions/{id}/cancel", post(handlers::api_cancel_turn))
         .route("/api/sessions/{id}/config", post(handlers::api_set_config))
         .route(

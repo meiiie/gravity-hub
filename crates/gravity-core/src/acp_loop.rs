@@ -1,12 +1,15 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use chrono::Utc;
+
+static NEXT_QUEUE_SEQ: AtomicU64 = AtomicU64::new(1);
 use gravity_adapter::AdapterEvent;
 use gravity_protocol::{
     ConfigOption, CreateSessionRequest, HubEventPayload, PromptImageAttachment, ProviderKind,
-    RunStatus, SessionSummary, TimelineItem, TimelineItemKind, WorktreeMode,
+    QueuedMessage, RunStatus, SessionSummary, TimelineItem, TimelineItemKind, WorktreeMode,
 };
 use gravity_vault::title_quality_score_str;
 use tokio::sync::mpsc;
@@ -16,7 +19,7 @@ use crate::config::{
     augment_config_options, extract_selected_options, parse_transcript_model_against,
     resolve_session_workspace, select_turbo_allow_option,
 };
-use crate::{CoreError, HubRuntime};
+use crate::{CoreError, HubRuntime, QueuedPromptEntry, SendPromptOutcome};
 
 impl HubRuntime {
     pub async fn create_session(
@@ -375,6 +378,215 @@ impl HubRuntime {
             .await
     }
 
+    async fn emit_queue_snapshot(&self, session_id: &str) -> Vec<QueuedMessage> {
+        let snapshot: Vec<QueuedMessage> = {
+            let live_map = self.live.read().await;
+            live_map
+                .get(session_id)
+                .map(|st| {
+                    st.queued_messages
+                        .iter()
+                        .map(QueuedPromptEntry::to_public)
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        self.event_bus
+            .emit(
+                Some(session_id.to_string()),
+                HubEventPayload::QueueUpdated {
+                    queued_messages: snapshot.clone(),
+                },
+            )
+            .await;
+        snapshot
+    }
+
+    /// Sends immediately if the session is idle, or enqueues cleanly if the session is currently
+    /// running (either on NekoHub ACP or externally in Antigravity Desktop) so turns never collide.
+    pub async fn send_or_queue_prompt(
+        self: &Arc<Self>,
+        session_id: &str,
+        text: String,
+        images: Vec<PromptImageAttachment>,
+    ) -> Result<SendPromptOutcome, CoreError> {
+        let is_busy = {
+            let summary_busy = self.sessions.read().await.get(session_id).is_some_and(|s| {
+                matches!(
+                    s.status,
+                    RunStatus::Running | RunStatus::NeedsApproval | RunStatus::Cancelling
+                )
+            });
+            let live_busy = self
+                .live
+                .read()
+                .await
+                .get(session_id)
+                .is_some_and(|st| st.in_flight_acp_turn || !st.queued_messages.is_empty());
+            summary_busy || live_busy
+        };
+
+        if !is_busy {
+            self.send_prompt_with_display(session_id, text.clone(), text, images)
+                .await?;
+            return Ok(SendPromptOutcome::Sent);
+        }
+
+        if !self.sessions.read().await.contains_key(session_id) {
+            return Err(CoreError::SessionNotFound(session_id.to_string()));
+        }
+
+        let seq = NEXT_QUEUE_SEQ.fetch_add(1, Ordering::Relaxed);
+        let entry = QueuedPromptEntry {
+            id: format!("q-{}-{seq}", Utc::now().timestamp_millis()),
+            adapter_text: text.clone(),
+            display_text: text,
+            images,
+            created_at: Utc::now().to_rfc3339(),
+        };
+        {
+            let mut live_map = self.live.write().await;
+            let state = live_map.entry(session_id.to_string()).or_default();
+            state.queued_messages.push_back(entry);
+        }
+        let snapshot = self.emit_queue_snapshot(session_id).await;
+        Ok(SendPromptOutcome::Queued(snapshot))
+    }
+
+    pub async fn update_queued_message(
+        &self,
+        session_id: &str,
+        queue_id: &str,
+        new_text: String,
+    ) -> Result<Vec<QueuedMessage>, CoreError> {
+        let trimmed = new_text.trim().to_string();
+        if trimmed.is_empty() {
+            return self.remove_queued_message(session_id, queue_id).await;
+        }
+        {
+            let mut live_map = self.live.write().await;
+            if let Some(st) = live_map.get_mut(session_id)
+                && let Some(item) = st.queued_messages.iter_mut().find(|q| q.id == queue_id)
+            {
+                item.adapter_text.clone_from(&trimmed);
+                item.display_text = trimmed;
+            }
+        }
+        Ok(self.emit_queue_snapshot(session_id).await)
+    }
+
+    pub async fn remove_queued_message(
+        &self,
+        session_id: &str,
+        queue_id: &str,
+    ) -> Result<Vec<QueuedMessage>, CoreError> {
+        {
+            let mut live_map = self.live.write().await;
+            if let Some(st) = live_map.get_mut(session_id) {
+                st.queued_messages.retain(|q| q.id != queue_id);
+            }
+        }
+        Ok(self.emit_queue_snapshot(session_id).await)
+    }
+
+    /// Promotes a queued message to run immediately. If a NekoHub ACP turn is currently active,
+    /// cancels it so the turn-finished drain dispatches this item next; otherwise fires immediately.
+    pub async fn send_queued_now(
+        self: &Arc<Self>,
+        session_id: &str,
+        queue_id: &str,
+    ) -> Result<Vec<QueuedMessage>, CoreError> {
+        let in_flight = self
+            .live
+            .read()
+            .await
+            .get(session_id)
+            .is_some_and(|st| st.in_flight_acp_turn);
+
+        if in_flight {
+            {
+                let mut live_map = self.live.write().await;
+                if let Some(st) = live_map.get_mut(session_id)
+                    && let Some(pos) = st.queued_messages.iter().position(|q| q.id == queue_id)
+                    && let Some(item) = st.queued_messages.remove(pos)
+                {
+                    st.queued_messages.push_front(item);
+                }
+            }
+            let snapshot = self.emit_queue_snapshot(session_id).await;
+            let _ = self.cancel_turn(session_id).await;
+            return Ok(snapshot);
+        }
+
+        let popped = {
+            let mut live_map = self.live.write().await;
+            live_map.get_mut(session_id).and_then(|st| {
+                st.queued_messages
+                    .iter()
+                    .position(|q| q.id == queue_id)
+                    .and_then(|pos| st.queued_messages.remove(pos))
+            })
+        };
+        let snapshot = self.emit_queue_snapshot(session_id).await;
+        if let Some(entry) = popped {
+            self.send_prompt_with_display(
+                session_id,
+                entry.adapter_text,
+                entry.display_text,
+                entry.images,
+            )
+            .await?;
+        }
+        Ok(snapshot)
+    }
+
+    pub(crate) fn drain_next_queued_prompt<'a>(
+        self: &'a Arc<Self>,
+        session_id: &'a str,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>> {
+        Box::pin(async move {
+            let next_entry = {
+                let summary_busy = self.sessions.read().await.get(session_id).is_some_and(|s| {
+                    matches!(
+                        s.status,
+                        RunStatus::Running | RunStatus::NeedsApproval | RunStatus::Cancelling
+                    )
+                });
+                let mut live_map = self.live.write().await;
+                let Some(st) = live_map.get_mut(session_id) else {
+                    return;
+                };
+                if summary_busy || st.in_flight_acp_turn {
+                    return;
+                }
+                st.queued_messages.pop_front()
+            };
+
+            let Some(entry) = next_entry else {
+                return;
+            };
+            let _ = self.emit_queue_snapshot(session_id).await;
+            if let Err(err) = self
+                .send_prompt_with_display(
+                    session_id,
+                    entry.adapter_text.clone(),
+                    entry.display_text.clone(),
+                    entry.images.clone(),
+                )
+                .await
+            {
+                warn!("failed to dispatch queued prompt for {session_id}: {err}");
+                // Put it back at the front so the user never loses their queued prompt on transient errors.
+                {
+                    let mut live_map = self.live.write().await;
+                    let st = live_map.entry(session_id.to_string()).or_default();
+                    st.queued_messages.push_front(entry);
+                }
+                let _ = self.emit_queue_snapshot(session_id).await;
+            }
+        })
+    }
+
     /// Sends `adapter_text` (which may include hidden Chief-of-Staff system brief / live state)
     /// to the underlying harness while recording only clean `display_text` in the user's visible timeline.
     pub async fn send_prompt_with_display(
@@ -580,6 +792,9 @@ impl HubRuntime {
                             },
                         )
                         .await;
+                    tokio::spawn(async move {
+                        rt.drain_next_queued_prompt(&sid).await;
+                    });
                 }
                 Err(err) => {
                     warn!("prompt failed for {sid}: {err}");
