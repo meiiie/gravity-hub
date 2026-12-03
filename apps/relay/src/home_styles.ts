@@ -181,6 +181,7 @@ h2 { font-size: clamp(46px, 5.3vw, 74px); line-height: 1.12; letter-spacing: -.0
 .faq summary > span:nth-child(2) { flex: 1; }
 .faq summary::after { content: '+'; color: var(--accent); font-size: 24px; font-weight: 400; flex: none; }
 .faq summary:hover { color: var(--accent); }
+.faq summary:focus-visible { outline-color: var(--accent); outline-offset: -4px; border-radius: 8px; }
 .faq details:not([open]):hover { background: #edf9f2; }
 .faq details[open] summary::after { content: '−'; }
 .faq details > p { padding: 0 25px 26px 35px; color: var(--body); font-size: 14px; line-height: 1.8; }
