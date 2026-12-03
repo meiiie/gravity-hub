@@ -65,7 +65,7 @@ export function renderHomeHtml(origin: string): string {
       </div>
     </section>
 
-    <div class="agent-strip"><div class="container"><p class="agent-label"><i class="dot" aria-hidden="true"></i> ĐỒNG HÀNH CÙNG</p><div class="agent-list" aria-label="Các coding agent được hỗ trợ"><span>Antigravity</span><span>Claude Code</span><span>Codex</span><span>OpenCode</span><span>Neko Core</span></div></div></div>
+    <div class="agent-strip"><div class="container"><p class="agent-label"><i class="dot" aria-hidden="true"></i> TƯƠNG THÍCH VỚI</p><div class="agent-list" aria-label="Các coding agent tương thích"><span>Antigravity</span><span>Claude Code</span><span>Codex</span><span>OpenCode</span><span>Neko Core</span></div></div></div>
 
     <section id="overview" class="section overview" aria-labelledby="overview-title"><div class="container">
       <div class="section-head"><div><p class="eyebrow"><span class="chapter-number">01</span> KHÁM PHÁ</p><h2 id="overview-title">Ít ràng buộc.<br><em>Nhiều tự do.</em></h2></div><p class="section-aside">Một góc nhỏ cho mọi agent.<br>Một khoảng trời cho bạn.</p></div>
