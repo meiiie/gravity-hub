@@ -201,7 +201,7 @@ h2 { font-size: clamp(46px, 5.3vw, 74px); line-height: 1.12; letter-spacing: -.0
 .footer-intro > p { margin-top: 15px; font-size: 14px; color: var(--body); }
 .footer-links { display: flex; flex-direction: column; align-items: start; gap: 2px; }
 .footer-label { font: 11px/1.7 var(--mono); letter-spacing: 1px; color: var(--muted); margin-bottom: 15px; }
-.footer-links > a { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; padding-block: 7px; }
+.footer-links > a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; font-size: 14px; padding-block: 7px; }
 .footer-links > a:hover { text-decoration: underline; text-underline-offset: 4px; }
 .footer-wordmark { display: flex; align-items: center; justify-content: space-between; gap: 20px; font-size: clamp(64px, 20vw, 300px); line-height: 1.1; font-weight: 450; letter-spacing: -.075em; white-space: nowrap; padding-block: 10px 25px; }
 .footer-star { position: relative; width: clamp(24px, 6.2vw, 90px); flex: none; color: #258b76; }
@@ -211,7 +211,7 @@ h2 { font-size: clamp(46px, 5.3vw, 74px); line-height: 1.12; letter-spacing: -.0
 .footer-star > svg { width: 100%; height: auto; stroke-width: 1; transition: transform .65s cubic-bezier(.2,.6,.3,1); }
 .footer-bottom { display: flex; align-items: center; justify-content: space-between; gap: 20px; border-top: 1px solid #bcd9c8; padding-block: 18px; font: 11px/1.6 var(--mono); letter-spacing: .3px; color: #3f6d5e; }
 .back-top { display: inline-flex; align-items: center; gap: 16px; font: 12px var(--sans); letter-spacing: 0; }
-.back-top > span { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid #a3c9b4; border-radius: 50%; font-size: 20px; transition: background .2s, color .2s, border-color .2s, transform .2s; }
+.back-top > span { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border: 1px solid #a3c9b4; border-radius: 50%; font-size: 20px; transition: background .2s, color .2s, border-color .2s, transform .2s; }
 .back-top:hover > span, .back-top:focus-visible > span { background: #064b59; border-color: #064b59; color: #f2fffa; }
 .toast { position: fixed; z-index: 20; left: 50%; bottom: 24px; transform: translate(-50%, 15px); max-width: calc(100vw - 32px); width: max-content; padding: 15px 20px; background: #064b59; color: #f2fffa; box-shadow: 0 8px 30px #064b5933; border-radius: 14px; font-size: 14px; opacity: 0; visibility: hidden; transition: opacity .2s, transform .2s; }
 .toast.visible { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
