@@ -13,6 +13,7 @@ let hasEntered = false;
 
 function configureMotion() {
   media?.revert();
+  document.documentElement.toggleAttribute('data-motion-off', paused || reduced.matches);
   toggle.hidden = false;
   toggle.disabled = reduced.matches;
   toggle.setAttribute('aria-pressed', String(paused || reduced.matches));

@@ -14,6 +14,9 @@ export const homeStyles = `
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; scroll-padding-top: 28px; }
+/* ScrollTrigger restores inline smooth scrolling after refresh. Opt-out wins. */
+html[data-motion-off] { scroll-behavior: auto !important; }
+html[data-motion-off] *, html[data-motion-off] *::before, html[data-motion-off] *::after { animation: none !important; transition: none !important; }
 body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
 a { color: inherit; text-decoration: none; }
 button { font: inherit; cursor: pointer; }
@@ -271,7 +274,7 @@ details > p { padding: 0 36px 24px 0; color: var(--body); font-size: 13px; }
   .os-tabs button { padding-inline: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
+  html { scroll-behavior: auto !important; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 `;
