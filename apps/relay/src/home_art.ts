@@ -23,10 +23,10 @@ export function renderHomeArt(cat: string) {
         ${neko(384, 102, 104)}
         <path d="M343 252h22" stroke="#7caf9f" stroke-width="3" stroke-linecap="round"/>
       </g>
-      <g class="art-piece"><rect x="56" y="215" width="118" height="54" rx="14" fill="#f5fff9" stroke="#91c4b2"/><path d="m78 235-6 7 6 7m12-14 6 7-6 7" stroke="#187f76" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><text x="110" y="248" fill="#225f59" font-size="13" font-family="monospace">CODE</text></g>
-      <g class="art-piece"><rect x="496" y="144" width="104" height="53" rx="14" fill="#f5fff9" stroke="#91c4b2"/><circle cx="518" cy="170" r="6" stroke="#187f76" stroke-width="1.5"/><path d="M524 170h12m-3 0v5" stroke="#187f76" stroke-width="1.5" stroke-linecap="round"/><text x="548" y="175" fill="#225f59" font-size="12" font-family="monospace">KEYS</text></g>
+      <g class="art-piece art-detail"><rect x="56" y="215" width="118" height="54" rx="14" fill="#f5fff9" stroke="#91c4b2"/><path d="m78 235-6 7 6 7m12-14 6 7-6 7" stroke="#187f76" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><text x="110" y="248" fill="#225f59" font-size="13" font-family="monospace">CODE</text></g>
+      <g class="art-piece art-detail"><rect x="496" y="144" width="104" height="53" rx="14" fill="#f5fff9" stroke="#91c4b2"/><circle cx="518" cy="170" r="6" stroke="#187f76" stroke-width="1.5"/><path d="M524 170h12m-3 0v5" stroke="#187f76" stroke-width="1.5" stroke-linecap="round"/><text x="548" y="175" fill="#225f59" font-size="12" font-family="monospace">KEYS</text></g>
       <circle cx="124" cy="109" r="4" fill="#3b9e8c"/><path d="M558 71v12m-6-6h12" stroke="#4a9a8a" stroke-linecap="round"/>
-      <text x="353" y="332" text-anchor="middle" fill="#316a60" font-size="10" letter-spacing="2" font-family="monospace">MÁY CỦA BẠN</text>
+      <text class="art-detail" x="353" y="332" text-anchor="middle" fill="#316a60" font-size="10" letter-spacing="2" font-family="monospace">MÁY CỦA BẠN</text>
     </svg>`,
     agents: `<svg viewBox="0 0 520 300" fill="none" aria-hidden="true">
       <ellipse cx="258" cy="155" rx="201" ry="98" stroke="#a0d3c4" transform="rotate(-13 258 155)"/>

@@ -96,16 +96,36 @@ export function renderHomeHtml(origin: string): string {
       const header = document.querySelector('.header');
       const menu = document.querySelector('.nav-menu');
       const menuToggle = menu.querySelector('summary');
+      let keyboardNavigation = false;
+      let previousScroll = Math.max(0, window.scrollY);
+      let scrollDirection = 0;
+      let scrollTravel = 0;
+      function showHeader() { header.removeAttribute('data-nav-hidden'); }
       function closeMenu(restoreFocus = false) { menu.open = false; if (restoreFocus) menuToggle.focus(); }
-      menu.addEventListener('toggle', () => menuToggle.setAttribute('aria-label', menu.open ? 'Đóng điều hướng' : 'Mở điều hướng'));
+      menu.addEventListener('toggle', () => { menuToggle.setAttribute('aria-label', menu.open ? 'Đóng điều hướng' : 'Mở điều hướng'); if (menu.open) showHeader(); });
       menu.querySelectorAll('a').forEach(link => link.addEventListener('click', () => closeMenu()));
       document.addEventListener('click', event => { if (menu.open && !menu.contains(event.target)) closeMenu(); });
-      document.addEventListener('keydown', event => { if (event.key === 'Escape' && menu.open) { event.preventDefault(); closeMenu(true); } });
+      document.addEventListener('keydown', event => {
+        if (event.key === 'Tab') { keyboardNavigation = true; showHeader(); }
+        if (event.key === 'Escape' && menu.open) { event.preventDefault(); closeMenu(true); }
+      });
+      header.addEventListener('focusin', showHeader);
+      ['pointerdown', 'touchstart', 'wheel'].forEach(type => document.addEventListener(type, () => { keyboardNavigation = false; }, { passive: true }));
       const desktopMenu = matchMedia('(min-width: 651px)');
       const resizeMenu = event => { if (event.matches) closeMenu(); };
       if (desktopMenu.addEventListener) desktopMenu.addEventListener('change', resizeMenu);
       else desktopMenu.addListener(resizeMenu);
-      function updateHeader() { header.toggleAttribute('data-scrolled', window.scrollY > 32); }
+      function updateHeader() {
+        const position = Math.max(0, window.scrollY);
+        const delta = position - previousScroll;
+        previousScroll = position;
+        const direction = Math.sign(delta);
+        if (direction && direction !== scrollDirection) { scrollDirection = direction; scrollTravel = 0; }
+        scrollTravel += Math.abs(delta);
+        header.toggleAttribute('data-scrolled', position > 32);
+        if (position < 96 || menu.open || keyboardNavigation) showHeader();
+        else if (direction && scrollTravel > 20) header.toggleAttribute('data-nav-hidden', direction > 0);
+      }
       window.addEventListener('scroll', updateHeader, { passive: true });
       updateHeader();
       const navLinks = Array.from(document.querySelectorAll('.nav-links a, .menu-panel > a'));
