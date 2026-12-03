@@ -11,7 +11,7 @@ export function renderHomeArt(cat: string) {
       <ellipse cx="341" cy="194" rx="261" ry="121" stroke="#80bdae" stroke-opacity=".5" transform="rotate(-12 341 194)"/>
       <ellipse cx="341" cy="194" rx="223" ry="88" stroke="#80bdae" stroke-opacity=".35" transform="rotate(-12 341 194)"/>
       <path d="M83 231C99 151 217 128 295 147M468 176c68-45 115-40 125-7" stroke="#518f84" stroke-dasharray="3 6"/>
-      <g class="art-piece">
+      <g class="art-arrival"><g class="art-piece">
         <path d="M328 258h51l7 35h-65l7-35Z" fill="#94c8b9" stroke="#609e90"/>
         <rect x="296" y="291" width="116" height="9" rx="4.5" fill="#f5fffa" stroke="#78af9e"/>
         <rect x="184" y="29" width="340" height="235" rx="14" fill="#f4fff9" stroke="#73ad9b"/>
@@ -22,9 +22,9 @@ export function renderHomeArt(cat: string) {
         <path d="M223 131h93m-93 14h126m-112 14h61m-61 14h95m-109 14h48" stroke="#b3e9d9" stroke-opacity=".5" stroke-width="4" stroke-linecap="round"/>
         ${neko(384, 102, 104)}
         <path d="M343 252h22" stroke="#7caf9f" stroke-width="3" stroke-linecap="round"/>
-      </g>
-      <g class="art-piece art-detail"><rect x="56" y="215" width="118" height="54" rx="14" fill="#f5fff9" stroke="#91c4b2"/><path d="m78 235-6 7 6 7m12-14 6 7-6 7" stroke="#187f76" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><text x="110" y="248" fill="#225f59" font-size="13" font-family="monospace">CODE</text></g>
-      <g class="art-piece art-detail"><rect x="496" y="144" width="104" height="53" rx="14" fill="#f5fff9" stroke="#91c4b2"/><circle cx="518" cy="170" r="6" stroke="#187f76" stroke-width="1.5"/><path d="M524 170h12m-3 0v5" stroke="#187f76" stroke-width="1.5" stroke-linecap="round"/><text x="548" y="175" fill="#225f59" font-size="12" font-family="monospace">KEYS</text></g>
+      </g></g>
+      <g class="art-arrival" data-arrive-x="-18"><g class="art-piece art-detail"><rect x="56" y="215" width="118" height="54" rx="14" fill="#f5fff9" stroke="#91c4b2"/><path d="m78 235-6 7 6 7m12-14 6 7-6 7" stroke="#187f76" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><text x="110" y="248" fill="#225f59" font-size="13" font-family="monospace">CODE</text></g></g>
+      <g class="art-arrival" data-arrive-x="18"><g class="art-piece art-detail"><rect x="496" y="144" width="104" height="53" rx="14" fill="#f5fff9" stroke="#91c4b2"/><circle cx="518" cy="170" r="6" stroke="#187f76" stroke-width="1.5"/><path d="M524 170h12m-3 0v5" stroke="#187f76" stroke-width="1.5" stroke-linecap="round"/><text x="548" y="175" fill="#225f59" font-size="12" font-family="monospace">KEYS</text></g></g>
       <circle cx="124" cy="109" r="4" fill="#3b9e8c"/><path d="M558 71v12m-6-6h12" stroke="#4a9a8a" stroke-linecap="round"/>
       <text class="art-detail" x="353" y="332" text-anchor="middle" fill="#316a60" font-size="10" letter-spacing="2" font-family="monospace">MÁY CỦA BẠN</text>
     </svg>`,
@@ -34,18 +34,18 @@ export function renderHomeArt(cat: string) {
       <path d="m140 81 77 43m-71 96 71-47m87-49 77-43m-76 95 77 44m-122-100V60" stroke="#69ad9d" stroke-dasharray="3 5"/>
       <circle cx="260" cy="153" r="64" fill="#d6f5e7" stroke="#a0d5c2"/>
       <circle cx="260" cy="153" r="48" fill="#f8fffa" stroke="#8ac6b0"/>
-      <g class="art-piece">${neko(219, 109, 82)}</g>
-      <g class="art-piece"><rect x="26" y="56" width="147" height="48" rx="24" fill="#f8fffa" stroke="#a0ccbb"/><text x="99" y="86" text-anchor="middle" fill="#1f655e" font-size="17">Antigravity</text></g>
-      <g class="art-piece"><rect x="345" y="56" width="149" height="48" rx="24" fill="#f8fffa" stroke="#a0ccbb"/><text x="420" y="86" text-anchor="middle" fill="#1f655e" font-size="17">Claude Code</text></g>
-      <g class="art-piece"><rect x="211" y="13" width="98" height="44" rx="22" fill="#f8fffa" stroke="#a0ccbb"/><text x="260" y="41" text-anchor="middle" fill="#1f655e" font-size="17">Codex</text></g>
-      <g class="art-piece"><rect x="43" y="211" width="139" height="48" rx="24" fill="#f8fffa" stroke="#a0ccbb"/><text x="113" y="241" text-anchor="middle" fill="#1f655e" font-size="17">OpenCode</text></g>
-      <g class="art-piece"><rect x="344" y="211" width="134" height="48" rx="24" fill="#f8fffa" stroke="#a0ccbb"/><text x="411" y="241" text-anchor="middle" fill="#1f655e" font-size="17">Neko Core</text></g>
+      <g class="art-arrival"><g class="art-piece">${neko(219, 109, 82)}</g></g>
+      <g class="art-arrival" data-arrive-x="-18"><g class="art-piece"><rect x="26" y="56" width="147" height="48" rx="24" fill="#f8fffa" stroke="#a0ccbb"/><text x="99" y="86" text-anchor="middle" fill="#1f655e" font-size="17">Antigravity</text></g></g>
+      <g class="art-arrival" data-arrive-x="18"><g class="art-piece"><rect x="345" y="56" width="149" height="48" rx="24" fill="#f8fffa" stroke="#a0ccbb"/><text x="420" y="86" text-anchor="middle" fill="#1f655e" font-size="17">Claude Code</text></g></g>
+      <g class="art-arrival" data-arrive-y="-10"><g class="art-piece"><rect x="211" y="13" width="98" height="44" rx="22" fill="#f8fffa" stroke="#a0ccbb"/><text x="260" y="41" text-anchor="middle" fill="#1f655e" font-size="17">Codex</text></g></g>
+      <g class="art-arrival" data-arrive-x="-18"><g class="art-piece"><rect x="43" y="211" width="139" height="48" rx="24" fill="#f8fffa" stroke="#a0ccbb"/><text x="113" y="241" text-anchor="middle" fill="#1f655e" font-size="17">OpenCode</text></g></g>
+      <g class="art-arrival" data-arrive-x="18"><g class="art-piece"><rect x="344" y="211" width="134" height="48" rx="24" fill="#f8fffa" stroke="#a0ccbb"/><text x="411" y="241" text-anchor="middle" fill="#1f655e" font-size="17">Neko Core</text></g></g>
       <circle cx="91" cy="164" r="3" fill="#579e89"/><circle cx="440" cy="144" r="3" fill="#579e89"/>
     </svg>`,
     devices: `<svg viewBox="0 0 520 300" fill="none" aria-hidden="true">
       <circle cx="280" cy="145" r="132" fill="#d7eeec"/>
       <ellipse cx="266" cy="224" rx="203" ry="45" stroke="#a7ccca" transform="rotate(-8 266 224)"/>
-      <g class="art-piece">
+      <g class="art-arrival" data-arrive-x="-12"><g class="art-piece">
         <rect x="62" y="35" width="313" height="208" rx="12" fill="#f9fffd" stroke="#6c9e9c"/>
         <path d="M63 60h311" stroke="#b7d5d0"/><circle cx="77" cy="48" r="2" fill="#70a6a0"/><circle cx="85" cy="48" r="2" fill="#70a6a0"/><circle cx="93" cy="48" r="2" fill="#70a6a0"/>
         <rect x="76" y="75" width="68" height="152" rx="5" fill="#e7f3ee"/><path d="M88 91h29m-29 20h39m-39 14h29m-29 14h39" stroke="#8eafa3" stroke-width="3" stroke-linecap="round"/>
@@ -55,8 +55,8 @@ export function renderHomeArt(cat: string) {
         <rect x="161" y="156" width="197" height="39" rx="7" stroke="#c4dbd4"/>
         <circle cx="179" cy="175" r="4" fill="#228a74"/><path d="M193 169h66m-66 12h88" stroke="#a7c9ba" stroke-width="3" stroke-linecap="round"/>
         <path d="M46 244h345l-14 10H60l-14-10Z" fill="#c8dcd4" stroke="#7fa59a"/>
-      </g>
-      <g class="art-piece">
+      </g></g>
+      <g class="art-arrival" data-arrive-x="20" data-arrive-y="8"><g class="art-piece">
         <rect x="334" y="69" width="117" height="218" rx="24" fill="#0b4b55"/>
         <rect x="340" y="76" width="105" height="204" rx="18" fill="#f7fffa"/>
         <path d="M380 84h26" stroke="#37776f" stroke-width="3" stroke-linecap="round"/>
@@ -65,7 +65,7 @@ export function renderHomeArt(cat: string) {
         <rect x="349" y="169" width="87" height="38" rx="6" fill="#e3f2e9"/><path d="M359 182h61m-61 12h39" stroke="#8eb7a5" stroke-width="3" stroke-linecap="round"/>
         <rect x="349" y="215" width="87" height="38" rx="6" fill="#e3f2e9"/><path d="M359 228h47m-47 12h60" stroke="#8eb7a5" stroke-width="3" stroke-linecap="round"/>
         <path d="M379 271h28" stroke="#6ba28c" stroke-width="3" stroke-linecap="round"/>
-      </g>
+      </g></g>
       <path d="M434 26v16m-8-8h16" stroke="#5b9c94" stroke-linecap="round"/><circle cx="38" cy="162" r="4" fill="#6fa5a0"/>
     </svg>`,
     horizon: `<svg viewBox="0 0 1440 460" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true">

@@ -127,9 +127,18 @@ export function renderHomeHtml(origin: string): string {
       });
       header.addEventListener('focusin', showHeader);
       ['pointerdown', 'touchstart', 'wheel'].forEach(type => document.addEventListener(type, () => { keyboardNavigation = false; }, { passive: true }));
-      window.addEventListener('resize', () => { if (menu.open && window.innerWidth > 650) closeMenu(); }, { passive: true });
+      function updateReadingProgress() {
+        const scrollable = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+        const progress = Math.max(0, Math.min(1, window.scrollY / scrollable));
+        header.style.setProperty('--read-progress', progress.toFixed(4));
+      }
+      window.addEventListener('resize', () => { if (menu.open && window.innerWidth > 650) closeMenu(); updateReadingProgress(); }, { passive: true });
+      window.addEventListener('pageshow', updateReadingProgress);
+      window.addEventListener('load', updateReadingProgress, { once: true });
+      document.querySelectorAll('.faq details').forEach(item => item.addEventListener('toggle', updateReadingProgress));
       function updateHeader() {
         const position = Math.max(0, window.scrollY);
+        updateReadingProgress();
         const delta = position - previousScroll;
         previousScroll = position;
         const direction = Math.sign(delta);

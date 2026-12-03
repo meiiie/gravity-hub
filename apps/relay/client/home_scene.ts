@@ -76,13 +76,28 @@ const revealObserver = new IntersectionObserver(entries => {
     if (!entry.isIntersecting) return;
     revealObserver.unobserve(entry.target);
     if (!enabled()) return;
+    if (entry.target.matches('.feature-art')) {
+      // Arrival belongs to an outer SVG group; CSS hover owns the inner group.
+      // Build each illustration once when its artwork (not just its card) enters.
+      const pieces = entry.target.querySelectorAll<SVGGElement>('.art-arrival');
+      revealTweens.push(gsap.fromTo(pieces, {
+        x: (_index: number, piece: SVGGElement) => Number(piece.dataset.arriveX || 0),
+        y: (_index: number, piece: SVGGElement) => Number(piece.dataset.arriveY || 18),
+        opacity: 0,
+      }, {
+        x: 0, y: 0, opacity: 1, duration: .85, stagger: .075,
+        ease: 'power2.out', clearProps: 'transform,opacity',
+        paused: !pageActive || document.hidden,
+      }));
+      return;
+    }
     revealTweens.push(gsap.fromTo(entry.target, { y: 24 }, {
       y: 0, duration: .9, ease: 'power2.out', clearProps: 'transform',
       paused: !pageActive || document.hidden,
     }));
   });
 }, { rootMargin: '0px 0px -4% 0px' });
-document.querySelectorAll('.agent-strip > .container, .section-head, .feature-grid article, .install-heading, .install-panel, .faq > div, .closing > .container, .footer-top, .footer-wordmark')
+document.querySelectorAll('.agent-strip > .container, .section-head, .feature-grid article, .feature-art, .install-heading, .install-panel, .faq > div, .closing > .container, .footer-top, .footer-wordmark')
   .forEach(element => revealObserver.observe(element));
 
 function configureMotion() {
