@@ -350,6 +350,7 @@ export function CommandPalette({
         e.preventDefault();
         setActiveIdx((i) => (items.length ? (i - 1 + items.length) % items.length : 0));
       } else if (e.key === 'Enter' && items[activeIdx]) {
+        if (e.isComposing || e.keyCode === 229) return;
         e.preventDefault();
         items[activeIdx].onSelect();
       }

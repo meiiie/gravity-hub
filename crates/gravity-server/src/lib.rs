@@ -81,6 +81,41 @@ async fn auth_middleware(State(state): State<AppState>, req: Request, next: Next
     }
 }
 
+async fn security_headers_middleware(req: Request, next: Next) -> Response {
+    let mut resp = next.run(req).await;
+    let headers = resp.headers_mut();
+    headers
+        .entry("x-content-type-options")
+        .or_insert(axum::http::HeaderValue::from_static("nosniff"));
+    headers
+        .entry("x-frame-options")
+        .or_insert(axum::http::HeaderValue::from_static("SAMEORIGIN"));
+    headers
+        .entry("referrer-policy")
+        .or_insert(axum::http::HeaderValue::from_static(
+            "strict-origin-when-cross-origin",
+        ));
+    headers
+        .entry("permissions-policy")
+        .or_insert(axum::http::HeaderValue::from_static(
+            "camera=(), geolocation=(), payment=()",
+        ));
+    headers
+        .entry("cross-origin-opener-policy")
+        .or_insert(axum::http::HeaderValue::from_static(
+            "same-origin-allow-popups",
+        ));
+    headers
+        .entry("cross-origin-resource-policy")
+        .or_insert(axum::http::HeaderValue::from_static("same-origin"));
+    headers
+        .entry("content-security-policy")
+        .or_insert(axum::http::HeaderValue::from_static(
+            "frame-ancestors 'self'; object-src 'none'; base-uri 'self'",
+        ));
+    resp
+}
+
 pub fn build_router(state: AppState) -> Router {
     let protected_api = Router::new()
         .route("/api/auth/pair-info", get(handlers::auth_pair_info))
@@ -274,6 +309,7 @@ pub fn build_router(state: AppState) -> Router {
         .merge(protected_api)
         .route("/ws", get(ws::ws_handler))
         .fallback(assets::serve_static)
+        .layer(middleware::from_fn(security_headers_middleware))
         .layer(Extension(SessionJsonCache::default()))
         .layer(CompressionLayer::new())
         .layer(TraceLayer::new_for_http())

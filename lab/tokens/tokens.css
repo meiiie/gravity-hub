@@ -3,6 +3,9 @@
 :root,
 [data-theme='dark'] {
   color-scheme: dark;
+  accent-color: #3b82f6;
+  --scrollbar-thumb: #5c5c68;
+  --scrollbar-track: transparent;
 
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
@@ -90,6 +93,9 @@
 
 [data-theme='light'] {
   color-scheme: light;
+  accent-color: #1d5bbf;
+  --scrollbar-thumb: #7b7b88;
+  --scrollbar-track: transparent;
 
   --bg-shell: #f6f6f8;
   --bg-canvas: #ffffff;

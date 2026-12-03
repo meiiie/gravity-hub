@@ -260,10 +260,28 @@ export default {
     // Portal UI (Home, Download, & Device Code Approval shortcut)
     if (request.method === 'GET' && (path === '/' || path === '/pair' || path === '/download')) {
       const code = url.searchParams.get('code') ?? '';
-      return new Response(renderPortalHtml(url.origin, code), {
+      const nonceBytes = new Uint8Array(16);
+      crypto.getRandomValues(nonceBytes);
+      const nonce = bytesToBase64(nonceBytes);
+      const csp = [
+        `script-src 'nonce-${nonce}' 'strict-dynamic' 'report-sample'`,
+        "object-src 'none'",
+        "base-uri 'none'",
+        "frame-ancestors 'none'",
+        "form-action 'self'",
+      ].join('; ');
+      return new Response(renderPortalHtml(url.origin, code, nonce), {
         headers: {
           'content-type': 'text/html; charset=utf-8',
-          'cache-control': 'no-store',
+          'cache-control': 'no-cache',
+          'content-security-policy': csp,
+          'strict-transport-security': 'max-age=31536000; includeSubDomains',
+          'x-content-type-options': 'nosniff',
+          'x-frame-options': 'DENY',
+          'referrer-policy': 'strict-origin-when-cross-origin',
+          'permissions-policy': 'camera=(), geolocation=(), payment=()',
+          'cross-origin-opener-policy': 'same-origin-allow-popups',
+          'cross-origin-resource-policy': 'same-origin',
         },
       });
     }
@@ -309,7 +327,13 @@ export default {
       if (token) await accounts.deleteSession(token);
       return Response.json(
         { ok: true },
-        { headers: { 'set-cookie': makeSessionCookie('', url, 0) } }
+        {
+          headers: {
+            'set-cookie': makeSessionCookie('', url, 0),
+            'clear-site-data': '"cookies", "storage", "cache"',
+            'x-content-type-options': 'nosniff',
+          },
+        }
       );
     }
 
@@ -467,6 +491,15 @@ export default {
         subPath === '/ws' &&
         request.headers.get('Upgrade')?.toLowerCase() === 'websocket'
       ) {
+        // CSWSH defense: verify Origin matches relay origin on browser/cookie-authenticated WS upgrades
+        const wsOrigin = request.headers.get('Origin');
+        const hasBearer = (request.headers.get('Authorization') ?? '').startsWith('Bearer ');
+        if (wsOrigin && wsOrigin !== url.origin) {
+          return new Response('Forbidden: cross-origin WebSocket rejected', { status: 403 });
+        }
+        if (!wsOrigin && !hasBearer) {
+          return new Response('Forbidden: missing Origin header', { status: 403 });
+        }
         const doUrl = new URL(request.url);
         doUrl.searchParams.set('role', 'client');
         doUrl.searchParams.set('q', url.search.startsWith('?') ? url.search.slice(1) : '');

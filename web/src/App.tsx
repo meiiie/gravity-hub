@@ -1818,11 +1818,33 @@ export default function App() {
     />
   );
 
+  // Update document title dynamically across SPA views & sessions (WCAG 2.4.2)
+  useEffect(() => {
+    const viewTitle =
+      activeView === 'session'
+        ? detail?.summary.title || activeTopSummary?.title || ''
+        : activeView === 'butler'
+          ? m.sidebar.butler
+          : activeView === 'prompts'
+            ? m.sidebar.promptVault
+            : activeView === 'customizations'
+              ? m.sidebar.customizations
+              : '';
+    document.title = viewTitle ? `${viewTitle} · NekoHub` : 'NekoHub';
+  }, [activeView, detail?.summary.title, activeTopSummary?.title, m.sidebar.butler, m.sidebar.promptVault, m.sidebar.customizations]);
+
   return (
     <div className="gh-app-shell relative flex w-full overflow-hidden bg-[var(--bg-shell)] pt-[env(safe-area-inset-top)] md:pt-0 text-[var(--ink-primary)]">
+      <a
+        href="#main-content"
+        className="visually-hidden fixed top-2 left-2 z-50 rounded-lg bg-[var(--cta-fill)] px-3 py-1.5 text-[12.5px] font-semibold text-[var(--cta-ink)] shadow-md"
+      >
+        Skip to content
+      </a>
       {isDesktop && (
         <aside
           aria-hidden={!desktopSidebarOpen}
+          inert={!desktopSidebarOpen}
           style={{ width: desktopSidebarOpen ? sidebarWidth : 0 }}
           className={`relative shrink-0 h-full overflow-hidden bg-[var(--bg-shell)] ${
             resizingSidebar
@@ -1879,6 +1901,7 @@ export default function App() {
             data-mobile-sidebar-drawer
             data-open={mobileSidebarOpen ? 'true' : 'false'}
             aria-hidden={!mobileSidebarOpen}
+            inert={!mobileSidebarOpen}
             {...drawerTouchHandlers}
             className={`gh-mobile-drawer fixed inset-y-0 left-0 z-40 w-[min(84vw,320px)] max-w-[320px] bg-[var(--bg-sidebar)] pt-[env(safe-area-inset-top)] ${
               mobileSidebarOpen
@@ -1892,6 +1915,8 @@ export default function App() {
       )}
 
       <main
+        id="main-content"
+        tabIndex={-1}
         {...mainTouchHandlers}
         className={`relative z-10 flex min-w-0 flex-1 flex-col h-full bg-[var(--bg-shell)] ${
           desktopSidebarOpen ? 'md:pr-[12px] md:pb-[12px]' : 'md:px-[12px] md:pb-[12px]'
@@ -2361,7 +2386,9 @@ export default function App() {
 
       {toast && (
         <div
-          role="status"
+          role={toast.kind === 'error' ? 'alert' : 'status'}
+          aria-live={toast.kind === 'error' ? 'assertive' : 'polite'}
+          aria-atomic="true"
           data-app-toast
           className={`gh-popover-down fixed top-[calc(env(safe-area-inset-top)+52px)] inset-x-3 sm:inset-x-auto sm:top-auto sm:bottom-4 sm:right-4 sm:max-w-md z-50 rounded-xl border px-3.5 py-2.5 text-[12.5px] leading-snug shadow-[var(--shadow-popover)] backdrop-blur-md ${
             toast.kind === 'error'
