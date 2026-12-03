@@ -1,81 +1,169 @@
 import { gsap } from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { animate, stagger } from 'animejs';
 
-// GSAP owns entrances/scroll depth; anime.js v4 owns the desk's ambient details.
-// Content and installer controls do not depend on either library.
-gsap.registerPlugin(ScrollTrigger);
-const toggle = document.querySelector<HTMLButtonElement>('#motion-toggle')!;
 const hero = document.querySelector<HTMLElement>('.hero')!;
-const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+const toggle = document.querySelector<HTMLButtonElement>('#motion-toggle')!;
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const fine = matchMedia('(min-width: 901px) and (hover: hover) and (pointer: fine)');
 let paused = false;
 let heroVisible = true;
-let media: gsap.MatchMedia | undefined;
-let hasEntered = false;
+let pageActive = true;
+let bounds = hero.getBoundingClientRect();
+const revealTweens: gsap.core.Tween[] = [];
+let intro: gsap.core.Timeline | undefined;
 
-// Keep these outside GSAP contexts: pause holds the frame, resume keeps its phase.
-const ambient = [
-  animate('.scene-lamp-glow', {
-    opacity: [0.45, 0.8, 0.45], duration: 5800,
-    loop: true, ease: 'inOutSine', autoplay: false,
-  }),
-  animate('.scene-signal', {
-    opacity: [0.35, 1, 0.35], duration: 3000, delay: stagger(600),
-    loop: true, ease: 'inOutSine', autoplay: false,
-  }),
-  animate('.scene-steam', {
-    y: [0, -4, 0], opacity: [0.3, 0.8, 0.3], duration: 4500,
-    loop: true, ease: 'inOutSine', autoplay: false,
-  }),
-];
+// Only compositor properties change. The galaxy is a separate transparent disc,
+// not a rotating photograph: the cat, meadow and mountains never orbit with it.
+const galaxy = gsap.to('.galaxy-spin', { rotation: 360, duration: 200, repeat: -1, ease: 'none', paused: true });
+const grass = gsap.to('.grass-breath', { skewX: .22, duration: 6, yoyo: true, repeat: -1, ease: 'sine.inOut', paused: true });
+// Anime owns the 14 light motes exclusively; GSAP never targets these nodes.
+const motes = animate('.fireflies i', {
+  y: [0, -18, 0], x: [0, 7, 0], opacity: [.15, .8, .15],
+  duration: 7200, delay: stagger(370), loop: true, ease: 'inOutSine', autoplay: false,
+});
 
-function updateAmbient() {
-  const running = !paused && !reduced.matches && heroVisible && !document.hidden;
-  ambient.forEach((animation) => running ? animation.resume() : animation.pause());
+const layers = [
+  { selector: '.scene-depth', depth: 8 },
+  { selector: '.galaxy-depth', depth: 24 },
+  { selector: '.grass-depth', depth: 18 },
+].map(({ selector, depth }) => ({
+  depth,
+  x: gsap.quickTo(selector, 'x', { duration: 1.2, ease: 'power3.out' }),
+  y: gsap.quickTo(selector, 'y', { duration: 1.2, ease: 'power3.out' }),
+}));
+const lightX = gsap.quickTo('.pointer-light', 'x', { duration: .65, ease: 'power3.out' });
+const lightY = gsap.quickTo('.pointer-light', 'y', { duration: .65, ease: 'power3.out' });
+const lightOpacity = gsap.quickTo('.pointer-light', 'opacity', { duration: .4 });
+const pointerTweens = [...layers.flatMap(layer => [layer.x.tween, layer.y.tween]), lightX.tween, lightY.tween, lightOpacity.tween];
+const scrollScene = gsap.quickTo('.scene-scroll', 'y', { duration: .8, ease: 'power2.out' });
+const scrollSky = gsap.quickTo('.galaxy-scroll', 'y', { duration: .8, ease: 'power2.out' });
+const magneticTweens: gsap.core.Tween[] = [];
+const rings = [...document.querySelectorAll<HTMLElement>('.ripple-pool i')];
+const ripples: Array<gsap.core.Tween | undefined> = [];
+let ringIndex = 0;
+
+function enabled() { return !paused && !reduced.matches; }
+function sceneActive() { return enabled() && heroVisible && pageActive && !document.hidden; }
+function updateScrollDepth() {
+  if (!sceneActive() || !fine.matches) return;
+  const progress = Math.max(0, Math.min(1, window.scrollY / bounds.height));
+  // Keep the entire scroll + pointer range inside the image's 28px overscan,
+  // including a fast jump back to the top before the easing has caught up.
+  scrollScene(progress * 18);
+  scrollSky(progress * 32);
 }
+
+function updateActivity() {
+  const active = sceneActive();
+  const page = enabled() && pageActive && !document.hidden;
+  galaxy.paused(!active);
+  grass.paused(!active);
+  if (active) motes.resume(); else motes.pause();
+  pointerTweens.forEach(tween => tween.paused(!active || !fine.matches));
+  scrollScene.tween.paused(!active || !fine.matches);
+  scrollSky.tween.paused(!active || !fine.matches);
+  ripples.forEach(tween => tween?.paused(!active));
+  magneticTweens.forEach(tween => tween.paused(!page || !fine.matches));
+  intro?.paused(!page);
+  revealTweens.forEach(tween => tween.paused(!page));
+  updateScrollDepth();
+}
+
+// Native observers replace a perpetual scroll-plugin RAF. Once finite reveals
+// settle offscreen, GSAP's ticker and Anime's engine can both go fully idle.
+const revealObserver = new IntersectionObserver(entries => {
+  entries.forEach(entry => {
+    if (!entry.isIntersecting) return;
+    revealObserver.unobserve(entry.target);
+    if (!enabled()) return;
+    revealTweens.push(gsap.fromTo(entry.target, { y: 24 }, {
+      y: 0, duration: .9, ease: 'power2.out', clearProps: 'transform',
+      paused: !pageActive || document.hidden,
+    }));
+  });
+}, { rootMargin: '0px 0px -4% 0px' });
+document.querySelectorAll('.section-head, .feature-grid article, .install-heading, .install-panel, .faq > div, .closing > .container')
+  .forEach(element => revealObserver.observe(element));
 
 function configureMotion() {
-  media?.revert();
-  document.documentElement.toggleAttribute('data-motion-off', paused || reduced.matches);
+  const off = !enabled();
+  document.documentElement.toggleAttribute('data-motion-off', off);
   toggle.hidden = false;
   toggle.disabled = reduced.matches;
-  toggle.setAttribute('aria-pressed', String(paused || reduced.matches));
-  toggle.textContent = reduced.matches ? 'Đã giảm chuyển động' : paused ? 'Bật chuyển động' : 'Tắt chuyển động';
-  updateAmbient();
-  if (paused || reduced.matches) return;
-
-  media = gsap.matchMedia();
-  media.add({ desktop: '(min-width: 901px)', all: '(min-width: 0px)' }, (context) => {
-    if (!hasEntered) {
-      gsap.timeline({ defaults: { ease: 'power2.out' } })
-        .from('.nav', { y: -10, opacity: 0, duration: 0.7, clearProps: 'all' })
-        .from('.hero-copy > *, .workbench, .hero-foot', {
-          y: 18, opacity: 0, duration: 0.9, stagger: 0.08, clearProps: 'all',
-        }, 0.12);
-      hasEntered = true;
-    }
-    if (context.conditions?.desktop) {
-      gsap.to('.workbench', {
-        y: 18, ease: 'none',
-        scrollTrigger: { trigger: hero, start: 'top top', end: 'bottom top', scrub: 1 },
-      });
-    }
-    // Move only: never hide text while waiting for a scroll callback.
-    gsap.utils.toArray<HTMLElement>('.section-head, .feature-local, .feature-small, .install-panel, .faq > div, .closing > .container').forEach((element) => {
-      gsap.from(element, {
-        y: 20, duration: 0.8, ease: 'power2.out',
-        scrollTrigger: { trigger: element, start: 'top 96%', once: true },
-      });
-    });
-  });
+  toggle.setAttribute('aria-pressed', String(off));
+  const label = reduced.matches ? 'Đã giảm chuyển động' : paused ? 'Bật chuyển động' : 'Tắt chuyển động';
+  toggle.querySelector('.sr-only')!.textContent = label;
+  toggle.querySelector('.motion-symbol')!.textContent = off ? '▷' : 'Ⅱ';
+  toggle.title = label;
+  // A late opt-out must never leave an entrance-obscured letter or control.
+  if (off) { intro?.progress(1); revealTweens.forEach(tween => tween.progress(1)); }
+  updateActivity();
 }
 
-const observer = new IntersectionObserver(([entry]) => {
-  heroVisible = entry.isIntersecting;
-  updateAmbient();
+hero.addEventListener('pointerenter', () => { bounds = hero.getBoundingClientRect(); }, { passive: true });
+hero.addEventListener('pointermove', event => {
+  if (!sceneActive() || !fine.matches || event.pointerType === 'touch') return;
+  const x = event.clientX - bounds.left;
+  const y = event.clientY - bounds.top;
+  const nx = (x / bounds.width - .5) * 2;
+  const ny = (y / bounds.height - .5) * 2;
+  // Reuse quickTo tweens and cached bounds, not new tweens/layout reads per event.
+  layers.forEach(layer => { layer.x(-nx * layer.depth); layer.y(-ny * layer.depth * .45); });
+  lightX(x); lightY(y); lightOpacity(1);
+}, { passive: true });
+hero.addEventListener('pointerleave', () => {
+  if (!sceneActive()) return;
+  layers.forEach(layer => { layer.x(0); layer.y(0); });
+  lightOpacity(0);
+}, { passive: true });
+hero.addEventListener('pointerdown', event => {
+  if (!sceneActive() || (event.target as Element).closest('a, button')) return;
+  bounds = hero.getBoundingClientRect();
+  const index = ringIndex++ % rings.length;
+  ripples[index]?.kill();
+  ripples[index] = gsap.fromTo(rings[index], {
+    x: event.clientX - bounds.left, y: event.clientY - bounds.top, scale: .12, opacity: .7,
+  }, { scale: 2.8, opacity: 0, duration: 1.8, ease: 'power2.out' });
+}, { passive: true });
+
+document.querySelectorAll<HTMLElement>('[data-magnetic]').forEach(button => {
+  let rect: DOMRect;
+  const x = gsap.quickTo(button, 'x', { duration: .45, ease: 'power3.out' });
+  const y = gsap.quickTo(button, 'y', { duration: .45, ease: 'power3.out' });
+  magneticTweens.push(x.tween, y.tween);
+  button.addEventListener('pointerenter', () => { rect = button.getBoundingClientRect(); }, { passive: true });
+  button.addEventListener('pointermove', event => {
+    if (!enabled() || !fine.matches || !rect) return;
+    x((event.clientX - rect.left - rect.width / 2) * .12);
+    y((event.clientY - rect.top - rect.height / 2) * .16);
+  }, { passive: true });
+  button.addEventListener('pointerleave', () => { if (enabled()) { x(0); y(0); } }, { passive: true });
 });
-observer.observe(hero);
-document.addEventListener('visibilitychange', updateAmbient);
-toggle.addEventListener('click', () => { paused = !paused; configureMotion(); });
+
+if (!reduced.matches && !document.hidden) {
+  intro = gsap.timeline({ defaults: { ease: 'power3.out' } })
+    .from('.scene-image', { scale: 1.045, duration: 2.3, clearProps: 'scale' }, 0)
+    .from('.galaxy-orbit', { opacity: 0, duration: 1.8, clearProps: 'opacity' }, .15)
+    .from('.nav', { y: -12, opacity: 0, duration: .85, clearProps: 'all' }, .1)
+    .from('.title-letter', { yPercent: 105, rotation: 4, duration: 1.2, stagger: .045, clearProps: 'all' }, .35)
+    .from('.hero-subtitle, .hero-cta, .hero-foot', { y: 16, opacity: 0, duration: 1, stagger: .09, clearProps: 'all' }, .6);
+}
+new ResizeObserver(() => { bounds = hero.getBoundingClientRect(); updateScrollDepth(); }).observe(hero);
+window.addEventListener('scroll', updateScrollDepth, { passive: true });
+new IntersectionObserver(([entry]) => { heroVisible = entry.isIntersecting; updateActivity(); }).observe(hero);
+document.addEventListener('visibilitychange', updateActivity);
+window.addEventListener('pagehide', () => { pageActive = false; updateActivity(); });
+window.addEventListener('pageshow', () => { pageActive = true; updateActivity(); });
+fine.addEventListener('change', () => {
+  bounds = hero.getBoundingClientRect();
+  if (!fine.matches) {
+    // Finish at neutral BEFORE pausing. Merely retargeting to zero and then
+    // pausing would strand desktop offsets (and the hover light) on touch UI.
+    const resets = [...layers.flatMap(layer => [layer.x, layer.y]), lightX, lightY, lightOpacity, scrollScene, scrollSky];
+    resets.forEach(to => { to(0); to.tween.progress(1).pause(); });
+  }
+  updateActivity();
+});
 reduced.addEventListener('change', configureMotion);
+toggle.addEventListener('click', () => { paused = !paused; configureMotion(); });
 configureMotion();
