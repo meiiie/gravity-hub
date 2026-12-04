@@ -46,7 +46,7 @@ test('portal and old pairing links retain their form, code, and upstream nonce p
     const html = await response.text();
     assert.match(html, /id="authForm"/, path);
     assert.match(html, /id="pairForm"/, path);
-    assert.match(html, /<header class="top">\s*<a class="brand" href="\/"/, path);
+    assert.match(html, /<a class="brand" href="\/" aria-label="NekoHub — Trang chủ">/, path);
     const script = html.match(/<script nonce="([^"]+)">([\s\S]*?)<\/script>/);
     assert.ok(script, 'Portal script must carry a CSP nonce: ' + path);
     assert.ok(response.headers.get('content-security-policy').includes("'nonce-" + script[1] + "'"), path);

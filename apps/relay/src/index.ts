@@ -297,6 +297,36 @@ echo "================================================================="
 `;
 }
 
+function renderWindowsSetupCmd(origin: string, setupKey: string): string {
+  const safeKey = setupKey.replace(/[^a-fA-F0-9]/g, '');
+  const safeOrigin = origin.replace(/[^a-zA-Z0-9:/._-]/g, '');
+  const scriptUrl = safeKey
+    ? `${safeOrigin}/install.ps1?key=${safeKey}`
+    : `${safeOrigin}/install.ps1`;
+  const lines = [
+    '@echo off',
+    'chcp 65001 >nul',
+    'title NekoHub Auto Installer',
+    'echo.',
+    'echo ===================================================',
+    'echo   NekoHub Auto Installer (Windows)',
+    'echo ===================================================',
+    'echo.',
+    `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; irm '${scriptUrl}' | iex"`,
+    'if errorlevel 1 (',
+    '  echo.',
+    '  echo [!] Cai dat gap loi. Nhan phim bat ky de dong cua so nay.',
+    '  pause >nul',
+    '  exit /b 1',
+    ')',
+    'echo.',
+    'echo [OK] Hoan tat! Cua so nay se tu dong dong sau 5 giay...',
+    'timeout /t 5 /nobreak >nul',
+    '',
+  ];
+  return lines.join('\r\n');
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -327,6 +357,17 @@ export default {
       return new Response(isHead ? null : renderUnixInstallScript(url.origin, key), {
         headers: {
           'content-type': 'text/x-shellscript; charset=utf-8',
+          'cache-control': 'no-store',
+        },
+      });
+    }
+
+    if (isReadMethod && path === '/dl/setup.cmd') {
+      const key = url.searchParams.get('key') ?? '';
+      return new Response(isHead ? null : renderWindowsSetupCmd(url.origin, key), {
+        headers: {
+          'content-type': 'text/plain; charset=utf-8',
+          'content-disposition': 'attachment; filename="NekoHub-Setup.cmd"',
           'cache-control': 'no-store',
         },
       });
@@ -481,6 +522,7 @@ export default {
         key: issued.key,
         expiresAt: issued.expiresAt,
         windowsCmd: `irm "${url.origin}/install.ps1?key=${issued.key}" | iex`,
+        windowsSetupCmdUrl: `${url.origin}/dl/setup.cmd?key=${issued.key}`,
         unixCmd: `curl -fsSL "${url.origin}/install.sh?key=${issued.key}" | sh`,
       });
     }

@@ -1809,6 +1809,20 @@ export default function App() {
     m.sidebar.customizations,
   ]);
 
+  // Deep-link support (e.g. Cloud Portal 1-click "Install iPhone App via USB" -> ?action=install-ios)
+  useEffect(() => {
+    if (!authReady || !authenticated) return;
+    const params = new URLSearchParams(window.location.search);
+    const action = params.get('action');
+    if (action === 'install-ios' || action === 'pair') {
+      setPairModalOpen(true);
+      params.delete('action');
+      const qs = params.toString();
+      const cleanUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
+      window.history.replaceState(null, '', cleanUrl);
+    }
+  }, [authReady, authenticated]);
+
   if (!authReady) return <ConnectingScreen />;
   if (!authenticated) return <PairingGate onAuthenticated={() => setAuthenticated(true)} />;
 
