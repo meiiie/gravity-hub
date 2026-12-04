@@ -97,7 +97,9 @@ const revealObserver = new IntersectionObserver(entries => {
         revealTweens.push(gsap.fromTo(entry.target.querySelector('.trail-draw'), {
           strokeDashoffset: 1,
         }, {
-          strokeDashoffset: 0, duration: 1.3, ease: 'power2.out',
+          // pathLength normalizes the whole connector to 1; pixel rounding
+          // would snap its dash offset instead of drawing the fractional range.
+          strokeDashoffset: 0, autoRound: false, duration: 1.3, ease: 'power2.out',
           clearProps: 'strokeDashoffset', paused: !pageActive || document.hidden,
         }));
       }
