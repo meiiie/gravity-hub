@@ -72,6 +72,110 @@ impl HubRuntime {
             base_cwd_path.clone()
         };
 
+        let has_prompt = req
+            .initial_prompt
+            .as_deref()
+            .is_some_and(|p| !p.trim().is_empty());
+
+        // Official Antigravity Desktop 2-Way Sidecar Fast Path (Single-Writer in Desktop RAM):
+        // When creating a new Antigravity chat with an initial text prompt and Desktop Sidecar is
+        // online, create it directly inside Antigravity Desktop so it appears live in the PC window.
+        if provider == ProviderKind::Antigravity
+            && !req.is_butler
+            && req.parent_session_id.is_none()
+            && req.images.is_empty()
+            && !should_isolate
+            && has_prompt
+            && let Some(ref bridge) = self.desktop_bridge
+            && bridge.is_available().await
+        {
+            let matched_project_id = gravity_vault::discover_registered_projects()
+                .into_iter()
+                .find(|p| p.group_key == norm.group_key)
+                .map(|p| p.id);
+            let prompt_text = req.initial_prompt.clone().unwrap_or_default();
+            match bridge
+                .create_conversation(&prompt_text, matched_project_id.as_deref())
+                .await
+            {
+                Ok(Some(new_id)) => {
+                    info!(
+                        session_id = %new_id,
+                        "created live Antigravity Desktop conversation via official sidecar bridge"
+                    );
+                    let _ = self.refresh_sessions_from_vault().await;
+                    let mut summary =
+                        if let Some(existing) = self.sessions.read().await.get(&new_id).cloned() {
+                            existing
+                        } else {
+                            let derived_title = prompt_text
+                                .lines()
+                                .next()
+                                .unwrap_or(&prompt_text)
+                                .chars()
+                                .take(64)
+                                .collect::<String>();
+                            let now = Utc::now().to_rfc3339();
+                            let s = SessionSummary {
+                                id: new_id.clone(),
+                                title: if derived_title.trim().is_empty() {
+                                    "New Conversation".to_string()
+                                } else {
+                                    derived_title
+                                },
+                                preview: prompt_text.chars().take(140).collect(),
+                                project_path: Some(norm.display_path.clone()),
+                                project_key: norm.group_key.clone(),
+                                project_name: norm.project_name.clone(),
+                                updated_at: now,
+                                status: RunStatus::Running,
+                                step_count: 1,
+                                is_live_attached: false,
+                                resumable: true,
+                                origin: gravity_protocol::SessionOrigin::AntigravityApp,
+                                provider: ProviderKind::Antigravity,
+                                model: req.model.clone(),
+                                mode: req.mode.clone(),
+                                thought_level: req.thought_level.clone(),
+                                context_used: None,
+                                context_limit: None,
+                                has_background_tasks: false,
+                                background_tasks: Vec::new(),
+                                is_butler: false,
+                                role_label: None,
+                                worktree_path: None,
+                                worktree_branch: None,
+                                parent_session_id: None,
+                                account_id: None,
+                                account_label: None,
+                            };
+                            self.sessions.write().await.insert(new_id.clone(), s.clone());
+                            s
+                        };
+                    summary.status = RunStatus::Running;
+                    let projects = self.list_projects().await;
+                    self.event_bus
+                        .emit(None, HubEventPayload::SessionsUpdated { projects })
+                        .await;
+                    let rt_nudge = Arc::clone(self);
+                    let cid_nudge = new_id.clone();
+                    tokio::spawn(async move {
+                        for delay_ms in [350_u64, 1200_u64, 2500_u64] {
+                            tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+                            rt_nudge.nudge_desktop_sync(Some(&cid_nudge)).await;
+                        }
+                    });
+                    return Ok(summary);
+                }
+                Ok(None) => {
+                    warn!("desktop bridge created conversation without returning ID; falling back to agy acp");
+                }
+                Err(err) => {
+                    warn!("desktop bridge create_conversation fallback to agy acp: {err}");
+                }
+            }
+        }
+
         let handle = adapter.create_session(&effective_cwd).await?;
 
         // Inject per-harness account isolation env + Cross-Harness Bus env + CARGO_TARGET_DIR
@@ -629,6 +733,114 @@ impl HubRuntime {
         })
     }
 
+    /// Routes follow-up text prompts directly into Antigravity Desktop RAM via the official
+    /// Sidecar `agentapi send-message` bridge when available, preserving Single-Writer ownership
+    /// so PC Desktop & iPhone stay 100% live 2-way synced without spawning a competing `agy acp` turn.
+    async fn try_send_via_desktop_bridge(
+        self: &Arc<Self>,
+        session_id: &str,
+        adapter_text: &str,
+        display_text: &str,
+        images: &[PromptImageAttachment],
+    ) -> bool {
+        let Some(ref bridge) = self.desktop_bridge else {
+            return false;
+        };
+        if !images.is_empty() || adapter_text.trim().is_empty() {
+            return false;
+        }
+        let eligible = {
+            let sessions = self.sessions.read().await;
+            sessions.get(session_id).is_some_and(|s| {
+                s.provider == ProviderKind::Antigravity
+                    && !s.is_butler
+                    && s.parent_session_id.is_none()
+            })
+        };
+        if !eligible {
+            return false;
+        }
+        let has_in_flight_acp = self
+            .live
+            .read()
+            .await
+            .get(session_id)
+            .is_some_and(|st| st.in_flight_acp_turn);
+        if has_in_flight_acp || !bridge.is_available().await {
+            return false;
+        }
+
+        match bridge.send_message(session_id, adapter_text).await {
+            Ok(()) => {
+                info!(
+                    session_id,
+                    "dispatched live prompt into Antigravity Desktop RAM via official sidecar bridge"
+                );
+                let user_item = {
+                    let mut live_map = self.live.write().await;
+                    let state = live_map.entry(session_id.to_string()).or_default();
+                    let step = state.next_step_index;
+                    state.next_step_index += 1;
+                    state.stream_text_buf.clear();
+                    state.stream_thought_buf.clear();
+                    let item = TimelineItem {
+                        id: format!("desktop-{step}-user"),
+                        step_index: step,
+                        timestamp: Utc::now().to_rfc3339(),
+                        payload: TimelineItemKind::UserMessage {
+                            text: display_text.to_string(),
+                            images: Vec::new(),
+                        },
+                    };
+                    state.live_items.push(item.clone());
+                    item
+                };
+
+                {
+                    let mut sessions = self.sessions.write().await;
+                    if let Some(s) = sessions.get_mut(session_id) {
+                        s.status = RunStatus::Running;
+                        s.updated_at = Utc::now().to_rfc3339();
+                        s.preview = display_text.chars().take(140).collect();
+                    }
+                }
+
+                self.event_bus
+                    .emit(
+                        Some(session_id.to_string()),
+                        HubEventPayload::TimelineAppended { item: user_item },
+                    )
+                    .await;
+                self.event_bus
+                    .emit(
+                        Some(session_id.to_string()),
+                        HubEventPayload::SessionStatusChanged {
+                            status: RunStatus::Running,
+                            title: None,
+                        },
+                    )
+                    .await;
+
+                let rt_nudge = Arc::clone(self);
+                let sid_nudge = session_id.to_string();
+                tokio::spawn(async move {
+                    for delay_ms in [300_u64, 1000_u64, 2200_u64] {
+                        tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+                        rt_nudge.nudge_desktop_sync(Some(&sid_nudge)).await;
+                    }
+                });
+                true
+            }
+            Err(err) => {
+                warn!(
+                    session_id,
+                    "desktop bridge send_message fallback to agy acp: {err}"
+                );
+                false
+            }
+        }
+    }
+
     /// Sends `adapter_text` (which may include hidden Chief-of-Staff system brief / live state)
     /// to the underlying harness while recording only clean `display_text` in the user's visible timeline.
     pub async fn send_prompt_with_display(
@@ -638,6 +850,13 @@ impl HubRuntime {
         display_text: String,
         images: Vec<PromptImageAttachment>,
     ) -> Result<(), CoreError> {
+        if self
+            .try_send_via_desktop_bridge(session_id, &adapter_text, &display_text, &images)
+            .await
+        {
+            return Ok(());
+        }
+
         self.ensure_attached(session_id).await?;
         let adapter = self.adapter_for_session(session_id).await?;
 

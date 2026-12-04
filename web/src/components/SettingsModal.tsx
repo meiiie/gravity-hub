@@ -22,7 +22,7 @@ import {
   Usb,
   X,
 } from 'lucide-react';
-import { api } from '../api';
+import { api, type DesktopBridgeStatusResponse } from '../api';
 import { formatUptime } from '../domain/time';
 import type { ThemeMode } from '../hooks/useTheme';
 import { type Locale, useI18n } from '../i18n';
@@ -134,6 +134,9 @@ export function SettingsModal({
   const [publicOrigin, setPublicOrigin] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedCmd, setCopiedCmd] = useState(false);
+  const [bridgeStatus, setBridgeStatus] = useState<DesktopBridgeStatusResponse | null>(null);
+  const [bridgeBusy, setBridgeBusy] = useState(false);
+  const [bridgeError, setBridgeError] = useState<string | null>(null);
   const [usage, setUsage] = useState<UsageSummaryResponse | null>(
     () => cachedSettingsUsage?.data ?? null
   );
@@ -209,10 +212,43 @@ export function SettingsModal({
         }
       })
       .catch(() => undefined);
+    api
+      .desktopBridgeStatus()
+      .then((st) => {
+        if (active) setBridgeStatus(st);
+      })
+      .catch(() => undefined);
     return () => {
       active = false;
     };
   }, [open, section]);
+
+  const refreshBridgeStatus = async () => {
+    setBridgeBusy(true);
+    setBridgeError(null);
+    try {
+      setBridgeStatus(await api.desktopBridgeStatus());
+    } catch (e) {
+      setBridgeError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBridgeBusy(false);
+    }
+  };
+
+  const toggleDesktopBridge = async (install: boolean) => {
+    setBridgeBusy(true);
+    setBridgeError(null);
+    try {
+      const res = install
+        ? await api.installDesktopBridge()
+        : await api.uninstallDesktopBridge();
+      setBridgeStatus(res.status);
+    } catch (e) {
+      setBridgeError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBridgeBusy(false);
+    }
+  };
 
   const pairUrl = token ? `${baseUrl.replace(/\/+$/, '')}/#token=${token}` : '';
 
@@ -1108,6 +1144,116 @@ export function SettingsModal({
 
             {section === 'remote' && (
               <div className="space-y-4">
+                {/* Official Antigravity Desktop 2-Way Sidecar Bridge */}
+                <div
+                  data-desktop-bridge-card
+                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-4 space-y-3"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[13px] font-semibold text-[var(--ink-primary)]">
+                          {locale === 'vi'
+                            ? 'Đồng bộ 2 chiều với Antigravity Desktop'
+                            : '2-Way Antigravity Desktop Sync'}
+                        </span>
+                        {bridgeStatus?.running && bridgeStatus.hasAgentApi ? (
+                          <span
+                            role="status"
+                            className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-500"
+                          >
+                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                            {locale === 'vi' ? 'Đang chạy trực tiếp' : 'Live 2-Way Active'}
+                          </span>
+                        ) : bridgeStatus?.installed && bridgeStatus.enabled ? (
+                          <span
+                            role="status"
+                            className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-500"
+                          >
+                            {locale === 'vi'
+                              ? 'Đã cài — Mở lại Antigravity để bật'
+                              : 'Installed — Restart Antigravity'}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center rounded-full border border-[var(--border-subtle)] px-2 py-0.5 text-[11px] text-[var(--ink-muted)]">
+                            {locale === 'vi' ? 'Chưa bật (dùng agy acp)' : 'Off (using agy acp)'}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11.5px] leading-relaxed text-[var(--ink-muted)]">
+                        {locale === 'vi'
+                          ? 'Cài Sidecar chính thống (agentapi) + Hooks tốc độ cao (<30ms) để tin nhắn gửi từ iPhone hiện thẳng vào cửa sổ Antigravity Desktop và stream ngược về ngay lập tức.'
+                          : 'Installs the official Antigravity Sidecar (agentapi) + low-latency Hooks (<30ms) so prompts sent from iPhone appear live inside Antigravity Desktop.'}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={bridgeBusy}
+                        onClick={() => void refreshBridgeStatus()}
+                        aria-label={locale === 'vi' ? 'Kiểm tra trạng thái cầu nối' : 'Refresh bridge status'}
+                        className="gh-pressable inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)] disabled:opacity-40"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${bridgeBusy ? 'animate-spin' : ''}`} />
+                      </button>
+                      {bridgeStatus?.installed && bridgeStatus.enabled ? (
+                        <button
+                          type="button"
+                          disabled={bridgeBusy}
+                          onClick={() => void toggleDesktopBridge(false)}
+                          className="gh-pressable inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] px-3 text-[12px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] disabled:opacity-40"
+                        >
+                          {locale === 'vi' ? 'Gỡ cầu nối' : 'Uninstall'}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={bridgeBusy}
+                          onClick={() => void toggleDesktopBridge(true)}
+                          className="gh-pressable inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--cta-fill)] px-3 text-[12px] font-medium text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)] disabled:opacity-40"
+                        >
+                          {bridgeBusy ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Sparkles className="h-3.5 w-3.5" />
+                          )}
+                          <span>
+                            {locale === 'vi' ? 'Kích hoạt 2 chiều' : 'Enable 2-Way Sync'}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {bridgeStatus && (
+                    <div className="flex flex-wrap gap-1.5 text-[11px] font-mono">
+                      <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-code-block)] px-2 py-0.5 text-[var(--ink-secondary)]">
+                        sidecar: {bridgeStatus.installed && bridgeStatus.enabled ? 'ON' : 'OFF'}
+                      </span>
+                      <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-code-block)] px-2 py-0.5 text-[var(--ink-secondary)]">
+                        agentapi: {bridgeStatus.hasAgentApi ? 'READY' : 'WAIT'}
+                      </span>
+                      <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-code-block)] px-2 py-0.5 text-[var(--ink-secondary)]">
+                        hooks: {bridgeStatus.hooksInstalled ? '<30ms' : 'OFF'}
+                      </span>
+                      {bridgeStatus.pid != null && (
+                        <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-code-block)] px-2 py-0.5 text-[var(--ink-muted)]">
+                          PID {bridgeStatus.pid}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {bridgeError && (
+                    <div
+                      role="alert"
+                      className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-[11.5px] text-red-400"
+                    >
+                      {bridgeError}
+                    </div>
+                  )}
+                </div>
+
                 {onOpenPairModal && (
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3.5">
                     <div className="min-w-0">

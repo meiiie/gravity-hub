@@ -8,7 +8,9 @@ mod sync;
 pub mod worktree;
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -114,6 +116,48 @@ pub(crate) struct LiveSessionState {
 const REGISTERED_PROJECTS_TTL: std::time::Duration = std::time::Duration::from_secs(5);
 const USAGE_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(10);
 
+#[derive(Clone, Debug, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopBridgeStatus {
+    pub installed: bool,
+    pub enabled: bool,
+    pub running: bool,
+    pub has_agent_api: bool,
+    pub has_conversation_service: bool,
+    pub hooks_installed: bool,
+    pub pid: Option<u32>,
+    pub port: Option<u16>,
+    pub started_at: Option<String>,
+    pub sidecar_path: Option<String>,
+    pub last_error: Option<String>,
+}
+
+#[derive(Debug, Error)]
+pub enum DesktopBridgeError {
+    #[error("desktop bridge unavailable: {0}")]
+    Unavailable(String),
+    #[error("desktop bridge failed: {0}")]
+    Failed(String),
+}
+
+/// Official Antigravity Desktop Sidecar bridge abstraction (`agentapi` + `ConversationService`).
+/// Keeps `gravity-core` free of HTTP client dependencies while enabling live 2-way Desktop RAM sync.
+pub trait DesktopBridge: Send + Sync {
+    fn is_available(&self) -> Pin<Box<dyn Future<Output = bool> + Send + '_>>;
+
+    fn send_message<'a>(
+        &'a self,
+        conversation_id: &'a str,
+        prompt: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Result<(), DesktopBridgeError>> + Send + 'a>>;
+
+    fn create_conversation<'a>(
+        &'a self,
+        prompt: &'a str,
+        project_id: Option<&'a str>,
+    ) -> Pin<Box<dyn Future<Output = Result<Option<String>, DesktopBridgeError>> + Send + 'a>>;
+}
+
 #[derive(Default)]
 pub struct ExtraRuntimeConfig {
     pub cli_adapter: Option<Arc<dyn AgentAdapter>>,
@@ -125,6 +169,7 @@ pub struct ExtraRuntimeConfig {
     pub node_label: Option<String>,
     pub account_email: Option<String>,
     pub bus_env: HashMap<String, String>,
+    pub desktop_bridge: Option<Arc<dyn DesktopBridge>>,
 }
 
 pub struct HubRuntime {
@@ -136,6 +181,7 @@ pub struct HubRuntime {
     pub(crate) harness_binaries: HashMap<ProviderKind, PathBuf>,
     pub(crate) default_cwd: PathBuf,
     pub(crate) adapter_event_tx: Option<mpsc::Sender<AdapterEvent>>,
+    pub(crate) desktop_bridge: Option<Arc<dyn DesktopBridge>>,
     pub(crate) scoped_acp_adapters: RwLock<HashMap<(ProviderKind, String), Arc<dyn AgentAdapter>>>,
     pub(crate) provider_infos: RwLock<Vec<ProviderStatusInfo>>,
     pub(crate) node_label: Option<String>,
@@ -214,6 +260,7 @@ impl HubRuntime {
             harness_binaries: extras.harness_binaries,
             default_cwd,
             adapter_event_tx: extras.adapter_event_tx,
+            desktop_bridge: extras.desktop_bridge,
             scoped_acp_adapters: RwLock::new(HashMap::new()),
             provider_infos: RwLock::new(extras.provider_infos),
             node_label: extras
@@ -1732,5 +1779,24 @@ impl HubRuntime {
                     && matches!(s.status, RunStatus::Running | RunStatus::NeedsApproval)
             })
             .count() as u32
+    }
+
+    /// Low-latency hook fast-path (<30ms) triggered by Antigravity Desktop hooks
+    /// (`PostToolUse` / `PostInvocation` / `Stop`) or right after a Sidecar `agentapi` push.
+    pub async fn nudge_desktop_sync(self: &Arc<Self>, conversation_id: Option<&str>) {
+        if let Some(cid) = conversation_id.map(str::trim).filter(|s| !s.is_empty())
+            && let Some(path) = self
+                .vault_roots
+                .as_ref()
+                .and_then(|r| r.transcript_path(cid))
+        {
+            self.handle_transcript_delta(cid.to_string(), path).await;
+        }
+        if self.refresh_sessions_from_vault().await {
+            let projects = self.list_projects().await;
+            self.event_bus
+                .emit(None, HubEventPayload::SessionsUpdated { projects })
+                .await;
+        }
     }
 }

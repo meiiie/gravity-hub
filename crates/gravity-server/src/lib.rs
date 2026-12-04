@@ -1,5 +1,6 @@
 pub mod assets;
 pub mod auth;
+pub mod desktop_bridge;
 pub mod fleet;
 mod handlers;
 pub mod ios_installer;
@@ -68,6 +69,7 @@ pub struct AppState {
     pub network: NetworkInfo,
     pub ios_installer: IosInstallerState,
     pub cloud_relay: relay_client::CloudRelayState,
+    pub desktop_bridge: Arc<desktop_bridge::HttpDesktopBridge>,
 }
 
 async fn auth_middleware(State(state): State<AppState>, req: Request, next: Next) -> Response {
@@ -124,6 +126,22 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/cloud/pair-qr",
             post(relay_client::api_cloud_start_pair_qr),
+        )
+        .route(
+            "/api/desktop-bridge/status",
+            get(desktop_bridge::api_desktop_bridge_status),
+        )
+        .route(
+            "/api/desktop-bridge/install",
+            post(desktop_bridge::api_desktop_bridge_install),
+        )
+        .route(
+            "/api/desktop-bridge/uninstall",
+            post(desktop_bridge::api_desktop_bridge_uninstall),
+        )
+        .route(
+            "/api/desktop-bridge/nudge",
+            post(desktop_bridge::api_desktop_bridge_nudge),
         )
         .route("/api/health", get(handlers::api_health))
         .route(

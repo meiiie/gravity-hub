@@ -173,9 +173,34 @@ export interface IosInstallerStatusResponse {
   savedAccount: SavedAppleAccount | null;
 }
 
+export interface DesktopBridgeStatusResponse {
+  installed: boolean;
+  enabled: boolean;
+  running: boolean;
+  hasAgentApi: boolean;
+  hasConversationService: boolean;
+  hooksInstalled: boolean;
+  pid: number | null;
+  port: number | null;
+  startedAt: string | null;
+  sidecarPath: string | null;
+  lastError: string | null;
+}
+
 export const api = {
   authStatus: () => apiFetch<{ authenticated: boolean }>('/api/auth/status'),
   pairInfo: () => apiFetch<PairInfoResponse>('/api/auth/pair-info'),
+  desktopBridgeStatus: () =>
+    apiFetch<DesktopBridgeStatusResponse>('/api/desktop-bridge/status'),
+  installDesktopBridge: () =>
+    apiFetch<{ ok: boolean; status: DesktopBridgeStatusResponse }>('/api/desktop-bridge/install', {
+      method: 'POST',
+    }),
+  uninstallDesktopBridge: () =>
+    apiFetch<{ ok: boolean; status: DesktopBridgeStatusResponse }>(
+      '/api/desktop-bridge/uninstall',
+      { method: 'POST' }
+    ),
   iosStatus: () => apiFetch<IosInstallerStatusResponse>('/api/ios/status'),
   iosAccountLogin: (payload: { appleId: string; password: string }) =>
     apiFetch<{ ok: boolean; job: IosInstallJobSnapshot }>('/api/ios/account/login', {

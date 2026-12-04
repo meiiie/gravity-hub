@@ -11,7 +11,8 @@ use gravity_adapter::{
 use gravity_core::{ExtraRuntimeConfig, HubRuntime};
 use gravity_protocol::{ProviderKind, ProviderStatusInfo};
 use gravity_server::{
-    AppState, AuthConfig, IosInstallerState, NetworkInfo, build_router, relay_client,
+    AppState, AuthConfig, IosInstallerState, NetworkInfo, build_router, desktop_bridge,
+    relay_client,
 };
 use gravity_vault::VaultRoots;
 use tokio::sync::mpsc;
@@ -105,6 +106,18 @@ enum Commands {
         #[command(subcommand)]
         action: BusAction,
     },
+    /// Official Antigravity Sidecar local loopback bridge (launched by Antigravity Desktop App)
+    SidecarBridge {
+        #[arg(long, env = "GRAVITY_HUB_DATA_DIR")]
+        data_dir: Option<PathBuf>,
+    },
+    /// Low-latency hook trigger invoked by Antigravity Desktop Hooks (`PostToolUse` / `Stop`)
+    HookNudge {
+        #[arg(long, env = "GRAVITY_HUB_DATA_DIR")]
+        data_dir: Option<PathBuf>,
+    },
+    /// Install official Antigravity Desktop Sidecar bridge & low-latency sync hooks
+    InstallBridge,
 }
 
 #[derive(Debug, Subcommand)]
@@ -159,6 +172,17 @@ enum BusAction {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let cli = Cli::parse();
+    if let Some(Commands::HookNudge { data_dir }) = cli.command {
+        let data_root = data_dir.unwrap_or_else(|| {
+            dirs::home_dir()
+                .unwrap_or_else(|| PathBuf::from("."))
+                .join(".gravity-hub")
+        });
+        desktop_bridge::run_hook_nudge(&data_root).await;
+        return Ok(());
+    }
+
     let _ = rustls::crypto::ring::default_provider().install_default();
     let _ = isideload::init();
 
@@ -169,7 +193,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .init();
 
-    let cli = Cli::parse();
     let command = cli.command.unwrap_or(Commands::Serve {
         bind: "127.0.0.1:7420".parse()?,
         token: std::env::var("GRAVITY_HUB_TOKEN").ok(),
@@ -243,6 +266,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Commands::Bus { action } => {
             run_bus_cli(action).await?;
+        }
+        Commands::SidecarBridge { data_dir } => {
+            let data_root = data_dir.unwrap_or_else(|| {
+                dirs::home_dir()
+                    .unwrap_or_else(|| PathBuf::from("."))
+                    .join(".gravity-hub")
+            });
+            desktop_bridge::run_sidecar_bridge(&data_root).await?;
+        }
+        Commands::HookNudge { .. } => {}
+        Commands::InstallBridge => {
+            let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("nekohub"));
+            let path = desktop_bridge::install_desktop_bridge(&exe)?;
+            println!(
+                "Installed Antigravity Desktop Sidecar Bridge at {}",
+                path.display()
+            );
+            println!("Restart Antigravity Desktop App once so it launches the sidecar.");
         }
         Commands::Serve {
             bind,
@@ -391,6 +432,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             };
 
             let cloud_default_label = profile_label.clone();
+            let nekohub_exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("nekohub"));
+            let desktop_bridge_client = Arc::new(desktop_bridge::HttpDesktopBridge::new(
+                data_root.clone(),
+                nekohub_exe,
+            ));
 
             let runtime = HubRuntime::start_with_extras(
                 &state_db_path,
@@ -406,6 +452,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     node_label: profile_label,
                     account_email,
                     bus_env,
+                    desktop_bridge: Some(
+                        Arc::clone(&desktop_bridge_client) as Arc<dyn gravity_core::DesktopBridge>
+                    ),
                 },
                 adapter_rx,
             )
@@ -428,6 +477,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     cloud_default_label,
                     Some(relay_tx),
                 ),
+                desktop_bridge: desktop_bridge_client,
             };
             let app = build_router(state);
 
