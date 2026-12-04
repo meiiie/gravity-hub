@@ -130,41 +130,45 @@ export function useHubRealtime({
   activeIdRef.current = activeSessionId;
   soundEnabledRef.current = soundNotifications;
 
+  const flushPendingItemsNow = useCallback(() => {
+    const pending = pendingItemsRef.current;
+    if (pending.items.length === 0) return false;
+    if (pending.sessionId !== activeIdRef.current) {
+      pendingItemsRef.current = { sessionId: activeIdRef.current ?? '', items: [] };
+      return false;
+    }
+    const batch = pending.items;
+    pendingItemsRef.current = { sessionId: pending.sessionId, items: [] };
+    setDetail((cur) => {
+      if (!cur || cur.summary.id !== pending.sessionId) return cur;
+      const tailWindow = cur.items.slice(-16);
+      const existingIds = new Set(cur.items.slice(-64).map((i) => i.id));
+      const novel: TimelineItem[] = [];
+      for (const item of batch) {
+        if (existingIds.has(item.id) || cur.items.some((i) => i.id === item.id)) {
+          continue;
+        }
+        if (
+          tailWindow.some((i) => isSameLiveOrDiskItem(i, item)) ||
+          novel.some((i) => isSameLiveOrDiskItem(i, item))
+        ) {
+          continue;
+        }
+        novel.push(item);
+      }
+      if (novel.length === 0) return cur;
+      const next = { ...cur, items: [...cur.items, ...novel] };
+      storeCached(next);
+      return next;
+    });
+    return true;
+  }, [setDetail, storeCached]);
+
   const scheduleStreamFlush = useCallback(() => {
     if (rafFlushRef.current !== null) return;
     rafFlushRef.current = window.requestAnimationFrame(() => {
       rafFlushRef.current = null;
-      let flushed = false;
-      const pending = pendingItemsRef.current;
-      if (pending.items.length > 0 && pending.sessionId === activeIdRef.current) {
-        const batch = pending.items;
-        pendingItemsRef.current = { sessionId: pending.sessionId, items: [] };
-        setDetail((cur) => {
-          if (!cur || cur.summary.id !== pending.sessionId) return cur;
-          const tailWindow = cur.items.slice(-16);
-          const existingIds = new Set(cur.items.slice(-64).map((i) => i.id));
-          const novel: TimelineItem[] = [];
-          for (const item of batch) {
-            if (existingIds.has(item.id) || cur.items.some((i) => i.id === item.id)) {
-              continue;
-            }
-            if (
-              tailWindow.some((i) => isSameLiveOrDiskItem(i, item)) ||
-              novel.some((i) => isSameLiveOrDiskItem(i, item))
-            ) {
-              continue;
-            }
-            novel.push(item);
-          }
-          if (novel.length === 0) return cur;
-          const next = { ...cur, items: [...cur.items, ...novel] };
-          storeCached(next);
-          return next;
-        });
-        flushed = true;
-      } else if (pending.items.length > 0) {
-        pendingItemsRef.current = { sessionId: activeIdRef.current ?? '', items: [] };
-      }
+      let flushed = flushPendingItemsNow();
       if (streamTextBufRef.current) {
         const chunk = streamTextBufRef.current;
         streamTextBufRef.current = '';
@@ -181,7 +185,25 @@ export function useHubRealtime({
         window.requestAnimationFrame(() => followIfPinned(true));
       }
     });
-  }, [followIfPinned, setDetail, storeCached]);
+  }, [flushPendingItemsNow, followIfPinned]);
+
+  // Flush any queued TimelineAppended items BEFORE clearing live streaming previews so a final
+  // assistant reply arriving right before `sessions_updated(idle)` or `turn_finished` is NEVER dropped.
+  const finishTurnStream = useCallback(() => {
+    const flushed = flushPendingItemsNow();
+    streamTextBufRef.current = '';
+    streamThoughtBufRef.current = '';
+    if (rafFlushRef.current !== null) {
+      window.cancelAnimationFrame(rafFlushRef.current);
+      rafFlushRef.current = null;
+    }
+    setStreamText('');
+    setStreamThought('');
+    setLiveTools({});
+    if (flushed) {
+      window.requestAnimationFrame(() => followIfPinned(true));
+    }
+  }, [flushPendingItemsNow, followIfPinned]);
 
   const resetStreamState = useCallback(() => {
     streamTextBufRef.current = '';
@@ -375,7 +397,7 @@ export function useHubRealtime({
                   });
                   if (found.status === 'idle') {
                     setSending(false);
-                    resetStreamState();
+                    finishTurnStream();
                   }
                   break;
                 }
@@ -499,7 +521,7 @@ export function useHubRealtime({
               break;
             case 'turn_finished':
               setSending(false);
-              resetStreamState();
+              finishTurnStream();
               if (soundEnabledRef.current) playSoftChime();
               triggerNativeHaptic('success');
               sendNativeNotification('Antigravity đã hoàn tất', 'Lượt xử lý hiện tại đã xong.');
@@ -575,6 +597,7 @@ export function useHubRealtime({
     setSending,
     showToast,
     scheduleStreamFlush,
+    finishTurnStream,
     resetStreamState,
   ]);
 

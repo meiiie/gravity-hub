@@ -981,7 +981,10 @@ pub(crate) async fn api_desktop_bridge_nudge(
 pub(crate) async fn api_desktop_bridge_create_cdp_shortcut(
     State(state): State<AppState>,
 ) -> impl IntoResponse {
-    match tokio::task::spawn_blocking(cdp_injector::create_antigravity_cdp_shortcut).await {
+    let bin = state.desktop_bridge.nekohub_bin().to_path_buf();
+    match tokio::task::spawn_blocking(move || cdp_injector::create_antigravity_cdp_shortcut(&bin))
+        .await
+    {
         Ok(Ok(path)) => {
             let status = state.desktop_bridge.status().await;
             Json(json!({

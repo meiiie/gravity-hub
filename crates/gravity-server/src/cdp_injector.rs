@@ -504,9 +504,10 @@ fn discover_antigravity_desktop_exe() -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.is_file())
 }
 
-/// Creates a clean Desktop launcher shortcut that starts Antigravity Desktop with
-/// `--remote-debugging-port=9222` (bound strictly to localhost) for 2-way `NekoHub` live sync.
-pub fn create_antigravity_cdp_shortcut() -> Result<PathBuf, String> {
+/// Creates a clean Desktop launcher shortcut that runs `nekohub launch-desktop-live` so
+/// stale background tray instances of Antigravity (without `--remote-debugging-port=9222`) are
+/// cleanly replaced and Antigravity always starts with localhost CDP (`127.0.0.1:9222`) enabled.
+pub fn create_antigravity_cdp_shortcut(nekohub_bin: &Path) -> Result<PathBuf, String> {
     let desktop = dirs::desktop_dir().ok_or_else(|| "Cannot resolve Desktop directory".to_string())?;
     std::fs::create_dir_all(&desktop).map_err(|e| format!("create desktop dir: {e}"))?;
 
@@ -520,13 +521,15 @@ pub fn create_antigravity_cdp_shortcut() -> Result<PathBuf, String> {
         let script = format!(
             "$ws = New-Object -ComObject WScript.Shell; \
              $s = $ws.CreateShortcut('{lnk}'); \
-             $s.TargetPath = '{exe}'; \
-             $s.Arguments = '--remote-debugging-port={port}'; \
+             $s.TargetPath = '{hub}'; \
+             $s.Arguments = 'launch-desktop-live'; \
              $s.WorkingDirectory = '{wd}'; \
+             $s.WindowStyle = 7; \
              $s.IconLocation = '{exe},0'; \
-             $s.Description = 'Antigravity Desktop with Localhost CDP (127.0.0.1:{port}) for NekoHub Live 2-Way Sync'; \
+             $s.Description = 'Restart & launch Antigravity Desktop with Localhost CDP (127.0.0.1:{port}) for NekoHub Live 2-Way Sync'; \
              $s.Save()",
             lnk = ps_escape(&lnk_path),
+            hub = ps_escape(nekohub_bin),
             exe = ps_escape(&exe),
             wd = ps_escape(exe.parent().unwrap_or_else(|| Path::new("."))),
             port = DEFAULT_CDP_PORT,
@@ -552,10 +555,11 @@ pub fn create_antigravity_cdp_shortcut() -> Result<PathBuf, String> {
 
     #[cfg(target_os = "macos")]
     {
+        let _ = nekohub_bin;
         use std::os::unix::fs::PermissionsExt;
         let path = desktop.join("Antigravity (NekoHub Live Sync).command");
         let script = format!(
-            "#!/bin/bash\nopen -a \"Antigravity\" --args --remote-debugging-port={DEFAULT_CDP_PORT}\n"
+            "#!/bin/bash\nosascript -e 'quit app \"Antigravity\"' 2>/dev/null || true\nsleep 1\nopen -a \"Antigravity\" --args --remote-debugging-port={DEFAULT_CDP_PORT}\n"
         );
         std::fs::write(&path, script).map_err(|e| format!("write launcher: {e}"))?;
         let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
@@ -564,6 +568,7 @@ pub fn create_antigravity_cdp_shortcut() -> Result<PathBuf, String> {
 
     #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
     {
+        let _ = nekohub_bin;
         use std::os::unix::fs::PermissionsExt;
         let path = desktop.join("antigravity-nekohub-livesync.desktop");
         let content = format!(
@@ -572,6 +577,69 @@ pub fn create_antigravity_cdp_shortcut() -> Result<PathBuf, String> {
         std::fs::write(&path, content).map_err(|e| format!("write desktop entry: {e}"))?;
         let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
         Ok(path)
+    }
+}
+
+/// Ensures Antigravity Desktop is running with `--remote-debugging-port=9222` (localhost only).
+/// If CDP is already live, simply focuses Antigravity; otherwise closes any stale tray instance
+/// running without the flag and launches a fresh CDP-enabled instance.
+pub async fn launch_antigravity_with_cdp(client: &reqwest::Client) -> Result<String, String> {
+    if let Some(existing) = probe_cdp_target(client).await {
+        return Ok(format!("already_running:{}", existing.port));
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let exe = discover_antigravity_desktop_exe().ok_or_else(|| {
+            "Không tìm thấy Antigravity.exe trong %LOCALAPPDATA%\\Programs\\Antigravity".to_string()
+        })?;
+        // Electron single-instance lock keeps the old tray process alive and drops new CLI flags;
+        // close existing Antigravity.exe processes first so `--remote-debugging-port=9222` takes effect.
+        let mut kill_cmd = tokio::process::Command::new("taskkill.exe");
+        kill_cmd.args(["/IM", "Antigravity.exe", "/F"]);
+        kill_cmd.creation_flags(CREATE_NO_WINDOW);
+        let _ = kill_cmd.output().await;
+        tokio::time::sleep(Duration::from_millis(900)).await;
+
+        let mut spawn_cmd = std::process::Command::new(&exe);
+        spawn_cmd.arg(format!("--remote-debugging-port={DEFAULT_CDP_PORT}"));
+        if let Some(dir) = exe.parent() {
+            spawn_cmd.current_dir(dir);
+        }
+        spawn_cmd
+            .spawn()
+            .map_err(|e| format!("failed to launch Antigravity.exe: {e}"))?;
+        info!(port = DEFAULT_CDP_PORT, "launched Antigravity Desktop with localhost CDP");
+        Ok(format!("launched:{DEFAULT_CDP_PORT}"))
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let _ = tokio::process::Command::new("osascript")
+            .args(["-e", "quit app \"Antigravity\""])
+            .output()
+            .await;
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        std::process::Command::new("open")
+            .args([
+                "-a",
+                "Antigravity",
+                "--args",
+                &format!("--remote-debugging-port={DEFAULT_CDP_PORT}"),
+            ])
+            .spawn()
+            .map_err(|e| format!("failed to launch Antigravity: {e}"))?;
+        Ok(format!("launched:{DEFAULT_CDP_PORT}"))
+    }
+
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        std::process::Command::new("antigravity")
+            .arg(format!("--remote-debugging-port={DEFAULT_CDP_PORT}"))
+            .spawn()
+            .map_err(|e| format!("failed to launch antigravity: {e}"))?;
+        Ok(format!("launched:{DEFAULT_CDP_PORT}"))
     }
 }
 

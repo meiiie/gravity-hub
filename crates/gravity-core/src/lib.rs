@@ -396,6 +396,38 @@ impl HubRuntime {
             });
         }
 
+        // Background probe for extra harnesses (real CLI version + dynamic model catalogs
+        // such as Codex `app-server model/list` and `opencode models`) without delaying server boot.
+        if !runtime.extra_adapters.is_empty() {
+            for (kind, adp) in &runtime.extra_adapters {
+                let rt = Arc::clone(&runtime);
+                let kind = *kind;
+                let adp = Arc::clone(adp);
+                tokio::spawn(async move {
+                    let version = adp.version().await;
+                    let models = match tokio::time::timeout(
+                        std::time::Duration::from_secs(12),
+                        adp.fetch_available_models(),
+                    )
+                    .await
+                    {
+                        Ok(Ok(m)) if !m.is_empty() => Some(m),
+                        _ => None,
+                    };
+                    let mut infos = rt.provider_infos.write().await;
+                    if let Some(info) = infos.iter_mut().find(|p| p.provider == kind) {
+                        if version.is_some() {
+                            info.version = version;
+                        }
+                        if let Some(m) = models {
+                            info.default_model = m.first().map(|x| x.model_id.clone());
+                            info.models = m;
+                        }
+                    }
+                });
+            }
+        }
+
         if let Some(rx) = adapter_rx {
             let rt = Arc::clone(&runtime);
             tokio::spawn(async move {
@@ -1139,6 +1171,63 @@ impl HubRuntime {
     }
 
     pub(crate) async fn hydrate_disk_cache_if_grown(&self, session_id: &str) {
+        let provider = self
+            .sessions
+            .read()
+            .await
+            .get(session_id)
+            .map_or(ProviderKind::Antigravity, |s| s.provider);
+
+        if provider != ProviderKind::Antigravity {
+            let (already_loaded, cached_fp) = {
+                let live_map = self.live.read().await;
+                live_map
+                    .get(session_id)
+                    .map_or((false, 0), |e| (e.disk_cache_loaded, e.transcript_offset))
+            };
+            let sid = session_id.to_string();
+            let current_fp = tokio::task::spawn_blocking(move || {
+                external_history::external_session_fingerprint(provider, &sid)
+            })
+            .await
+            .ok()
+            .flatten();
+            let Some(fp) = current_fp else {
+                return;
+            };
+            if already_loaded && fp == cached_fp {
+                return;
+            }
+            let sid_load = session_id.to_string();
+            if let Ok((items, loaded_fp)) = tokio::task::spawn_blocking(move || {
+                external_history::load_external_session_timeline(provider, &sid_load)
+            })
+            .await
+            {
+                let mut live_map = self.live.write().await;
+                let entry = live_map.entry(session_id.to_string()).or_default();
+                if !items.is_empty() || !entry.disk_cache_loaded {
+                    entry.cached_disk_items = items;
+                    entry.cached_disk_items.iter().for_each(|di| {
+                        if let Some(pos) = entry
+                            .live_items
+                            .iter()
+                            .position(|li| sync::timeline_items_represent_same_event(li, di))
+                        {
+                            entry.live_items.remove(pos);
+                        }
+                    });
+                    entry.next_step_index = entry
+                        .cached_disk_items
+                        .last()
+                        .map_or(0, |i| i.step_index + 1);
+                }
+                entry.transcript_offset = if loaded_fp > 0 { loaded_fp } else { fp };
+                entry.disk_cache_loaded = true;
+            }
+            return;
+        }
+
         let Some(path) = self
             .vault_roots
             .as_ref()

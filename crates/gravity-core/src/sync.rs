@@ -468,6 +468,8 @@ impl HubRuntime {
             // Never let stale optimistic `desktop-*` bubbles linger below newer disk replies.
             if !in_flight && let Some(ref disk_ts) = latest_disk_ts {
                 prune_stale_desktop_optimistic_items(&mut entry.live_items, disk_ts);
+                entry.stream_text_buf.clear();
+                entry.stream_thought_buf.clear();
             }
 
             let mut model_changed = false;

@@ -218,6 +218,15 @@ async fn run_compliance_audit() -> Result<ComplianceReport, Box<dyn std::error::
         auth: AuthConfig::from_token(token.clone()),
         network: NetworkInfo::from_bind(addr, None),
         ios_installer: IosInstallerState::new(tmp.path().to_path_buf()),
+        cloud_relay: gravity_server::relay_client::CloudRelayState::new(
+            tmp.path().to_path_buf(),
+            None,
+            None,
+        ),
+        desktop_bridge: Arc::new(gravity_server::desktop_bridge::HttpDesktopBridge::new(
+            tmp.path().to_path_buf(),
+            PathBuf::from("nekohub"),
+        )),
     };
     let server = tokio::spawn(async move {
         let _ = axum::serve(listener, build_router(state)).await;
@@ -320,6 +329,15 @@ async fn run_ws_relay_benchmark() -> Result<WsRelayBenchReport, Box<dyn std::err
         auth: AuthConfig::from_token(token.clone()),
         network: NetworkInfo::from_bind(addr, None),
         ios_installer: IosInstallerState::new(tmp.path().to_path_buf()),
+        cloud_relay: gravity_server::relay_client::CloudRelayState::new(
+            tmp.path().to_path_buf(),
+            None,
+            None,
+        ),
+        desktop_bridge: Arc::new(gravity_server::desktop_bridge::HttpDesktopBridge::new(
+            tmp.path().to_path_buf(),
+            PathBuf::from("nekohub"),
+        )),
     };
     let server = tokio::spawn(async move {
         let _ = axum::serve(listener, build_router(state)).await;

@@ -1302,21 +1302,30 @@ impl HubRuntime {
                     text,
                     is_thought,
                 } => {
-                    {
+                    let accept = {
                         let mut live_map = self.live.write().await;
                         let state = live_map.entry(session_id.clone()).or_default();
-                        if is_thought {
-                            state.stream_thought_buf.push_str(&text);
+                        if state.in_flight_acp_turn {
+                            if is_thought {
+                                state.stream_thought_buf.push_str(&text);
+                            } else {
+                                state.stream_text_buf.push_str(&text);
+                            }
+                            true
                         } else {
-                            state.stream_text_buf.push_str(&text);
+                            // Ignore historical replay chunks emitted by `agy acp` during
+                            // `session/resume` or `session/load`; Vault disk transcript is authoritative.
+                            false
                         }
+                    };
+                    if accept {
+                        self.event_bus
+                            .emit(
+                                Some(session_id),
+                                HubEventPayload::AssistantDelta { text, is_thought },
+                            )
+                            .await;
                     }
-                    self.event_bus
-                        .emit(
-                            Some(session_id),
-                            HubEventPayload::AssistantDelta { text, is_thought },
-                        )
-                        .await;
                 }
                 AdapterEvent::ToolCallUpdated { session_id, tool } => {
                     self.event_bus

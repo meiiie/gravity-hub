@@ -11,8 +11,8 @@ use gravity_adapter::{
 use gravity_core::{ExtraRuntimeConfig, HubRuntime};
 use gravity_protocol::{ProviderKind, ProviderStatusInfo};
 use gravity_server::{
-    AppState, AuthConfig, IosInstallerState, NetworkInfo, build_router, desktop_bridge,
-    relay_client,
+    AppState, AuthConfig, IosInstallerState, NetworkInfo, build_router, cdp_injector,
+    desktop_bridge, relay_client,
 };
 use gravity_vault::VaultRoots;
 use tokio::sync::mpsc;
@@ -118,6 +118,8 @@ enum Commands {
     },
     /// Install official Antigravity Desktop Sidecar bridge & low-latency sync hooks
     InstallBridge,
+    /// Restart & launch Antigravity Desktop with localhost CDP (`127.0.0.1:9222`) enabled
+    LaunchDesktopLive,
 }
 
 #[derive(Debug, Subcommand)]
@@ -285,6 +287,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             );
             println!("Restart Antigravity Desktop App once so it launches the sidecar.");
         }
+        Commands::LaunchDesktopLive => {
+            let client = reqwest::Client::builder()
+                .no_proxy()
+                .timeout(std::time::Duration::from_secs(3))
+                .build()?;
+            let res = cdp_injector::launch_antigravity_with_cdp(&client).await?;
+            println!("{res}");
+        }
         Commands::Serve {
             bind,
             token,
@@ -363,7 +373,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             ProviderKind::ClaudeCode => (
                                 Arc::new(ClaudeCodeAdapter::new(bin.clone(), tx.clone())),
                                 ClaudeCodeAdapter::default_models(),
-                                false,
+                                true,
                             ),
                             ProviderKind::Codex => (
                                 Arc::new(CodexAdapter::new(bin.clone(), tx.clone())),

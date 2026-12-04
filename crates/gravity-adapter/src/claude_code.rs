@@ -5,17 +5,20 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use chrono::Utc;
 use gravity_protocol::{
-    AvailableModelInfo, ConfigChoice, ConfigOption, PromptImageAttachment, ProviderKind,
-    SessionSummary, TokenUsage, ToolCallInfo,
+    ApprovalOption, ApprovalRequest, AvailableModelInfo, ConfigChoice, ConfigOption,
+    PromptImageAttachment, ProviderKind, SessionSummary, TokenUsage, ToolCallInfo,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{Mutex, mpsc, oneshot};
-use tracing::debug;
+use tracing::{debug, warn};
 use uuid::Uuid;
 
 use crate::{AdapterError, AdapterEvent, AgentAdapter, SessionHandleInfo, spawn_cli_command};
+
+const MAX_TOOL_OUTPUT_CHARS: usize = 8_000;
 
 struct ClaudeSessionState {
     cwd: PathBuf,
@@ -26,12 +29,29 @@ struct ClaudeSessionState {
     extra_env: HashMap<String, String>,
 }
 
-/// Real Claude Code CLI adapter (`claude -p --output-format stream-json --verbose --include-partial-messages`).
+struct PendingClaudeApproval {
+    sdk_request_id: String,
+    original_input: Value,
+    write_tx: mpsc::Sender<String>,
+}
+
+struct ActiveClaudeTurn {
+    cancel_tx: oneshot::Sender<()>,
+    write_tx: mpsc::Sender<String>,
+}
+
+/// Real Claude Code CLI adapter using the bidirectional `stream-json` SDK protocol:
+/// - `--input-format stream-json --output-format stream-json --verbose --include-partial-messages`
+/// - Full multimodal base64 image attachments
+/// - True 2-way interactive tool approvals (`--permission-prompt-tool stdio` + `control_request` / `control_response`)
+/// - Complete `tool_result` output + status completion
+/// - Graceful `control_request` (`interrupt`) cancellation before process termination
 pub struct ClaudeCodeAdapter {
     binary_path: PathBuf,
     event_tx: mpsc::Sender<AdapterEvent>,
     sessions: Mutex<HashMap<String, ClaudeSessionState>>,
-    cancel_handles: Arc<Mutex<HashMap<String, oneshot::Sender<()>>>>,
+    active_turns: Arc<Mutex<HashMap<String, ActiveClaudeTurn>>>,
+    pending_approvals: Arc<Mutex<HashMap<String, PendingClaudeApproval>>>,
     cached_version: Mutex<Option<String>>,
 }
 
@@ -41,7 +61,8 @@ impl ClaudeCodeAdapter {
             binary_path,
             event_tx,
             sessions: Mutex::new(HashMap::new()),
-            cancel_handles: Arc::new(Mutex::new(HashMap::new())),
+            active_turns: Arc::new(Mutex::new(HashMap::new())),
+            pending_approvals: Arc::new(Mutex::new(HashMap::new())),
             cached_version: Mutex::new(None),
         }
     }
@@ -121,7 +142,7 @@ impl ClaudeCodeAdapter {
                     ConfigChoice {
                         value: "accept-edits".into(),
                         name: "Accept Edits".into(),
-                        description: Some("Auto-approve file edits".into()),
+                        description: Some("Auto-approve file edits; ask for bash".into()),
                     },
                     ConfigChoice {
                         value: "plan".into(),
@@ -131,7 +152,7 @@ impl ClaudeCodeAdapter {
                     ConfigChoice {
                         value: "default".into(),
                         name: "Ask".into(),
-                        description: Some("Default Claude Code permissions".into()),
+                        description: Some("Approve sensitive tools on iPhone / Web".into()),
                     },
                 ],
             },
@@ -237,7 +258,7 @@ impl AgentAdapter for ClaudeCodeAdapter {
         &self,
         session_id: &str,
         text: &str,
-        _images: &[PromptImageAttachment],
+        images: &[PromptImageAttachment],
     ) -> Result<(String, Option<TokenUsage>), AdapterError> {
         let (cwd, started_once, model, effort, mode, extra_env) = {
             let map = self.sessions.lock().await;
@@ -259,6 +280,8 @@ impl AgentAdapter for ClaudeCodeAdapter {
             cmd.envs(&extra_env);
         }
         cmd.arg("-p")
+            .arg("--input-format")
+            .arg("stream-json")
             .arg("--output-format")
             .arg("stream-json")
             .arg("--verbose")
@@ -280,12 +303,20 @@ impl AgentAdapter for ClaudeCodeAdapter {
                 cmd.arg("--dangerously-skip-permissions");
             }
             "accept-edits" => {
-                cmd.arg("--permission-mode").arg("acceptEdits");
+                cmd.arg("--permission-mode")
+                    .arg("acceptEdits")
+                    .arg("--permission-prompt-tool")
+                    .arg("stdio");
             }
             "plan" => {
-                cmd.arg("--permission-mode").arg("plan");
+                cmd.arg("--permission-mode")
+                    .arg("plan")
+                    .arg("--permission-prompt-tool")
+                    .arg("stdio");
             }
-            _ => {}
+            _ => {
+                cmd.arg("--permission-prompt-tool").arg("stdio");
+            }
         }
 
         cmd.current_dir(&cwd)
@@ -301,10 +332,26 @@ impl AgentAdapter for ClaudeCodeAdapter {
             ))
         })?;
 
-        if let Some(mut stdin) = child.stdin.take() {
-            let _ = stdin.write_all(text.as_bytes()).await;
-            let _ = stdin.shutdown().await;
-        }
+        let mut child_stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| AdapterError::SpawnFailed("missing claude stdin".into()))?;
+        let (write_tx, mut write_rx) = mpsc::channel::<String>(64);
+        let writer_task = tokio::spawn(async move {
+            while let Some(line) = write_rx.recv().await {
+                if child_stdin.write_all(line.as_bytes()).await.is_err() {
+                    break;
+                }
+                if child_stdin.write_all(b"\n").await.is_err() {
+                    break;
+                }
+                let _ = child_stdin.flush().await;
+            }
+            let _ = child_stdin.shutdown().await;
+        });
+
+        let user_msg = build_claude_user_stream_message(text, images);
+        let _ = write_tx.send(user_msg.to_string()).await;
 
         let stdout = child
             .stdout
@@ -313,10 +360,13 @@ impl AgentAdapter for ClaudeCodeAdapter {
         let stderr = child.stderr.take();
 
         let (cancel_tx, mut cancel_rx) = oneshot::channel::<()>();
-        self.cancel_handles
-            .lock()
-            .await
-            .insert(session_id.to_string(), cancel_tx);
+        self.active_turns.lock().await.insert(
+            session_id.to_string(),
+            ActiveClaudeTurn {
+                cancel_tx,
+                write_tx: write_tx.clone(),
+            },
+        );
 
         let stderr_task = tokio::spawn(async move {
             let mut err_buf = String::new();
@@ -340,11 +390,21 @@ impl AgentAdapter for ClaudeCodeAdapter {
         let mut final_usage: Option<TokenUsage> = None;
         let mut cancelled = false;
         let mut error_result: Option<String> = None;
+        let mut tool_names_by_id: HashMap<String, String> = HashMap::new();
+        let mut saw_result = false;
 
         loop {
             tokio::select! {
                 _ = &mut cancel_rx => {
                     cancelled = true;
+                    // Graceful SDK interrupt first so Claude saves session state cleanly.
+                    let interrupt = json!({
+                        "type": "control_request",
+                        "request_id": Uuid::new_v4().to_string(),
+                        "request": { "subtype": "interrupt" }
+                    });
+                    let _ = write_tx.send(interrupt.to_string()).await;
+                    tokio::time::sleep(Duration::from_millis(350)).await;
                     let _ = child.kill().await;
                     break;
                 }
@@ -359,21 +419,50 @@ impl AgentAdapter for ClaudeCodeAdapter {
                     let Ok(val) = serde_json::from_str::<Value>(trimmed) else {
                         continue;
                     };
-                    parse_claude_stream_event(
+                    if val.get("type").and_then(Value::as_str) == Some("control_request") {
+                        handle_claude_control_request(
+                            session_id,
+                            &val,
+                            &write_tx,
+                            &self.pending_approvals,
+                            &self.event_tx,
+                        )
+                        .await;
+                        continue;
+                    }
+                    let is_result = parse_claude_stream_event(
                         session_id,
                         &val,
                         &self.event_tx,
+                        &mut tool_names_by_id,
                         &mut emitted_any_text,
                         &mut final_usage,
                         &mut error_result,
                     )
                     .await;
+                    if is_result {
+                        saw_result = true;
+                        break;
+                    }
                 }
             }
         }
 
-        self.cancel_handles.lock().await.remove(session_id);
-        let status = child.wait().await.ok();
+        // Drop stdin writer so `claude -p --input-format stream-json` exits cleanly after `result`.
+        drop(write_tx);
+        self.active_turns.lock().await.remove(session_id);
+        let _ = writer_task.await;
+
+        let status = if saw_result {
+            if let Ok(res) = tokio::time::timeout(Duration::from_secs(3), child.wait()).await {
+                res.ok()
+            } else {
+                let _ = child.kill().await;
+                child.wait().await.ok()
+            }
+        } else {
+            child.wait().await.ok()
+        };
         let stderr_text = stderr_task.await.unwrap_or_default();
 
         if cancelled {
@@ -401,8 +490,14 @@ impl AgentAdapter for ClaudeCodeAdapter {
     }
 
     async fn cancel_turn(&self, session_id: &str) -> Result<(), AdapterError> {
-        if let Some(tx) = self.cancel_handles.lock().await.remove(session_id) {
-            let _ = tx.send(());
+        if let Some(turn) = self.active_turns.lock().await.remove(session_id) {
+            let interrupt = json!({
+                "type": "control_request",
+                "request_id": Uuid::new_v4().to_string(),
+                "request": { "subtype": "interrupt" }
+            });
+            let _ = turn.write_tx.try_send(interrupt.to_string());
+            let _ = turn.cancel_tx.send(());
         }
         Ok(())
     }
@@ -428,11 +523,184 @@ impl AgentAdapter for ClaudeCodeAdapter {
 
     async fn respond_approval(
         &self,
-        _request_id: &str,
-        _option_id: Option<&str>,
-        _cancelled: bool,
+        request_id: &str,
+        option_id: Option<&str>,
+        cancelled: bool,
     ) -> Result<(), AdapterError> {
-        Ok(())
+        let pending = self.pending_approvals.lock().await.remove(request_id);
+        let Some(pending) = pending else {
+            return Err(AdapterError::InvalidInput(format!(
+                "unknown or expired Claude approval request: {request_id}"
+            )));
+        };
+
+        let allow = !cancelled && matches!(option_id, Some("allow" | "allow_once" | "allow_always"));
+        let response_body = if allow {
+            json!({
+                "behavior": "allow",
+                "updatedInput": pending.original_input
+            })
+        } else {
+            json!({
+                "behavior": "deny",
+                "message": "User declined tool execution in NekoHub"
+            })
+        };
+
+        let control_response = json!({
+            "type": "control_response",
+            "response": {
+                "subtype": "success",
+                "request_id": pending.sdk_request_id,
+                "response": response_body
+            }
+        });
+        pending
+            .write_tx
+            .send(control_response.to_string())
+            .await
+            .map_err(|_| AdapterError::Disconnected)
+    }
+}
+
+fn build_claude_user_stream_message(text: &str, images: &[PromptImageAttachment]) -> Value {
+    if images.is_empty() {
+        return json!({
+            "type": "user",
+            "message": {
+                "role": "user",
+                "content": text
+            }
+        });
+    }
+
+    let mut blocks = Vec::with_capacity(images.len() + 1);
+    for img in images {
+        let mime = if img.mime_type.trim().is_empty() {
+            "image/png"
+        } else {
+            img.mime_type.trim()
+        };
+        blocks.push(json!({
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": mime,
+                "data": img.data_base64
+            }
+        }));
+    }
+    if !text.trim().is_empty() {
+        blocks.push(json!({
+            "type": "text",
+            "text": text
+        }));
+    }
+    json!({
+        "type": "user",
+        "message": {
+            "role": "user",
+            "content": blocks
+        }
+    })
+}
+
+async fn handle_claude_control_request(
+    session_id: &str,
+    val: &Value,
+    write_tx: &mpsc::Sender<String>,
+    pending_approvals: &Arc<Mutex<HashMap<String, PendingClaudeApproval>>>,
+    event_tx: &mpsc::Sender<AdapterEvent>,
+) {
+    let sdk_request_id = val
+        .get("request_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let Some(req) = val.get("request") else {
+        return;
+    };
+    let subtype = req.get("subtype").and_then(Value::as_str).unwrap_or("");
+    if subtype != "can_use_tool" || sdk_request_id.is_empty() {
+        warn!(subtype, "unhandled Claude control_request subtype");
+        return;
+    }
+
+    let tool_name = req
+        .get("tool_name")
+        .and_then(Value::as_str)
+        .unwrap_or("tool")
+        .to_string();
+    let input = req.get("input").cloned().unwrap_or_else(|| json!({}));
+    let command = input
+        .get("command")
+        .or_else(|| input.get("file_path"))
+        .or_else(|| input.get("path"))
+        .and_then(Value::as_str)
+        .map(ToString::to_string);
+
+    let hub_request_id = Uuid::new_v4().to_string();
+    pending_approvals.lock().await.insert(
+        hub_request_id.clone(),
+        PendingClaudeApproval {
+            sdk_request_id,
+            original_input: input,
+            write_tx: write_tx.clone(),
+        },
+    );
+
+    let approval = ApprovalRequest {
+        request_id: hub_request_id,
+        session_id: session_id.to_string(),
+        tool_call_id: tool_name.clone(),
+        title: format!("Claude Code yêu cầu chạy `{tool_name}`"),
+        command,
+        is_question: false,
+        options: vec![
+            ApprovalOption {
+                option_id: "allow".into(),
+                label: "Cho phép".into(),
+                kind: Some("allow_once".into()),
+                warning: None,
+            },
+            ApprovalOption {
+                option_id: "deny".into(),
+                label: "Từ chối".into(),
+                kind: Some("reject_once".into()),
+                warning: None,
+            },
+        ],
+        created_at: Utc::now().to_rfc3339(),
+    };
+    let _ = event_tx.send(AdapterEvent::ApprovalRequested(approval)).await;
+}
+
+fn extract_tool_result_text(content: Option<&Value>) -> String {
+    let Some(v) = content else {
+        return String::new();
+    };
+    if let Some(s) = v.as_str() {
+        return clip_chars(s.trim(), MAX_TOOL_OUTPUT_CHARS);
+    }
+    if let Some(arr) = v.as_array() {
+        let mut parts = Vec::new();
+        for block in arr {
+            if let Some(t) = block.get("text").and_then(Value::as_str) {
+                parts.push(t.trim());
+            }
+        }
+        return clip_chars(&parts.join("\n"), MAX_TOOL_OUTPUT_CHARS);
+    }
+    clip_chars(&v.to_string(), MAX_TOOL_OUTPUT_CHARS)
+}
+
+fn clip_chars(text: &str, max_chars: usize) -> String {
+    let mut chars = text.chars();
+    let out: String = chars.by_ref().take(max_chars).collect();
+    if chars.next().is_some() {
+        format!("{out}…")
+    } else {
+        out
     }
 }
 
@@ -440,14 +708,17 @@ async fn parse_claude_stream_event(
     session_id: &str,
     val: &Value,
     event_tx: &mpsc::Sender<AdapterEvent>,
+    tool_names_by_id: &mut HashMap<String, String>,
     emitted_any_text: &mut bool,
     final_usage: &mut Option<TokenUsage>,
     error_result: &mut Option<String>,
-) {
+) -> bool {
     let event_type = val.get("type").and_then(Value::as_str).unwrap_or("");
     match event_type {
         "stream_event" => {
-            let Some(ev) = val.get("event") else { return };
+            let Some(ev) = val.get("event") else {
+                return false;
+            };
             if ev.get("type").and_then(Value::as_str) == Some("content_block_delta")
                 && let Some(delta) = ev.get("delta")
             {
@@ -477,6 +748,7 @@ async fn parse_claude_stream_event(
                         .await;
                 }
             }
+            false
         }
         "assistant" => {
             if let Some(blocks) = val.pointer("/message/content").and_then(Value::as_array) {
@@ -493,6 +765,7 @@ async fn parse_claude_stream_event(
                             .and_then(Value::as_str)
                             .unwrap_or("tool")
                             .to_string();
+                        tool_names_by_id.insert(id.clone(), name.clone());
                         let input = b.get("input").cloned();
                         let _ = event_tx
                             .send(AdapterEvent::ToolCallUpdated {
@@ -512,6 +785,44 @@ async fn parse_claude_stream_event(
                     }
                 }
             }
+            false
+        }
+        "user" => {
+            // Capture real `tool_result` blocks so every Claude tool call transitions cleanly
+            // from `running` -> `completed` / `error` with its actual output text.
+            if let Some(blocks) = val.pointer("/message/content").and_then(Value::as_array) {
+                for b in blocks {
+                    if b.get("type").and_then(Value::as_str) == Some("tool_result")
+                        && let Some(tool_id) = b.get("tool_use_id").and_then(Value::as_str)
+                    {
+                        let is_err = b.get("is_error").and_then(Value::as_bool).unwrap_or(false);
+                        let out_text = extract_tool_result_text(b.get("content"));
+                        let name = tool_names_by_id
+                            .get(tool_id)
+                            .cloned()
+                            .unwrap_or_else(|| "tool".to_string());
+                        let _ = event_tx
+                            .send(AdapterEvent::ToolCallUpdated {
+                                session_id: session_id.to_string(),
+                                tool: ToolCallInfo {
+                                    id: tool_id.to_string(),
+                                    name: name.clone(),
+                                    title: Some(name),
+                                    kind: Some("tool".into()),
+                                    status: Some(
+                                        if is_err { "error" } else { "completed" }.into(),
+                                    ),
+                                    input: None,
+                                    output: (!out_text.is_empty())
+                                        .then_some(Value::String(out_text)),
+                                    diff_stats: None,
+                                },
+                            })
+                            .await;
+                    }
+                }
+            }
+            false
         }
         "result" => {
             if val.get("is_error").and_then(Value::as_bool) == Some(true)
@@ -542,7 +853,131 @@ async fn parse_claude_stream_event(
                     thought_tokens: 0,
                 });
             }
+            true
         }
-        _ => {}
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builds_multimodal_stream_json_user_message_with_images() {
+        let img = PromptImageAttachment {
+            mime_type: "image/png".into(),
+            data_base64: "AAAA".into(),
+        };
+        let msg = build_claude_user_stream_message("Describe this UI", &[img]);
+        assert_eq!(msg["type"], "user");
+        let content = msg["message"]["content"].as_array().unwrap();
+        assert_eq!(content.len(), 2);
+        assert_eq!(content[0]["type"], "image");
+        assert_eq!(content[0]["source"]["media_type"], "image/png");
+        assert_eq!(content[0]["source"]["data"], "AAAA");
+        assert_eq!(content[1]["type"], "text");
+        assert_eq!(content[1]["text"], "Describe this UI");
+    }
+
+    #[tokio::test]
+    async fn parses_tool_use_and_tool_result_completion_events() {
+        let (tx, mut rx) = mpsc::channel(16);
+        let mut names = HashMap::new();
+        let mut emitted = false;
+        let mut usage = None;
+        let mut err = None;
+
+        let tool_use = json!({
+            "type": "assistant",
+            "message": {
+                "content": [{
+                    "type": "tool_use",
+                    "id": "toolu_1",
+                    "name": "Bash",
+                    "input": { "command": "cargo test" }
+                }]
+            }
+        });
+        assert!(
+            !parse_claude_stream_event("s1", &tool_use, &tx, &mut names, &mut emitted, &mut usage, &mut err).await
+        );
+        let tool_res = json!({
+            "type": "user",
+            "message": {
+                "content": [{
+                    "type": "tool_result",
+                    "tool_use_id": "toolu_1",
+                    "content": "test result: ok. 12 passed",
+                    "is_error": false
+                }]
+            }
+        });
+        assert!(
+            !parse_claude_stream_event("s1", &tool_res, &tx, &mut names, &mut emitted, &mut usage, &mut err).await
+        );
+
+        let ev1 = rx.recv().await.unwrap();
+        let ev2 = rx.recv().await.unwrap();
+        match ev1 {
+            AdapterEvent::ToolCallUpdated { tool, .. } => {
+                assert_eq!(tool.id, "toolu_1");
+                assert_eq!(tool.status.as_deref(), Some("running"));
+            }
+            other => panic!("expected ToolCallUpdated running, got {other:?}"),
+        }
+        match ev2 {
+            AdapterEvent::ToolCallUpdated { tool, .. } => {
+                assert_eq!(tool.id, "toolu_1");
+                assert_eq!(tool.name, "Bash");
+                assert_eq!(tool.status.as_deref(), Some("completed"));
+                assert_eq!(
+                    tool.output.as_ref().and_then(Value::as_str),
+                    Some("test result: ok. 12 passed")
+                );
+            }
+            other => panic!("expected ToolCallUpdated completed, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn emits_approval_and_writes_control_response_on_can_use_tool() {
+        let (event_tx, mut event_rx) = mpsc::channel(16);
+        let (write_tx, mut write_rx) = mpsc::channel(16);
+        let adapter = ClaudeCodeAdapter::new(PathBuf::from("claude"), event_tx.clone());
+
+        let ctrl = json!({
+            "type": "control_request",
+            "request_id": "sdk_req_42",
+            "request": {
+                "subtype": "can_use_tool",
+                "tool_name": "Bash",
+                "input": { "command": "rm -rf target" }
+            }
+        });
+        handle_claude_control_request(
+            "s1",
+            &ctrl,
+            &write_tx,
+            &adapter.pending_approvals,
+            &event_tx,
+        )
+        .await;
+
+        let req = match event_rx.recv().await.unwrap() {
+            AdapterEvent::ApprovalRequested(r) => r,
+            other => panic!("expected ApprovalRequested, got {other:?}"),
+        };
+        assert_eq!(req.command.as_deref(), Some("rm -rf target"));
+
+        adapter
+            .respond_approval(&req.request_id, Some("allow"), false)
+            .await
+            .unwrap();
+        let sent_line = write_rx.recv().await.unwrap();
+        let sent: Value = serde_json::from_str(&sent_line).unwrap();
+        assert_eq!(sent["type"], "control_response");
+        assert_eq!(sent["response"]["request_id"], "sdk_req_42");
+        assert_eq!(sent["response"]["response"]["behavior"], "allow");
     }
 }
