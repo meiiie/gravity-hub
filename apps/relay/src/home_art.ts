@@ -68,6 +68,29 @@ export function renderHomeArt(cat: string) {
       </g></g>
       <path d="M434 26v16m-8-8h16" stroke="#5b9c94" stroke-linecap="round"/><circle cx="38" cy="162" r="4" fill="#6fa5a0"/>
     </svg>`,
+    journey: `<svg class="journey-art" viewBox="0 0 380 104" fill="none" aria-hidden="true">
+      <ellipse cx="190" cy="86" rx="169" ry="12" fill="#c7e8db" fill-opacity=".55"/>
+      <path d="M75 57C118 57 122 36 164 36M217 36c42 0 47 21 91 21" stroke="#91beb0" stroke-dasharray="3 6"/>
+      <path class="trail-draw" pathLength="1" stroke-dasharray="1" d="M75 64C118 64 122 43 164 43M217 43c42 0 47 21 91 21" stroke="#238c83" stroke-opacity=".55" stroke-linecap="round"/>
+      <g class="art-arrival" data-arrive-x="-12"><g class="art-piece">
+        <rect x="18" y="26" width="70" height="47" rx="7" fill="#f2fff8" stroke="#79aa9c"/>
+        <rect x="24" y="32" width="58" height="34" rx="3" fill="#0b5261"/>
+        <path d="m36 42-5 5 5 5m9-10 5 5-5 5m12 0h11" stroke="#b5f8e5" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M10 74h86l-7 7H17l-7-7Z" fill="#d7eee2" stroke="#79aa9c"/>
+      </g></g>
+      <g class="art-arrival" data-arrive-y="-12"><g class="art-piece">
+        <circle cx="190" cy="44" r="34" fill="#ebfff2" stroke="#a2cdbc"/>
+        <ellipse cx="190" cy="44" rx="46" ry="17" stroke="#71ad9a" transform="rotate(-24 190 44)"/>
+        ${neko(165, 18, 50)}
+      </g></g>
+      <g class="art-arrival" data-arrive-x="12"><g class="art-piece">
+        <rect x="307" y="17" width="39" height="67" rx="10" fill="#0b5261"/>
+        <rect x="311" y="22" width="31" height="57" rx="6" fill="#effff5"/>
+        <path d="M322 26h10" stroke="#83b3a2" stroke-width="2" stroke-linecap="round"/>
+        <path d="m319 49 5 5 10-12" stroke="#208c77" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M321 73h12M354 25v10m-5-5h10" stroke="#83b3a2" stroke-linecap="round"/>
+      </g></g>
+    </svg>`,
     horizon: `<svg viewBox="0 0 1440 460" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true">
       <path d="M1155 55a42 42 0 1 0 31 69 37 37 0 0 1-31-69Z" fill="#ddfff1"/>
       <path d="M547 460c124-163 247-194 386-202 177-10 227-115 507-137v339H547Z" fill="#0a6370"/>

@@ -1,5 +1,6 @@
 import { gsap } from 'gsap';
 import { animate, stagger } from 'animejs';
+import { createIllustrationDepth } from './home_details';
 
 const hero = document.querySelector<HTMLElement>('.hero')!;
 const toggle = document.querySelector<HTMLButtonElement>('#motion-toggle')!;
@@ -41,6 +42,8 @@ const magneticTweens: gsap.core.Tween[] = [];
 const rings = [...document.querySelectorAll<HTMLElement>('.ripple-pool i')];
 const ripples: Array<gsap.core.Tween | undefined> = [];
 let ringIndex = 0;
+const updateIllustrationActivity = createIllustrationDepth(() =>
+  enabled() && pageActive && !document.hidden && fine.matches);
 
 function enabled() { return !paused && !reduced.matches; }
 function sceneActive() { return enabled() && heroVisible && pageActive && !document.hidden; }
@@ -66,6 +69,7 @@ function updateActivity() {
   magneticTweens.forEach(tween => tween.paused(!page || !fine.matches));
   intro?.paused(!page);
   revealTweens.forEach(tween => tween.paused(!page));
+  updateIllustrationActivity();
   updateScrollDepth();
 }
 
@@ -76,7 +80,7 @@ const revealObserver = new IntersectionObserver(entries => {
     if (!entry.isIntersecting) return;
     revealObserver.unobserve(entry.target);
     if (!enabled()) return;
-    if (entry.target.matches('.feature-art')) {
+    if (entry.target.matches('.feature-art, .journey-art')) {
       // Arrival belongs to an outer SVG group; CSS hover owns the inner group.
       // Build each illustration once when its artwork (not just its card) enters.
       const pieces = entry.target.querySelectorAll<SVGGElement>('.art-arrival');
@@ -89,6 +93,14 @@ const revealObserver = new IntersectionObserver(entries => {
         ease: 'power2.out', clearProps: 'transform,opacity',
         paused: !pageActive || document.hidden,
       }));
+      if (entry.target.matches('.journey-art')) {
+        revealTweens.push(gsap.fromTo(entry.target.querySelector('.trail-draw'), {
+          strokeDashoffset: 1,
+        }, {
+          strokeDashoffset: 0, duration: 1.3, ease: 'power2.out',
+          clearProps: 'strokeDashoffset', paused: !pageActive || document.hidden,
+        }));
+      }
       return;
     }
     revealTweens.push(gsap.fromTo(entry.target, { y: 24 }, {
@@ -97,7 +109,7 @@ const revealObserver = new IntersectionObserver(entries => {
     }));
   });
 }, { rootMargin: '0px 0px -4% 0px' });
-document.querySelectorAll('.agent-strip > .container, .section-head, .feature-grid article, .feature-art, .install-heading, .install-panel, .faq > div, .closing > .container, .footer-top, .footer-wordmark')
+document.querySelectorAll('.agent-strip > .container, .section-head, .feature-grid article, .feature-art, .journey-art, .install-heading, .install-panel, .faq > div, .closing > .container, .footer-top, .footer-wordmark')
   .forEach(element => revealObserver.observe(element));
 
 function configureMotion() {

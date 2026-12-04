@@ -126,8 +126,10 @@ h2 { font-size: clamp(46px, 5.3vw, 74px); line-height: 1.12; letter-spacing: -.0
 .feature-grid h3 { font-size: clamp(26px, 2.7vw, 38px); line-height: 1.17; letter-spacing: -.035em; margin-block: 17px 12px; }
 .feature-local h3 { font-size: clamp(30px, 3.3vw, 47px); }
 .feature-grid p { font-size: 15px; color: var(--body); }
-.feature-art { position: relative; padding: 18px 28px 0; }
-.feature-art > svg { display: block; width: 100%; height: auto; }
+.feature-art { position: relative; isolation: isolate; overflow: hidden; padding: 18px 28px 0; }
+.art-depth { position: relative; }
+.art-depth > svg { display: block; width: 100%; height: auto; }
+.art-halo { position: absolute; inset: 0 auto auto 0; width: 260px; height: 260px; border-radius: 50%; background: radial-gradient(circle, #fffef4 0, #c2fff04d 45%, transparent 70%); opacity: 0; pointer-events: none; }
 .local-art { padding: 18px 12px 28px 0; }
 .art-caption { position: absolute; bottom: 13px; right: 28px; font: 10px/1.5 var(--mono); letter-spacing: .8px; color: #437367; }
 .art-piece { transition: transform .5s cubic-bezier(.2,.6,.3,1); }
@@ -138,8 +140,9 @@ h2 { font-size: clamp(46px, 5.3vw, 74px); line-height: 1.12; letter-spacing: -.0
 .text-link { display: inline-flex; align-items: center; gap: 30px; font-size: 14px; border-bottom: 1px solid #70b0aa; padding-block: 7px; }
 .text-link:hover svg { transform: translate(2px, -2px); }
 .text-link svg { transition: transform .2s; }
-.install-trail { display: flex; align-items: center; gap: 12px; margin-top: 52px; color: #3d6e60; font: 9px/1.5 var(--mono); letter-spacing: .5px; }
-.install-trail i { width: 23px; height: 1px; background: #8eb5a2; }
+.install-trail { width: 100%; max-width: 350px; margin-top: 36px; color: #3d6e60; font: 9px/1.5 var(--mono); letter-spacing: .5px; }
+.journey-art { display: block; width: 100%; height: auto; overflow: visible; }
+.trail-labels { display: flex; justify-content: space-between; padding-inline: 4% 9%; gap: 12px; }
 .install-panel { overflow: hidden; background: #083e4b; color: #edfff7; border: 1px solid #396d72; border-radius: 24px; box-shadow: 0 28px 65px #065d5924; min-width: 0; }
 .install-panel :is(button, a, [tabindex]):focus-visible { outline-color: #c4ffed; }
 .terminal-bar { padding: 19px 25px; border-bottom: 1px solid #4e83874d; display: flex; align-items: center; justify-content: space-between; font: 10px/1.5 var(--mono); letter-spacing: .4px; color: #bdded5; }
