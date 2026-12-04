@@ -48,6 +48,9 @@ final class HubSessionModel: ObservableObject {
     @Published var activeCloudDevice: CloudDevice?
     @Published var isRefreshingCloud = false
     @Published var isAuthenticatingCloud = false
+    @Published var isApprovingQR = false
+    @Published var pendingCloudPairCode: String?
+    @Published var cloudSuccessMessage: String?
     @Published var cloudError: String?
 
     var activeWebTarget: ActiveWebTarget? {
@@ -154,9 +157,14 @@ final class HubSessionModel: ObservableObject {
             cloudAccount = account
             persistState()
             HapticService.fire("success")
-            await refreshCloudDevices()
-            if activeCloudDevice == nil, let firstOnline = cloudDevices.first(where: { $0.online }) {
-                openCloudDevice(firstOnline)
+            if let pending = pendingCloudPairCode {
+                pendingCloudPairCode = nil
+                await approveCloudPairCode(pending)
+            } else {
+                await refreshCloudDevices()
+                if activeCloudDevice == nil, let firstOnline = cloudDevices.first(where: { $0.online }) {
+                    openCloudDevice(firstOnline)
+                }
             }
         } catch {
             cloudError = error.localizedDescription
@@ -179,7 +187,12 @@ final class HubSessionModel: ObservableObject {
             cloudAccount = account
             persistState()
             HapticService.fire("success")
-            await refreshCloudDevices()
+            if let pending = pendingCloudPairCode {
+                pendingCloudPairCode = nil
+                await approveCloudPairCode(pending)
+            } else {
+                await refreshCloudDevices()
+            }
         } catch {
             cloudError = error.localizedDescription
             HapticService.fire("error")
@@ -219,6 +232,80 @@ final class HubSessionModel: ObservableObject {
         persistState()
         HapticService.fire("light")
         NotificationService.shared.requestAuthorizationIfNeeded()
+    }
+
+    static func extractCloudPairCode(from raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if let components = URLComponents(string: trimmed),
+           let codeItem = components.queryItems?.first(where: { $0.name.lowercased() == "code" }),
+           let val = codeItem.value?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !val.isEmpty
+        {
+            return val.uppercased()
+        }
+        let upper = trimmed.uppercased()
+        if upper.hasPrefix("NEKO-") && upper.count >= 8 && upper.count <= 20 && !upper.contains(" ") {
+            return upper
+        }
+        return nil
+    }
+
+    func handleScannedQR(_ raw: String) async {
+        cloudError = nil
+        connectionError = nil
+        cloudSuccessMessage = nil
+
+        if let code = Self.extractCloudPairCode(from: raw) {
+            if cloudAccount != nil {
+                await approveCloudPairCode(code)
+            } else {
+                pendingCloudPairCode = code
+                cloudSuccessMessage = "Đã quét mã \(code) — hãy đăng nhập NekoHub Cloud để hoàn tất ghép máy."
+                HapticService.fire("light")
+            }
+            return
+        }
+
+        await connect(rawInput: raw)
+    }
+
+    func approveCloudPairCode(_ code: String) async {
+        guard let account = cloudAccount,
+              let token = KeychainStore.loadCloudSessionToken()
+        else {
+            pendingCloudPairCode = code
+            return
+        }
+        cloudError = nil
+        cloudSuccessMessage = nil
+        isApprovingQR = true
+        defer { isApprovingQR = false }
+        do {
+            let approved = try await CloudAccountService.approveDeviceCode(
+                origin: account.relayOrigin,
+                sessionToken: token,
+                code: code
+            )
+            cloudSuccessMessage = "Đã ghép máy \"\(approved.name)\" vào tài khoản! Đang chờ máy trực tuyến..."
+            HapticService.fire("success")
+            await refreshCloudDevices()
+            for _ in 0..<5 {
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                await refreshCloudDevices()
+                if let onlineMatch = cloudDevices.first(where: {
+                    (!approved.id.isEmpty && $0.id == approved.id && $0.online)
+                        || ($0.name == approved.name && $0.online)
+                }) {
+                    cloudSuccessMessage = nil
+                    openCloudDevice(onlineMatch)
+                    return
+                }
+            }
+        } catch {
+            cloudError = error.localizedDescription
+            HapticService.fire("error")
+        }
     }
 
     func renameCloudDevice(_ device: CloudDevice, newName: String) async {

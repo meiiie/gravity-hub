@@ -5,18 +5,25 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
-use axum::http::{HeaderName, HeaderValue, Method, Request};
+use axum::extract::State;
+use axum::http::{HeaderName, HeaderValue, Method, Request, StatusCode};
+use axum::response::{IntoResponse, Json};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
-use tokio::sync::{Mutex, mpsc};
+use serde_json::json;
+use tokio::sync::{Mutex, RwLock, mpsc};
+use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Message as WsMsg;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tower::ServiceExt;
 use tracing::{info, warn};
 
+use crate::AppState;
+
 const MAX_RELAY_BODY_BYTES: usize = 24 * 1024 * 1024;
+pub const DEFAULT_CLOUD_RELAY_URL: &str = "https://nekohub.holilihu.online";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -297,7 +304,7 @@ pub fn spawn_relay_loop(
     router: Router,
     local_auth_token: String,
     local_ws_base: String,
-) {
+) -> JoinHandle<()> {
     tokio::spawn(async move {
         let mut backoff_secs: u64 = 1;
         loop {
@@ -320,7 +327,252 @@ pub fn spawn_relay_loop(
             tokio::time::sleep(Duration::from_secs(backoff_secs)).await;
             backoff_secs = (backoff_secs * 2).min(15);
         }
-    });
+    })
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudPairSession {
+    pub code: String,
+    pub verification_url: String,
+    pub relay_url: String,
+    pub status: String,
+    pub device_id: Option<String>,
+    pub device_name: Option<String>,
+    pub error: Option<String>,
+    pub expires_at_ms: i64,
+}
+
+#[derive(Clone)]
+pub struct CloudRelayState {
+    data_root: PathBuf,
+    default_device_name: Option<String>,
+    active_config: Arc<RwLock<Option<RelayConfig>>>,
+    active_pairing: Arc<RwLock<Option<CloudPairSession>>>,
+    poll_handle: Arc<Mutex<Option<JoinHandle<()>>>>,
+    relay_tx: Option<mpsc::UnboundedSender<RelayConfig>>,
+}
+
+impl CloudRelayState {
+    pub fn new(
+        data_root: PathBuf,
+        default_device_name: Option<String>,
+        relay_tx: Option<mpsc::UnboundedSender<RelayConfig>>,
+    ) -> Self {
+        let loaded = RelayConfig::load(&data_root);
+        Self {
+            data_root,
+            default_device_name,
+            active_config: Arc::new(RwLock::new(loaded)),
+            active_pairing: Arc::new(RwLock::new(None)),
+            poll_handle: Arc::new(Mutex::new(None)),
+            relay_tx,
+        }
+    }
+
+    fn resolve_device_name(&self, override_name: Option<String>) -> String {
+        override_name
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| {
+                self.default_device_name
+                    .clone()
+                    .filter(|s| !s.trim().is_empty())
+            })
+            .or_else(|| std::env::var("COMPUTERNAME").ok())
+            .or_else(|| std::env::var("HOSTNAME").ok())
+            .unwrap_or_else(|| "My Computer".to_string())
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CloudPairQrRequest {
+    relay_url: Option<String>,
+    device_name: Option<String>,
+}
+
+pub(crate) async fn api_cloud_status(State(state): State<AppState>) -> impl IntoResponse {
+    let cfg = state.cloud_relay.active_config.read().await.clone();
+    let pairing = state.cloud_relay.active_pairing.read().await.clone();
+    Json(json!({
+        "connected": cfg.is_some(),
+        "relayUrl": cfg.as_ref().map(|c| c.relay_url.clone()),
+        "deviceId": cfg.as_ref().map(|c| c.device_id.clone()),
+        "deviceName": cfg.as_ref().map(|c| c.device_name.clone()),
+        "pairing": pairing,
+    }))
+}
+
+pub(crate) async fn api_cloud_start_pair_qr(
+    State(state): State<AppState>,
+    body: Option<Json<CloudPairQrRequest>>,
+) -> impl IntoResponse {
+    let req = body.map(|Json(b)| b).unwrap_or_default();
+    let base = req
+        .relay_url
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| DEFAULT_CLOUD_RELAY_URL.to_string())
+        .trim()
+        .trim_end_matches('/')
+        .to_string();
+    let name = state.cloud_relay.resolve_device_name(req.device_name);
+
+    let client = match reqwest::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .build()
+    {
+        Ok(c) => c,
+        Err(err) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": format!("http client error: {err}") })),
+            )
+                .into_response();
+        }
+    };
+
+    let resp = match client
+        .post(format!("{base}/api/relay/device-codes"))
+        .json(&json!({
+            "deviceName": name,
+            "os": std::env::consts::OS,
+            "arch": std::env::consts::ARCH,
+            "version": env!("CARGO_PKG_VERSION"),
+        }))
+        .send()
+        .await
+    {
+        Ok(r) => r,
+        Err(err) => {
+            return (
+                StatusCode::BAD_GATEWAY,
+                Json(json!({ "error": format!("Không kết nối được NekoHub Cloud: {err}") })),
+            )
+                .into_response();
+        }
+    };
+
+    if !resp.status().is_success() {
+        let code = resp.status().as_u16();
+        let err_body = resp.text().await.unwrap_or_default();
+        return (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "error": format!("NekoHub Cloud từ chối mã QR (HTTP {code}): {err_body}") })),
+        )
+            .into_response();
+    }
+
+    let created = match resp.json::<DeviceCodeResponse>().await {
+        Ok(c) => c,
+        Err(err) => {
+            return (
+                StatusCode::BAD_GATEWAY,
+                Json(json!({ "error": format!("Phản hồi Cloud không hợp lệ: {err}") })),
+            )
+                .into_response();
+        }
+    };
+
+    let expires_at_ms = chrono::Utc::now().timestamp_millis() + 10 * 60 * 1000;
+    let session = CloudPairSession {
+        code: created.code.clone(),
+        verification_url: created.verification_url.clone(),
+        relay_url: base.clone(),
+        status: "pending".to_string(),
+        device_id: None,
+        device_name: None,
+        error: None,
+        expires_at_ms,
+    };
+
+    *state.cloud_relay.active_pairing.write().await = Some(session.clone());
+
+    let cloud_state = state.cloud_relay.clone();
+    let code_for_poll = created.code;
+    let secret_for_poll = created.poll_secret;
+    let fallback_name = name;
+
+    let mut handle_guard = state.cloud_relay.poll_handle.lock().await;
+    if let Some(prev) = handle_guard.take() {
+        prev.abort();
+    }
+    *handle_guard = Some(tokio::spawn(async move {
+        for _ in 0..400 {
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            let Ok(poll_resp) = client
+                .post(format!("{base}/api/relay/device-codes/poll"))
+                .json(&json!({
+                    "code": code_for_poll,
+                    "pollSecret": secret_for_poll,
+                }))
+                .send()
+                .await
+            else {
+                continue;
+            };
+            let Ok(parsed) = poll_resp.json::<PollResponse>().await else {
+                continue;
+            };
+            match parsed.status.as_str() {
+                "approved" => {
+                    let (Some(device_id), Some(device_token)) =
+                        (parsed.device_id, parsed.device_token)
+                    else {
+                        let mut guard = cloud_state.active_pairing.write().await;
+                        if let Some(ref mut cur) = *guard {
+                            cur.status = "error".to_string();
+                            cur.error = Some("Thiếu thông tin thiết bị từ Cloud.".to_string());
+                        }
+                        return;
+                    };
+                    let cfg = RelayConfig {
+                        relay_url: base.clone(),
+                        device_id: device_id.clone(),
+                        device_token,
+                        device_name: parsed.device_name.unwrap_or(fallback_name),
+                    };
+                    if let Err(err) = cfg.save(&cloud_state.data_root) {
+                        let mut guard = cloud_state.active_pairing.write().await;
+                        if let Some(ref mut cur) = *guard {
+                            cur.status = "error".to_string();
+                            cur.error = Some(format!("Không lưu được cấu hình Cloud: {err}"));
+                        }
+                        return;
+                    }
+                    *cloud_state.active_config.write().await = Some(cfg.clone());
+                    {
+                        let mut guard = cloud_state.active_pairing.write().await;
+                        if let Some(ref mut cur) = *guard {
+                            cur.status = "approved".to_string();
+                            cur.device_id = Some(device_id);
+                            cur.device_name = Some(cfg.device_name.clone());
+                            cur.error = None;
+                        }
+                    }
+                    if let Some(ref tx) = cloud_state.relay_tx {
+                        let _ = tx.send(cfg);
+                    }
+                    return;
+                }
+                "expired" => {
+                    let mut guard = cloud_state.active_pairing.write().await;
+                    if let Some(ref mut cur) = *guard {
+                        cur.status = "expired".to_string();
+                    }
+                    return;
+                }
+                _ => {}
+            }
+        }
+        let mut guard = cloud_state.active_pairing.write().await;
+        if let Some(ref mut cur) = *guard
+            && cur.status == "pending"
+        {
+            cur.status = "expired".to_string();
+        }
+    }));
+
+    (StatusCode::OK, Json(json!({ "ok": true, "pairing": session }))).into_response()
 }
 
 async fn run_single_relay_session(

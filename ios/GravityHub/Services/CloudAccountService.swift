@@ -67,6 +67,44 @@ enum CloudAccountService {
         let error: String?
     }
 
+    struct ApprovedCloudDevice: Decodable {
+        let id: String
+        let name: String
+    }
+
+    private struct ApproveResponse: Decodable {
+        let ok: Bool?
+        let device: ApprovedCloudDevice?
+        let error: String?
+    }
+
+    static func approveDeviceCode(
+        origin rawOrigin: String,
+        sessionToken: String,
+        code: String
+    ) async throws -> ApprovedCloudDevice {
+        guard let base = normalizedOrigin(rawOrigin) else {
+            throw CloudAccountError.invalidOrigin
+        }
+        var req = URLRequest(url: base.appendingPathComponent("api/relay/device-codes/approve"))
+        req.httpMethod = "POST"
+        req.setValue("Bearer \(sessionToken)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONEncoder().encode(["code": code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()])
+
+        let session = makeSession()
+        defer { session.invalidateAndCancel() }
+        let (data, resp) = try await session.data(for: req)
+        let decoded = try? JSONDecoder().decode(ApproveResponse.self, from: data)
+        if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw CloudAccountError.serverError(decoded?.error ?? "Mã QR không hợp lệ hoặc đã hết hạn (HTTP \(http.statusCode)).")
+        }
+        if let device = decoded?.device {
+            return device
+        }
+        return ApprovedCloudDevice(id: "", name: "Máy tính")
+    }
+
     static func login(
         origin rawOrigin: String,
         email: String,

@@ -574,4 +574,38 @@ export const api = {
       `/api/butler/recipes/${encodeURIComponent(id)}/run`,
       { method: 'POST' }
     ),
+  cloudStatus: () =>
+    apiFetch<{
+      connected: boolean;
+      relayUrl: string | null;
+      deviceId: string | null;
+      deviceName: string | null;
+      pairing: {
+        code: string;
+        verificationUrl: string;
+        relayUrl: string;
+        status: 'pending' | 'approved' | 'expired' | 'error';
+        deviceId: string | null;
+        deviceName: string | null;
+        error: string | null;
+        expiresAtMs: number;
+      } | null;
+    }>('/api/cloud/status'),
+  cloudStartPairQr: (payload?: { relayUrl?: string; deviceName?: string }) =>
+    apiFetch<{
+      ok: boolean;
+      pairing: {
+        code: string;
+        verificationUrl: string;
+        relayUrl: string;
+        status: 'pending' | 'approved' | 'expired' | 'error';
+        deviceId: string | null;
+        deviceName: string | null;
+        error: string | null;
+        expiresAtMs: number;
+      };
+    }>('/api/cloud/pair-qr', {
+      method: 'POST',
+      body: JSON.stringify(payload ?? {}),
+    }),
 };

@@ -1059,6 +1059,23 @@ export function renderPortalHtml(origin: string, prefillCode = '', scriptNonce =
 
     <!-- POST-LOGIN DASHBOARD -->
     <div id="dashView" class="hidden">
+      ${
+        safeCode
+          ? `<!-- Instant 1-Tap QR Approval Banner (when opened via iPhone Camera scanning PC QR!) -->
+      <section id="qrApproveBanner" class="panel" style="margin-bottom:16px;border-color:var(--green-border);background:var(--green-bg)">
+        <div class="row-between">
+          <div>
+            <h2 style="margin:0 0 3px">Xác nhận ghép máy tính qua mã QR</h2>
+            <p class="sub" style="margin:0;color:var(--ink-2)">Mã từ màn hình máy tính: <strong>${safeCode}</strong></p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <button class="btn btn-primary btn-sm" id="btnApproveQrTop" type="button" data-code="${safeCode}">Xác nhận ghép máy này</button>
+          </div>
+        </div>
+        <div id="qrApproveMsg" class="alert" style="margin-top:10px;margin-bottom:0"></div>
+      </section>`
+          : ''
+      }
       <!-- MODE A: Guided 3-Step Onboarding Wizard (when 0 computers paired) -->
       <div id="wizardView" class="wizard-shell hidden">
         <div class="wiz-steps">
@@ -1885,6 +1902,43 @@ export function renderPortalHtml(origin: string, prefillCode = '', scriptNonce =
     }
     wirePairForm("pairForm", "pairCode", "pairSubmit", "pairErr", "pairOk");
     wirePairForm("wizPairForm", "wizPairCode", "wizPairSubmit", "wizPairErr", "wizPairOk");
+
+    const btnApproveQrTop = $("btnApproveQrTop");
+    if (btnApproveQrTop) {
+      btnApproveQrTop.addEventListener("click", async () => {
+        const code = btnApproveQrTop.dataset.code || "";
+        if (!code) return;
+        const msgEl = $("qrApproveMsg");
+        msgEl.className = "alert";
+        btnApproveQrTop.disabled = true;
+        try {
+          const res = await fetch("/api/relay/device-codes/approve", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ code }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            msgEl.className = "alert alert-err show";
+            msgEl.textContent = data.error || "Mã QR đã hết hạn hoặc không hợp lệ.";
+            btnApproveQrTop.disabled = false;
+            return;
+          }
+          msgEl.className = "alert alert-ok show";
+          msgEl.textContent = "Đã ghép máy " + (data.device?.name || "PC") + " ✓ — đang chờ máy tính kết nối trực tuyến…";
+          if (window.history && window.history.replaceState) {
+            window.history.replaceState(null, "", "/");
+          }
+          await loadDevices(true);
+          setTimeout(() => loadDevices(true), 2000);
+          setTimeout(() => loadDevices(true), 4000);
+        } catch {
+          msgEl.className = "alert alert-err show";
+          msgEl.textContent = "Lỗi mạng. Vui lòng thử lại.";
+          btnApproveQrTop.disabled = false;
+        }
+      });
+    }
 
     $("btnRefresh").addEventListener("click", () => loadDevices(true));
 

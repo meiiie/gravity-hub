@@ -49,6 +49,22 @@ struct ConnectView: View {
                             savedHostsSection
                         }
                         directConnectSection
+                        if let success = model.cloudSuccessMessage {
+                            HStack(alignment: .top, spacing: 8) {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.footnote)
+                                    .foregroundStyle(Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255))
+                                Text(success)
+                                    .font(.footnote)
+                                    .foregroundStyle(Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .padding(12)
+                            .background(
+                                Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255).opacity(0.12),
+                                in: RoundedRectangle(cornerRadius: 12)
+                            )
+                        }
                         if let error = model.connectionError ?? model.cloudError {
                             HStack(alignment: .top, spacing: 8) {
                                 Image(systemName: "exclamationmark.triangle.fill")
@@ -119,10 +135,19 @@ struct ConnectView: View {
             await model.refreshCloudDevices()
             await model.refreshFleetStatus()
         }
+        .onChange(of: model.pendingCloudPairCode) { _, newValue in
+            if newValue != nil && model.cloudAccount == nil {
+                withAnimation(.easeOut(duration: 0.2)) {
+                    showingCloudLogin = true
+                }
+            }
+        }
         .sheet(isPresented: $showingScanner) {
             QRScannerSheet { scanned in
-                manualLink = scanned
-                Task { await model.connect(rawInput: scanned) }
+                if HubSessionModel.extractCloudPairCode(from: scanned) == nil {
+                    manualLink = scanned
+                }
+                Task { await model.handleScannedQR(scanned) }
             }
         }
         .alert("Đặt tên máy / tài khoản", isPresented: Binding(
@@ -347,6 +372,26 @@ struct ConnectView: View {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .strokeBorder(borderColor, lineWidth: 1)
                 )
+
+                Button {
+                    showingScanner = true
+                } label: {
+                    HStack(spacing: 9) {
+                        if model.isApprovingQR {
+                            ProgressView().tint(Color(red: 14 / 255, green: 14 / 255, blue: 17 / 255))
+                        } else {
+                            Image(systemName: "qrcode.viewfinder")
+                                .font(.system(size: 16, weight: .semibold))
+                        }
+                        Text(model.isApprovingQR ? "Đang ghép máy tính..." : "Quét mã QR để thêm máy tính")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .foregroundStyle(Color(red: 14 / 255, green: 14 / 255, blue: 17 / 255))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 46)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .disabled(model.isApprovingQR)
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     Button {

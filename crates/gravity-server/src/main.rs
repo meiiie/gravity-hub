@@ -390,6 +390,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 None
             };
 
+            let cloud_default_label = profile_label.clone();
+
             let runtime = HubRuntime::start_with_extras(
                 &state_db_path,
                 vault_roots,
@@ -414,11 +416,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let network = NetworkInfo::from_bind(actual_addr, public_url);
             let listener = NoDelayListener(raw_listener);
 
+            let (relay_tx, mut relay_rx) = mpsc::unbounded_channel::<relay_client::RelayConfig>();
+
             let state = AppState {
                 runtime,
                 auth: auth.clone(),
                 network: network.clone(),
                 ios_installer: IosInstallerState::new(data_root.clone()),
+                cloud_relay: relay_client::CloudRelayState::new(
+                    data_root.clone(),
+                    cloud_default_label,
+                    Some(relay_tx),
+                ),
             };
             let app = build_router(state);
 
@@ -427,21 +436,38 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             } else {
                 format!("http://{actual_addr}")
             };
+            let local_ws_base = if actual_addr.ip().is_unspecified() {
+                format!("ws://127.0.0.1:{}", actual_addr.port())
+            } else {
+                format!("ws://{actual_addr}")
+            };
 
             let active_relay = relay_client::RelayConfig::load(&data_root);
-            if let Some(ref relay_cfg) = active_relay {
-                let local_ws_base = if actual_addr.ip().is_unspecified() {
-                    format!("ws://127.0.0.1:{}", actual_addr.port())
-                } else {
-                    format!("ws://{actual_addr}")
-                };
-                relay_client::spawn_relay_loop(
-                    relay_cfg.clone(),
-                    app.clone(),
-                    auth.token().to_string(),
-                    local_ws_base,
-                );
-            }
+            let relay_app = app.clone();
+            let relay_token = auth.token().to_string();
+            let initial_relay = active_relay.clone();
+            tokio::spawn(async move {
+                let mut current_handle: Option<tokio::task::JoinHandle<()>> =
+                    initial_relay.map(|cfg| {
+                        relay_client::spawn_relay_loop(
+                            cfg,
+                            relay_app.clone(),
+                            relay_token.clone(),
+                            local_ws_base.clone(),
+                        )
+                    });
+                while let Some(next_cfg) = relay_rx.recv().await {
+                    if let Some(prev) = current_handle.take() {
+                        prev.abort();
+                    }
+                    current_handle = Some(relay_client::spawn_relay_loop(
+                        next_cfg,
+                        relay_app.clone(),
+                        relay_token.clone(),
+                        local_ws_base.clone(),
+                    ));
+                }
+            });
 
             println!("============================================================");
             println!("NekoHub v{} ready", env!("CARGO_PKG_VERSION"));

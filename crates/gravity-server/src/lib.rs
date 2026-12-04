@@ -67,6 +67,7 @@ pub struct AppState {
     pub auth: AuthConfig,
     pub network: NetworkInfo,
     pub ios_installer: IosInstallerState,
+    pub cloud_relay: relay_client::CloudRelayState,
 }
 
 async fn auth_middleware(State(state): State<AppState>, req: Request, next: Next) -> Response {
@@ -119,6 +120,11 @@ async fn security_headers_middleware(req: Request, next: Next) -> Response {
 pub fn build_router(state: AppState) -> Router {
     let protected_api = Router::new()
         .route("/api/auth/pair-info", get(handlers::auth_pair_info))
+        .route("/api/cloud/status", get(relay_client::api_cloud_status))
+        .route(
+            "/api/cloud/pair-qr",
+            post(relay_client::api_cloud_start_pair_qr),
+        )
         .route("/api/health", get(handlers::api_health))
         .route(
             "/api/projects",
