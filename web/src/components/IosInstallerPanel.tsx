@@ -442,30 +442,53 @@ export function IosInstallerPanel({
           )}
 
           {job.phase === 'waiting_2fa' && (
-            <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-2.5">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (otpCode.length === 6 && busyAction !== '2fa') {
+                  void handleTwoFactor('submit');
+                }
+              }}
+              className="space-y-2.5 border-t border-[var(--border-subtle)] pt-2.5"
+            >
+              <label
+                htmlFor="ios-2fa-otp"
+                className="block text-[11.5px] font-medium text-[var(--ink-secondary)]"
+              >
+                {m.iosInstaller.otpLabel}
+              </label>
               {job.twoFactor?.lastError && (
-                <p className="text-[11.5px] text-[var(--status-error)]">
+                <p role="alert" className="text-[11.5px] text-[var(--status-error)]">
                   {job.twoFactor.lastError}
                 </p>
               )}
               <div className="flex items-center gap-2">
                 <input
+                  id="ios-2fa-otp"
+                  name="otp"
                   type="text"
                   inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="\d{6}"
                   maxLength={6}
+                  enterKeyHint="done"
+                  required
                   autoFocus
                   value={otpCode}
                   onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   placeholder={m.iosInstaller.otpPlaceholder}
-                  className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-2 text-center font-mono text-[16px] tracking-[0.28em] text-[var(--ink-primary)] outline-none focus:border-[var(--border-focus)]"
+                  className="w-full min-h-[44px] rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-2 text-center font-mono text-[16px] tracking-[0.28em] text-[var(--ink-primary)] outline-none focus:border-[var(--border-focus)]"
                 />
                 <button
-                  type="button"
+                  type="submit"
                   disabled={otpCode.length < 6 || busyAction === '2fa'}
-                  onClick={() => void handleTwoFactor('submit')}
-                  className="shrink-0 rounded-lg bg-[var(--cta-fill)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)] disabled:opacity-45"
+                  className="shrink-0 min-h-[44px] rounded-lg bg-[var(--cta-fill)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)] disabled:opacity-45"
                 >
-                  {m.common.confirm}
+                  {busyAction === '2fa' ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    m.common.confirm
+                  )}
                 </button>
               </div>
               <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
@@ -501,7 +524,7 @@ export function IosInstallerPanel({
                   {m.common.cancel}
                 </button>
               </div>
-            </div>
+            </form>
           )}
 
           {job.phase === 'error' && resolvedError && (
@@ -630,9 +653,13 @@ export function IosInstallerPanel({
       <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-[12.5px] font-medium text-[var(--ink-primary)]">
-            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--bg-hover)] font-mono text-[11px] text-[var(--ink-secondary)]">
-              1
-            </span>
+            {chosenDevice && chosenDevice.paired ? (
+              <CheckCircle2 className="h-5 w-5 shrink-0 text-[var(--status-success)]" aria-hidden="true" />
+            ) : (
+              <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--bg-hover)] font-mono text-[11px] text-[var(--ink-secondary)]">
+                1
+              </span>
+            )}
             <span>{m.iosInstaller.step1Title}</span>
           </div>
           <button
@@ -771,9 +798,13 @@ export function IosInstallerPanel({
       <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2 text-[12.5px] font-medium text-[var(--ink-primary)]">
-            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--bg-hover)] font-mono text-[11px] text-[var(--ink-secondary)]">
-              2
-            </span>
+            {ipa ? (
+              <CheckCircle2 className="h-5 w-5 shrink-0 text-[var(--status-success)]" aria-hidden="true" />
+            ) : (
+              <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--bg-hover)] font-mono text-[11px] text-[var(--ink-secondary)]">
+                2
+              </span>
+            )}
             <span className="truncate">{m.iosInstaller.step2Title}</span>
           </div>
           <input
@@ -910,7 +941,11 @@ export function IosInstallerPanel({
             )}
           </div>
 
-          {localError && <p className="text-[11.5px] text-[var(--status-error)]">{localError}</p>}
+          {localError && (
+            <p role="alert" className="text-[11.5px] text-[var(--status-error)]">
+              {localError}
+            </p>
+          )}
 
           <button
             type="button"
@@ -956,36 +991,62 @@ export function IosInstallerPanel({
             )}
           </div>
 
-          <input
-            type="email"
-            autoComplete="username"
-            value={appleId}
-            onChange={(e) => setAppleId(e.target.value)}
-            disabled={isJobRunning}
-            placeholder={m.iosInstaller.appleIdPlaceholder}
-            className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-2 text-[16px] sm:text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)] disabled:opacity-50"
-          />
-
-          <div className="relative">
-            <input
-              ref={passwordInputRef}
-              type={showPassword ? 'text' : 'password'}
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              disabled={isJobRunning}
-              placeholder={m.iosInstaller.passwordPlaceholder}
-              className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-2 pr-9 text-[16px] sm:text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)] disabled:opacity-50"
-            />
-            <button
-              type="button"
-              tabIndex={-1}
-              onClick={() => setShowPassword((v) => !v)}
-              aria-label={showPassword ? m.iosInstaller.hidePassword : m.iosInstaller.showPassword}
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+          <div className="space-y-1">
+            <label
+              htmlFor="ios-apple-id"
+              className="block text-[11.5px] font-medium text-[var(--ink-secondary)]"
             >
-              {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-            </button>
+              {m.iosInstaller.appleIdLabel}
+            </label>
+            <input
+              id="ios-apple-id"
+              name="email"
+              type="email"
+              autoComplete="username"
+              spellCheck={false}
+              autoCapitalize="none"
+              enterKeyHint="next"
+              required
+              value={appleId}
+              onChange={(e) => setAppleId(e.target.value)}
+              disabled={isJobRunning}
+              placeholder={m.iosInstaller.appleIdPlaceholder}
+              className="w-full min-h-[42px] rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-2 text-[16px] sm:text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)] disabled:opacity-50"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label
+              htmlFor="ios-apple-password"
+              className="block text-[11.5px] font-medium text-[var(--ink-secondary)]"
+            >
+              {m.iosInstaller.passwordLabel}
+            </label>
+            <div className="relative">
+              <input
+                ref={passwordInputRef}
+                id="ios-apple-password"
+                name="password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                enterKeyHint="done"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                disabled={isJobRunning}
+                placeholder={m.iosInstaller.passwordPlaceholder}
+                className="w-full min-h-[42px] rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-2 pr-10 text-[16px] sm:text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)] disabled:opacity-50"
+              />
+              <button
+                type="button"
+                aria-pressed={showPassword}
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? m.iosInstaller.hidePassword : m.iosInstaller.showPassword}
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+              >
+                {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              </button>
+            </div>
           </div>
 
           <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 px-2.5 py-2 select-none">
@@ -1011,7 +1072,11 @@ export function IosInstallerPanel({
             <span>{m.iosInstaller.securityNote}</span>
           </div>
 
-          {localError && <p className="text-[11.5px] text-[var(--status-error)]">{localError}</p>}
+          {localError && (
+            <p role="alert" className="text-[11.5px] text-[var(--status-error)]">
+              {localError}
+            </p>
+          )}
 
           <button
             type="submit"

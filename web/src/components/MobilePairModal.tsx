@@ -87,9 +87,15 @@ export function MobilePairModal({
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-1 text-[12px]">
+        <div
+          role="tablist"
+          aria-label={m.mobilePair.title}
+          className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-1 text-[12px]"
+        >
           <button
             type="button"
+            role="tab"
+            aria-selected={tab === 'install'}
             data-mobile-tab="install"
             onClick={() => setTab('install')}
             className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 font-medium transition ${
@@ -103,6 +109,8 @@ export function MobilePairModal({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={tab === 'qr'}
             data-mobile-tab="qr"
             onClick={() => setTab('qr')}
             className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 font-medium transition ${
@@ -191,11 +199,19 @@ export function MobilePairModal({
             )}
 
             <div className="space-y-1.5">
-              <label className="block text-[11.5px] font-medium text-[var(--ink-secondary)]">
+              <label
+                htmlFor="pair-origin-input"
+                className="block text-[11.5px] font-medium text-[var(--ink-secondary)]"
+              >
                 {m.mobilePair.originLabel}
               </label>
               <input
+                id="pair-origin-input"
+                name="origin"
                 type="url"
+                spellCheck={false}
+                autoCapitalize="none"
+                enterKeyHint="done"
                 value={originInput}
                 onChange={(e) => setOriginInput(e.target.value)}
                 placeholder="https://example.trycloudflare.com"
