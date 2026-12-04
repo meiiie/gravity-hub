@@ -137,6 +137,7 @@ export function SettingsModal({
   const [bridgeStatus, setBridgeStatus] = useState<DesktopBridgeStatusResponse | null>(null);
   const [bridgeBusy, setBridgeBusy] = useState(false);
   const [bridgeError, setBridgeError] = useState<string | null>(null);
+  const [shortcutCreatedPulse, setShortcutCreatedPulse] = useState(false);
   const [usage, setUsage] = useState<UsageSummaryResponse | null>(
     () => cachedSettingsUsage?.data ?? null
   );
@@ -243,6 +244,21 @@ export function SettingsModal({
         ? await api.installDesktopBridge()
         : await api.uninstallDesktopBridge();
       setBridgeStatus(res.status);
+    } catch (e) {
+      setBridgeError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBridgeBusy(false);
+    }
+  };
+
+  const createCdpShortcut = async () => {
+    setBridgeBusy(true);
+    setBridgeError(null);
+    try {
+      const res = await api.createDesktopCdpShortcut();
+      setBridgeStatus(res.status);
+      setShortcutCreatedPulse(true);
+      window.setTimeout(() => setShortcutCreatedPulse(false), 3000);
     } catch (e) {
       setBridgeError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -1157,13 +1173,23 @@ export function SettingsModal({
                             ? 'Đồng bộ 2 chiều với Antigravity Desktop'
                             : '2-Way Antigravity Desktop Sync'}
                         </span>
-                        {bridgeStatus?.running && bridgeStatus.hasAgentApi ? (
+                        {bridgeStatus?.cdpReady ? (
                           <span
                             role="status"
                             className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-500"
                           >
                             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                            {locale === 'vi' ? 'Đang chạy trực tiếp' : 'Live 2-Way Active'}
+                            {locale === 'vi'
+                              ? `Live 2 chiều (CDP :${bridgeStatus.cdpPort ?? 9222})`
+                              : `Live 2-Way (CDP :${bridgeStatus.cdpPort ?? 9222})`}
+                          </span>
+                        ) : bridgeStatus?.running && bridgeStatus.hasAgentApi ? (
+                          <span
+                            role="status"
+                            className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-500"
+                          >
+                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                            {locale === 'vi' ? 'Hooks <30ms hoạt động' : 'Hooks <30ms Active'}
                           </span>
                         ) : bridgeStatus?.installed && bridgeStatus.enabled ? (
                           <span
@@ -1182,8 +1208,8 @@ export function SettingsModal({
                       </div>
                       <p className="text-[11.5px] leading-relaxed text-[var(--ink-muted)]">
                         {locale === 'vi'
-                          ? 'Kích hoạt Hooks tốc độ cao (<30ms) để mọi thao tác trên Antigravity Desktop stream tức thì về iPhone, đồng thời tạo phiên mới từ iPhone hiện ngay trong Desktop qua ConversationService (tin nhắn nối tiếp chạy bền vững qua agy acp để không bao giờ mất response hay ẩn prompt).'
-                          : 'Enables low-latency Hooks (<30ms) for instant Desktop → iPhone streaming and creates new sessions directly in Antigravity Desktop via ConversationService (follow-ups run durably via agy acp so prompts and responses are never hidden or rolled back).'}
+                          ? 'Gửi tin nhắn chuẩn USER_EXPLICIT trực tiếp vào ô chat Antigravity Desktop qua cổng CDP cục bộ (127.0.0.1:9222) + nhận phản hồi <30ms qua Hooks, không mất response khi restart (tự động fallback về agy acp khi Desktop đóng).'
+                          : 'Injects genuine USER_EXPLICIT prompts into Antigravity Desktop over opt-in localhost CDP (127.0.0.1:9222) and streams replies back in <30ms via Hooks, with automatic agy acp fallback when Desktop is closed.'}
                       </p>
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
@@ -1226,20 +1252,78 @@ export function SettingsModal({
                   </div>
 
                   {bridgeStatus && (
-                    <div className="flex flex-wrap gap-1.5 text-[11px] font-mono">
-                      <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-code-block)] px-2 py-0.5 text-[var(--ink-secondary)]">
-                        sidecar: {bridgeStatus.installed && bridgeStatus.enabled ? 'ON' : 'OFF'}
-                      </span>
-                      <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-code-block)] px-2 py-0.5 text-[var(--ink-secondary)]">
-                        agentapi: {bridgeStatus.hasAgentApi ? 'READY' : 'WAIT'}
-                      </span>
-                      <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-code-block)] px-2 py-0.5 text-[var(--ink-secondary)]">
-                        hooks: {bridgeStatus.hooksInstalled ? '<30ms' : 'OFF'}
-                      </span>
-                      {bridgeStatus.pid != null && (
-                        <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-code-block)] px-2 py-0.5 text-[var(--ink-muted)]">
-                          PID {bridgeStatus.pid}
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap gap-1.5 text-[11px] font-mono">
+                        <span
+                          className={`rounded-md border px-2 py-0.5 ${
+                            bridgeStatus.cdpReady
+                              ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-500'
+                              : 'border-[var(--border-subtle)] bg-[var(--bg-code-block)] text-[var(--ink-secondary)]'
+                          }`}
+                        >
+                          cdp:{' '}
+                          {bridgeStatus.cdpReady
+                            ? `READY :${bridgeStatus.cdpPort ?? 9222}`
+                            : 'OFF'}
                         </span>
+                        <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-code-block)] px-2 py-0.5 text-[var(--ink-secondary)]">
+                          sidecar: {bridgeStatus.installed && bridgeStatus.enabled ? 'ON' : 'OFF'}
+                        </span>
+                        <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-code-block)] px-2 py-0.5 text-[var(--ink-secondary)]">
+                          hooks: {bridgeStatus.hooksInstalled ? '<30ms' : 'OFF'}
+                        </span>
+                        {bridgeStatus.pid != null && (
+                          <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-code-block)] px-2 py-0.5 text-[var(--ink-muted)]">
+                            PID {bridgeStatus.pid}
+                          </span>
+                        )}
+                      </div>
+
+                      {!bridgeStatus.cdpReady && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-code-block)]/70 px-3 py-2">
+                          <div className="min-w-0 text-[11.5px] text-[var(--ink-secondary)]">
+                            {bridgeStatus.shortcutPath ? (
+                              locale === 'vi' ? (
+                                <>
+                                  Đã tạo shortcut <code className="font-mono text-[11px]">Antigravity (NekoHub Live Sync)</code> trên màn hình Desktop — đóng Antigravity rồi mở lại bằng shortcut này để chữ nhảy trực tiếp vào cửa sổ PC.
+                                </>
+                              ) : (
+                                <>
+                                  Desktop shortcut <code className="font-mono text-[11px]">Antigravity (NekoHub Live Sync)</code> is ready — restart Antigravity via this shortcut to enable live Desktop window injection.
+                                </>
+                              )
+                            ) : locale === 'vi' ? (
+                              'Tạo shortcut mở Antigravity kèm cờ --remote-debugging-port=9222 (chỉ 127.0.0.1) để tin nhắn từ iPhone hiện trực tiếp vào cửa sổ PC.'
+                            ) : (
+                              'Create a Desktop shortcut launching Antigravity with --remote-debugging-port=9222 (localhost only) for live Desktop window injection.'
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            disabled={bridgeBusy}
+                            onClick={() => void createCdpShortcut()}
+                            className="gh-pressable inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-[var(--cta-fill)] px-2.5 text-[11.5px] font-medium text-[var(--cta-ink)] hover:bg-[var(--cta-fill-hover)] disabled:opacity-40"
+                          >
+                            {shortcutCreatedPulse ? (
+                              <Check className="h-3.5 w-3.5" />
+                            ) : (
+                              <Sparkles className="h-3.5 w-3.5" />
+                            )}
+                            <span>
+                              {shortcutCreatedPulse
+                                ? locale === 'vi'
+                                  ? 'Đã tạo trên Desktop'
+                                  : 'Created on Desktop'
+                                : bridgeStatus.shortcutPath
+                                  ? locale === 'vi'
+                                    ? 'Tạo lại Shortcut'
+                                    : 'Recreate Shortcut'
+                                  : locale === 'vi'
+                                    ? 'Tạo Shortcut Live Sync'
+                                    : 'Create Live Sync Shortcut'}
+                            </span>
+                          </button>
+                        </div>
                       )}
                     </div>
                   )}

@@ -19,7 +19,7 @@ use subtle::ConstantTimeEq;
 use tracing::{info, warn};
 use uuid::Uuid;
 
-use crate::AppState;
+use crate::{AppState, cdp_injector};
 
 pub const SIDECAR_ID: &str = "nekohub-bridge";
 pub const HOOK_GROUP_ID: &str = "nekohub-sync";
@@ -128,6 +128,12 @@ impl HttpDesktopBridge {
         let sidecar_path = paths
             .as_ref()
             .map(|p| p.sidecar_manifest.to_string_lossy().to_string());
+        let shortcut_path = cdp_injector::existing_cdp_shortcut_path()
+            .map(|p| p.to_string_lossy().to_string());
+        let cdp_target = cdp_injector::probe_cdp_target(&self.client).await;
+        let cdp_ready = cdp_target.is_some();
+        let cdp_port = cdp_target.as_ref().map(|t| t.port);
+        let cdp_target_title = cdp_target.map(|t| t.title);
 
         if let Some(health) = self.probe_live().await {
             return DesktopBridgeStatus {
@@ -137,6 +143,10 @@ impl HttpDesktopBridge {
                 has_agent_api: health.has_agent_api,
                 has_conversation_service: health.has_conversation_service,
                 hooks_installed,
+                cdp_ready,
+                cdp_port,
+                cdp_target_title,
+                shortcut_path,
                 pid: Some(health.pid),
                 port: Some(health.port),
                 started_at: Some(health.started_at),
@@ -152,6 +162,10 @@ impl HttpDesktopBridge {
             has_agent_api: false,
             has_conversation_service: false,
             hooks_installed,
+            cdp_ready,
+            cdp_port,
+            cdp_target_title,
+            shortcut_path,
             pid: None,
             port: None,
             started_at: None,
@@ -170,12 +184,40 @@ impl DesktopBridge for HttpDesktopBridge {
         })
     }
 
+    fn is_cdp_available(&self) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
+        Box::pin(async move { cdp_injector::probe_cdp_target(&self.client).await.is_some() })
+    }
+
     fn send_message<'a>(
         &'a self,
         conversation_id: &'a str,
+        session_title: Option<&'a str>,
         prompt: &'a str,
     ) -> Pin<Box<dyn Future<Output = Result<(), DesktopBridgeError>> + Send + 'a>> {
         Box::pin(async move {
+            // Primary live 2-way path: Opt-in Localhost CDP (`--remote-debugging-port=9222`)
+            // injects a genuine `USER_EXPLICIT` turn into Antigravity Desktop RAM + SQLite DB.
+            match cdp_injector::inject_prompt_via_cdp(
+                &self.client,
+                conversation_id,
+                session_title,
+                prompt,
+            )
+            .await
+            {
+                Ok(_) => return Ok(()),
+                Err(cdp_err) => {
+                    let sidecar_opt_in = std::env::var("NEKOHUB_SIDECAR_FOLLOWUP")
+                        .ok()
+                        .is_some_and(|v| matches!(v.trim(), "1" | "true" | "TRUE" | "yes"));
+                    if !sidecar_opt_in {
+                        return Err(DesktopBridgeError::Unavailable(format!(
+                            "cdp fallback ({cdp_err})"
+                        )));
+                    }
+                }
+            }
+
             let ep = BridgeEndpointFile::load(&self.data_root)
                 .ok_or_else(|| DesktopBridgeError::Unavailable("sidecar not running".into()))?;
             let url = format!("http://127.0.0.1:{}/send-message", ep.port);
@@ -934,6 +976,32 @@ pub(crate) async fn api_desktop_bridge_nudge(
         rt.nudge_desktop_sync(cid.as_deref()).await;
     });
     Json(json!({ "ok": true }))
+}
+
+pub(crate) async fn api_desktop_bridge_create_cdp_shortcut(
+    State(state): State<AppState>,
+) -> impl IntoResponse {
+    match tokio::task::spawn_blocking(cdp_injector::create_antigravity_cdp_shortcut).await {
+        Ok(Ok(path)) => {
+            let status = state.desktop_bridge.status().await;
+            Json(json!({
+                "ok": true,
+                "shortcutPath": path.to_string_lossy().to_string(),
+                "status": status,
+            }))
+            .into_response()
+        }
+        Ok(Err(err)) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": err.to_string() })),
+        )
+            .into_response(),
+    }
 }
 
 #[cfg(test)]

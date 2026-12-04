@@ -125,6 +125,10 @@ pub struct DesktopBridgeStatus {
     pub has_agent_api: bool,
     pub has_conversation_service: bool,
     pub hooks_installed: bool,
+    pub cdp_ready: bool,
+    pub cdp_port: Option<u16>,
+    pub cdp_target_title: Option<String>,
+    pub shortcut_path: Option<String>,
     pub pid: Option<u32>,
     pub port: Option<u16>,
     pub started_at: Option<String>,
@@ -140,14 +144,17 @@ pub enum DesktopBridgeError {
     Failed(String),
 }
 
-/// Official Antigravity Desktop Sidecar bridge abstraction (`agentapi` + `ConversationService`).
-/// Keeps `gravity-core` free of HTTP client dependencies while enabling live 2-way Desktop RAM sync.
+/// Official Antigravity Desktop Sidecar + Opt-in Localhost CDP bridge abstraction.
+/// Keeps `gravity-core` free of HTTP/WS client dependencies while enabling live 2-way Desktop sync.
 pub trait DesktopBridge: Send + Sync {
     fn is_available(&self) -> Pin<Box<dyn Future<Output = bool> + Send + '_>>;
+
+    fn is_cdp_available(&self) -> Pin<Box<dyn Future<Output = bool> + Send + '_>>;
 
     fn send_message<'a>(
         &'a self,
         conversation_id: &'a str,
+        session_title: Option<&'a str>,
         prompt: &'a str,
     ) -> Pin<Box<dyn Future<Output = Result<(), DesktopBridgeError>> + Send + 'a>>;
 
@@ -1164,10 +1171,19 @@ impl HubRuntime {
             if read_offset == 0 {
                 entry.cached_disk_items = chunk.items;
                 entry.bg_tracker = BackgroundTaskTracker::default();
+                entry.transcript_offset = chunk.stats.next_offset;
+                entry.bg_tracker.apply_delta(&chunk.stats.bg_delta);
             } else {
-                entry.cached_disk_items.extend(chunk.items);
+                let inserted = sync::merge_incremental_disk_chunk(
+                    entry,
+                    read_offset,
+                    chunk.stats.next_offset,
+                    chunk.items,
+                );
+                if !inserted.is_empty() || chunk.stats.next_offset > entry.transcript_offset {
+                    entry.bg_tracker.apply_delta(&chunk.stats.bg_delta);
+                }
             }
-            entry.bg_tracker.apply_delta(&chunk.stats.bg_delta);
             entry.cached_disk_items.iter().for_each(|di| {
                 if let Some(pos) = entry
                     .live_items
@@ -1187,7 +1203,6 @@ impl HubRuntime {
             {
                 sync::prune_stale_desktop_optimistic_items(&mut entry.live_items, &latest_ts);
             }
-            entry.transcript_offset = chunk.stats.next_offset;
             entry.disk_cache_loaded = true;
             entry.next_step_index = entry
                 .cached_disk_items

@@ -1,0 +1,621 @@
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use futures_util::{SinkExt, StreamExt};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use tokio_tungstenite::tungstenite::Message as WsMsg;
+use tracing::{debug, info};
+
+pub const DEFAULT_CDP_PORT: u16 = 9222;
+const CANDIDATE_CDP_PORTS: [u16; 3] = [9222, 9000, 9223];
+
+#[derive(Clone, Debug)]
+pub struct CdpTargetInfo {
+    pub port: u16,
+    pub title: String,
+    pub url: String,
+    pub ws_url: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawCdpTarget {
+    #[serde(default, rename = "type")]
+    target_type: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    url: String,
+    #[serde(default)]
+    web_socket_debugger_url: Option<String>,
+}
+
+fn candidate_ports() -> Vec<u16> {
+    let mut ports = Vec::with_capacity(4);
+    if let Ok(raw) = std::env::var("NEKOHUB_CDP_PORT")
+        && let Ok(p) = raw.trim().parse::<u16>()
+        && p > 0
+    {
+        ports.push(p);
+    }
+    for p in CANDIDATE_CDP_PORTS {
+        if !ports.contains(&p) {
+            ports.push(p);
+        }
+    }
+    ports
+}
+
+fn pick_best_antigravity_target(port: u16, targets: &[RawCdpTarget]) -> Option<CdpTargetInfo> {
+    let usable: Vec<&RawCdpTarget> = targets
+        .iter()
+        .filter(|t| {
+            t.target_type == "page"
+                && t.web_socket_debugger_url
+                    .as_deref()
+                    .is_some_and(|u| !u.trim().is_empty())
+                && !t.url.starts_with("devtools://")
+                && !t.url.starts_with("chrome-extension://")
+                && !t.url.starts_with("chrome://")
+        })
+        .collect();
+
+    let best = usable
+        .iter()
+        .find(|t| {
+            let tl = t.title.to_ascii_lowercase();
+            let ul = t.url.to_ascii_lowercase();
+            tl.contains("antigravity")
+                || ul.contains("antigravity")
+                || ul.contains("workbench")
+                || ul.contains("jetski")
+        })
+        .or_else(|| usable.first())?;
+
+    Some(CdpTargetInfo {
+        port,
+        title: best.title.clone(),
+        url: best.url.clone(),
+        ws_url: best.web_socket_debugger_url.clone()?,
+    })
+}
+
+/// Probes strictly localhost (`127.0.0.1`) CDP ports (`9222`, `9000`, `9223` or `NEKOHUB_CDP_PORT`)
+/// with a fast 220 ms timeout. Only succeeds when the user explicitly launched Antigravity with
+/// `--remote-debugging-port=9222`.
+pub async fn probe_cdp_target(client: &reqwest::Client) -> Option<CdpTargetInfo> {
+    for port in candidate_ports() {
+        let url = format!("http://127.0.0.1:{port}/json/list");
+        let Ok(resp) = client
+            .get(&url)
+            .timeout(Duration::from_millis(220))
+            .send()
+            .await
+        else {
+            continue;
+        };
+        if !resp.status().is_success() {
+            continue;
+        }
+        let Ok(targets) = resp.json::<Vec<RawCdpTarget>>().await else {
+            continue;
+        };
+        if let Some(found) = pick_best_antigravity_target(port, &targets) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+async fn send_cdp_call<S>(
+    ws: &mut S,
+    next_id: &mut u64,
+    method: &str,
+    params: Value,
+) -> Result<Value, String>
+where
+    S: futures_util::Sink<WsMsg, Error = tokio_tungstenite::tungstenite::Error>
+        + futures_util::Stream<Item = Result<WsMsg, tokio_tungstenite::tungstenite::Error>>
+        + Unpin,
+{
+    let id = *next_id;
+    *next_id += 1;
+    let frame = json!({
+        "id": id,
+        "method": method,
+        "params": params,
+    });
+    ws.send(WsMsg::Text(frame.to_string().into()))
+        .await
+        .map_err(|e| format!("cdp send {method}: {e}"))?;
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
+    loop {
+        let now = tokio::time::Instant::now();
+        if now >= deadline {
+            return Err(format!("cdp timeout waiting for {method}"));
+        }
+        let msg = tokio::time::timeout(deadline - now, ws.next())
+            .await
+            .map_err(|_| format!("cdp timeout waiting for {method}"))?
+            .ok_or_else(|| format!("cdp socket closed during {method}"))?
+            .map_err(|e| format!("cdp read error during {method}: {e}"))?;
+
+        let WsMsg::Text(text) = msg else {
+            continue;
+        };
+        let Ok(val) = serde_json::from_str::<Value>(&text) else {
+            continue;
+        };
+        if val.get("id").and_then(Value::as_u64) == Some(id) {
+            if let Some(err) = val.get("error") {
+                return Err(format!("cdp {method} error: {err}"));
+            }
+            return Ok(val.get("result").cloned().unwrap_or(Value::Null));
+        }
+    }
+}
+
+/// Injects a real `USER_EXPLICIT` prompt directly into the active Antigravity Desktop Electron
+/// composer over opt-in localhost CDP (`127.0.0.1:<port>`):
+/// 1. Verifies the target conversation matches `conversation_id` or `session_title` (switching
+///    via sidebar if clickable, or aborting safely with `conversation_mismatch` so we never
+///    inject into the wrong chat).
+/// 2. Focuses the visible chat composer and dispatches official `Input.insertText` (real trusted
+///    Chromium input events without touching the OS clipboard).
+/// 3. Clicks the enabled Send button or dispatches `Input.dispatchKeyEvent(Enter)`.
+pub async fn inject_prompt_via_cdp(
+    client: &reqwest::Client,
+    conversation_id: &str,
+    session_title: Option<&str>,
+    prompt: &str,
+) -> Result<String, String> {
+    let target = probe_cdp_target(client)
+        .await
+        .ok_or_else(|| "cdp_unavailable".to_string())?;
+
+    let (mut ws, _) = tokio::time::timeout(
+        Duration::from_secs(3),
+        tokio_tungstenite::connect_async(&target.ws_url),
+    )
+    .await
+    .map_err(|_| "cdp_connect_timeout".to_string())?
+    .map_err(|e| format!("cdp_connect_error: {e}"))?;
+
+    let mut next_id: u64 = 1;
+
+    // Enable Runtime briefly to collect iframe / webview execution contexts in Electron.
+    let enable_id = next_id;
+    next_id += 1;
+    let _ = ws
+        .send(WsMsg::Text(
+            json!({ "id": enable_id, "method": "Runtime.enable", "params": {} })
+                .to_string()
+                .into(),
+        ))
+        .await;
+
+    let mut context_ids: Vec<Option<i64>> = vec![None];
+    let collect_until = tokio::time::Instant::now() + Duration::from_millis(160);
+    while tokio::time::Instant::now() < collect_until {
+        let rem = collect_until.saturating_duration_since(tokio::time::Instant::now());
+        match tokio::time::timeout(rem, ws.next()).await {
+            Ok(Some(Ok(WsMsg::Text(text)))) => {
+                if let Ok(val) = serde_json::from_str::<Value>(&text)
+                    && val.get("method").and_then(Value::as_str)
+                        == Some("Runtime.executionContextCreated")
+                    && let Some(cid) = val
+                        .get("params")
+                        .and_then(|p| p.get("context"))
+                        .and_then(|c| c.get("id"))
+                        .and_then(Value::as_i64)
+                    && !context_ids.contains(&Some(cid))
+                {
+                    context_ids.push(Some(cid));
+                }
+            }
+            _ => break,
+        }
+    }
+
+    let safe_cid = serde_json::to_string(conversation_id).unwrap_or_else(|_| "\"\"".to_string());
+    let safe_title =
+        serde_json::to_string(session_title.unwrap_or("")).unwrap_or_else(|_| "\"\"".to_string());
+    let safe_prompt = serde_json::to_string(prompt).unwrap_or_else(|_| "\"\"".to_string());
+
+    let focus_expr = format!(
+        r#"(async () => {{
+  const targetCid = {safe_cid};
+  const targetTitle = ({safe_title} || "").trim().toLowerCase();
+  const titlePrefix = targetTitle.length >= 12 ? targetTitle.slice(0, 28) : targetTitle;
+
+  const isVisible = (el) => {{
+    if (!el || el.offsetParent === null) return false;
+    const r = el.getBoundingClientRect();
+    return r.width >= 100 && r.height >= 16;
+  }};
+
+  const findEditor = () => {{
+    const selectors = [
+      '#conversation [contenteditable="true"]',
+      '#chat [contenteditable="true"]',
+      '#cascade [contenteditable="true"]',
+      'main [contenteditable="true"][role="textbox"]',
+      '[contenteditable="true"][role="textbox"]',
+      'main textarea',
+      'textarea[placeholder]'
+    ];
+    for (const sel of selectors) {{
+      const list = [...document.querySelectorAll(sel)].filter(isVisible);
+      if (list.length > 0) {{
+        list.sort((a, b) => b.getBoundingClientRect().top - a.getBoundingClientRect().top);
+        return list[0];
+      }}
+    }}
+    return null;
+  }};
+
+  const editor0 = findEditor();
+  if (!editor0) return {{ ok: false, reason: "editor_not_found" }};
+
+  // Busy guard: never collide with an in-flight turn in Desktop.
+  const cancelBtn = document.querySelector('[data-tooltip-id="input-send-button-cancel-tooltip"], button[aria-label*="Stop generating" i], button[aria-label*="Cancel" i][data-testid*="stop" i]');
+  if (cancelBtn && cancelBtn.offsetParent !== null) {{
+    return {{ ok: false, reason: "busy" }};
+  }}
+
+  // Verify the active Desktop conversation matches our session_id / title.
+  const checkMatches = () => {{
+    const href = (window.location.href || "").toLowerCase();
+    if (targetCid && href.includes(targetCid.toLowerCase())) return true;
+    const activeEl = document.querySelector('[aria-current="page"], [data-active="true"], [data-selected="true"]');
+    if (activeEl) {{
+      const at = (activeEl.textContent || "").trim().toLowerCase();
+      const ah = (activeEl.getAttribute("href") || activeEl.getAttribute("data-conversation-id") || "").toLowerCase();
+      if (targetCid && ah.includes(targetCid.toLowerCase())) return true;
+      if (titlePrefix && at.includes(titlePrefix)) return true;
+    }}
+    const heading = document.querySelector('header, h1, [data-testid*="conversation-title" i]');
+    if (heading && titlePrefix && (heading.textContent || "").toLowerCase().includes(titlePrefix)) return true;
+    return false;
+  }};
+
+  if (!checkMatches()) {{
+    // Try clicking the matching sidebar conversation row if visible.
+    const navItems = [...document.querySelectorAll('aside a, aside button, nav a, nav button, [role="listitem"], [role="treeitem"]')];
+    const matchRow = navItems.find((el) => {{
+      const h = (el.getAttribute("href") || el.getAttribute("data-conversation-id") || "").toLowerCase();
+      const t = (el.textContent || "").trim().toLowerCase();
+      return (targetCid && h.includes(targetCid.toLowerCase())) || (titlePrefix && t.includes(titlePrefix));
+    }});
+    if (matchRow) {{
+      matchRow.click();
+      await new Promise((r) => setTimeout(r, 320));
+    }}
+    if (!checkMatches()) {{
+      // Safety: only refuse if we actually see a different explicit conversation ID in the URL or active nav item.
+      const hrefHasOtherUuid = /[0-9a-f]{{8}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{12}}/i.test(window.location.href || "");
+      if (hrefHasOtherUuid) {{
+        return {{ ok: false, reason: "conversation_mismatch" }};
+      }}
+      const activeNav = document.querySelector('aside [aria-current="page"], aside [data-active="true"], nav [aria-current="page"]');
+      if (activeNav && titlePrefix && !(activeNav.textContent || "").toLowerCase().includes(titlePrefix)) {{
+        return {{ ok: false, reason: "conversation_mismatch" }};
+      }}
+    }}
+  }}
+
+  const editor = findEditor();
+  if (!editor) return {{ ok: false, reason: "editor_not_found" }};
+
+  editor.focus();
+  if (editor.tagName === "TEXTAREA" || editor.tagName === "INPUT") {{
+    editor.value = "";
+  }} else {{
+    try {{
+      document.execCommand("selectAll", false, null);
+      document.execCommand("delete", false, null);
+    }} catch {{}}
+  }}
+  return {{ ok: true, focused: true }};
+}})()"#
+    );
+
+    let mut matched_ctx: Option<Option<i64>> = None;
+    let mut last_reason = String::from("no_context");
+    for ctx in &context_ids {
+        let mut params = json!({
+            "expression": focus_expr,
+            "returnByValue": true,
+            "awaitPromise": true,
+        });
+        if let Some(cid) = ctx
+            && let Some(obj) = params.as_object_mut()
+        {
+            obj.insert("contextId".to_string(), json!(cid));
+        }
+        if let Ok(res) = send_cdp_call(&mut ws, &mut next_id, "Runtime.evaluate", params).await
+            && let Some(val) = res.get("result").and_then(|r| r.get("value"))
+        {
+            if val.get("ok").and_then(Value::as_bool) == Some(true) {
+                matched_ctx = Some(*ctx);
+                break;
+            }
+            if let Some(reason) = val.get("reason").and_then(Value::as_str) {
+                last_reason = reason.to_string();
+                if reason == "busy" || reason == "conversation_mismatch" {
+                    let _ = ws.close(None).await;
+                    return Err(last_reason);
+                }
+            }
+        }
+    }
+
+    let Some(active_ctx) = matched_ctx else {
+        let _ = ws.close(None).await;
+        return Err(last_reason);
+    };
+
+    // Phase 2: Insert genuine trusted text via official CDP `Input.insertText`.
+    let _ = send_cdp_call(
+        &mut ws,
+        &mut next_id,
+        "Input.insertText",
+        json!({ "text": prompt }),
+    )
+    .await;
+
+    // Phase 3: Confirm text landed (fallback execCommand if needed) & click Submit button.
+    let submit_expr = format!(
+        r#"(async () => {{
+  const textToInsert = {safe_prompt};
+  const active = document.activeElement;
+  const currentText = active
+    ? (active.tagName === "TEXTAREA" || active.tagName === "INPUT" ? active.value : active.textContent || "")
+    : "";
+  if (!currentText.trim() && active) {{
+    let inserted = false;
+    try {{ inserted = !!document.execCommand("insertText", false, textToInsert); }} catch {{}}
+    if (!inserted) {{
+      if (active.tagName === "TEXTAREA" || active.tagName === "INPUT") {{
+        active.value = textToInsert;
+      }} else {{
+        active.textContent = textToInsert;
+      }}
+      active.dispatchEvent(new InputEvent("beforeinput", {{ bubbles: true, inputType: "insertText", data: textToInsert }}));
+      active.dispatchEvent(new InputEvent("input", {{ bubbles: true, inputType: "insertText", data: textToInsert }}));
+    }}
+  }}
+
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+  const submitSelectors = [
+    'button[type="submit"]:not([disabled])',
+    'button[aria-label*="Send" i]:not([disabled])',
+    'button[aria-label*="Submit" i]:not([disabled])',
+    'button[data-testid*="send" i]:not([disabled])'
+  ];
+  for (const sel of submitSelectors) {{
+    const btn = document.querySelector(sel);
+    if (btn && btn.offsetParent !== null && !btn.disabled) {{
+      btn.click();
+      return {{ ok: true, method: "cdp_click_submit" }};
+    }}
+  }}
+
+  const iconBtn = document.querySelector('svg.lucide-arrow-right, svg.lucide-arrow-up, svg.lucide-send')?.closest('button');
+  if (iconBtn && iconBtn.offsetParent !== null && !iconBtn.disabled) {{
+    iconBtn.click();
+    return {{ ok: true, method: "cdp_click_icon" }};
+  }}
+
+  return {{ ok: true, needEnterKey: true }};
+}})()"#
+    );
+
+    let mut submit_params = json!({
+        "expression": submit_expr,
+        "returnByValue": true,
+        "awaitPromise": true,
+    });
+    if let Some(cid) = active_ctx
+        && let Some(obj) = submit_params.as_object_mut()
+    {
+        obj.insert("contextId".to_string(), json!(cid));
+    }
+
+    let submit_res = send_cdp_call(&mut ws, &mut next_id, "Runtime.evaluate", submit_params).await?;
+    let val = submit_res
+        .get("result")
+        .and_then(|r| r.get("value"))
+        .cloned()
+        .unwrap_or(Value::Null);
+
+    let method = if val.get("needEnterKey").and_then(Value::as_bool) == Some(true) {
+        let _ = send_cdp_call(
+            &mut ws,
+            &mut next_id,
+            "Input.dispatchKeyEvent",
+            json!({
+                "type": "rawKeyDown",
+                "key": "Enter",
+                "code": "Enter",
+                "windowsVirtualKeyCode": 13,
+                "nativeVirtualKeyCode": 13
+            }),
+        )
+        .await;
+        let _ = send_cdp_call(
+            &mut ws,
+            &mut next_id,
+            "Input.dispatchKeyEvent",
+            json!({
+                "type": "keyUp",
+                "key": "Enter",
+                "code": "Enter",
+                "windowsVirtualKeyCode": 13,
+                "nativeVirtualKeyCode": 13
+            }),
+        )
+        .await;
+        "cdp_enter_key".to_string()
+    } else {
+        val.get("method")
+            .and_then(Value::as_str)
+            .unwrap_or("cdp_submit")
+            .to_string()
+    };
+
+    let _ = ws.close(None).await;
+    info!(
+        port = target.port,
+        method = %method,
+        conversation_id,
+        "injected genuine USER_EXPLICIT prompt into Antigravity Desktop via localhost CDP"
+    );
+    Ok(method)
+}
+
+#[must_use]
+pub fn existing_cdp_shortcut_path() -> Option<PathBuf> {
+    let desktop = dirs::desktop_dir()?;
+    #[cfg(target_os = "windows")]
+    let path = desktop.join("Antigravity (NekoHub Live Sync).lnk");
+    #[cfg(target_os = "macos")]
+    let path = desktop.join("Antigravity (NekoHub Live Sync).command");
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    let path = desktop.join("antigravity-nekohub-livesync.desktop");
+
+    path.is_file().then_some(path)
+}
+
+#[cfg(target_os = "windows")]
+fn discover_antigravity_desktop_exe() -> Option<PathBuf> {
+    let mut candidates = Vec::new();
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        let base = PathBuf::from(local);
+        candidates.push(base.join("Programs").join("Antigravity").join("Antigravity.exe"));
+        candidates.push(base.join("Antigravity").join("Antigravity.exe"));
+    }
+    if let Ok(pf) = std::env::var("ProgramFiles") {
+        candidates.push(PathBuf::from(pf).join("Antigravity").join("Antigravity.exe"));
+    }
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+/// Creates a clean Desktop launcher shortcut that starts Antigravity Desktop with
+/// `--remote-debugging-port=9222` (bound strictly to localhost) for 2-way `NekoHub` live sync.
+pub fn create_antigravity_cdp_shortcut() -> Result<PathBuf, String> {
+    let desktop = dirs::desktop_dir().ok_or_else(|| "Cannot resolve Desktop directory".to_string())?;
+    std::fs::create_dir_all(&desktop).map_err(|e| format!("create desktop dir: {e}"))?;
+
+    #[cfg(target_os = "windows")]
+    {
+        let exe = discover_antigravity_desktop_exe().ok_or_else(|| {
+            "Không tìm thấy Antigravity.exe trong %LOCALAPPDATA%\\Programs\\Antigravity".to_string()
+        })?;
+        let lnk_path = desktop.join("Antigravity (NekoHub Live Sync).lnk");
+        let ps_escape = |p: &Path| p.to_string_lossy().replace('\'', "''");
+        let script = format!(
+            "$ws = New-Object -ComObject WScript.Shell; \
+             $s = $ws.CreateShortcut('{lnk}'); \
+             $s.TargetPath = '{exe}'; \
+             $s.Arguments = '--remote-debugging-port={port}'; \
+             $s.WorkingDirectory = '{wd}'; \
+             $s.IconLocation = '{exe},0'; \
+             $s.Description = 'Antigravity Desktop with Localhost CDP (127.0.0.1:{port}) for NekoHub Live 2-Way Sync'; \
+             $s.Save()",
+            lnk = ps_escape(&lnk_path),
+            exe = ps_escape(&exe),
+            wd = ps_escape(exe.parent().unwrap_or_else(|| Path::new("."))),
+            port = DEFAULT_CDP_PORT,
+        );
+        let mut cmd = std::process::Command::new("powershell.exe");
+        cmd.args(["-NoProfile", "-NonInteractive", "-Command", &script]);
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+        let out = cmd
+            .output()
+            .map_err(|e| format!("failed to run powershell shortcut creator: {e}"))?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            return Err(format!("shortcut creation failed: {err}"));
+        }
+        debug!(path = %lnk_path.display(), "created Antigravity Live Sync Desktop shortcut");
+        Ok(lnk_path)
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let path = desktop.join("Antigravity (NekoHub Live Sync).command");
+        let script = format!(
+            "#!/bin/bash\nopen -a \"Antigravity\" --args --remote-debugging-port={DEFAULT_CDP_PORT}\n"
+        );
+        std::fs::write(&path, script).map_err(|e| format!("write launcher: {e}"))?;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
+        Ok(path)
+    }
+
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let path = desktop.join("antigravity-nekohub-livesync.desktop");
+        let content = format!(
+            "[Desktop Entry]\nType=Application\nName=Antigravity (NekoHub Live Sync)\nExec=antigravity --remote-debugging-port={DEFAULT_CDP_PORT}\nTerminal=false\n"
+        );
+        std::fs::write(&path, content).map_err(|e| format!("write desktop entry: {e}"))?;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
+        Ok(path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selects_antigravity_renderer_target_skipping_devtools() {
+        let targets = vec![
+            RawCdpTarget {
+                target_type: "page".into(),
+                title: "DevTools".into(),
+                url: "devtools://devtools/bundled/inspector.html".into(),
+                web_socket_debugger_url: Some("ws://127.0.0.1:9222/devtools/page/1".into()),
+            },
+            RawCdpTarget {
+                target_type: "service_worker".into(),
+                title: "Worker".into(),
+                url: "http://127.0.0.1/sw.js".into(),
+                web_socket_debugger_url: Some("ws://127.0.0.1:9222/devtools/page/2".into()),
+            },
+            RawCdpTarget {
+                target_type: "page".into(),
+                title: "Antigravity — HarnessAgent2027".into(),
+                url: "file:///C:/Users/Admin/AppData/Local/Programs/Antigravity/index.html".into(),
+                web_socket_debugger_url: Some("ws://127.0.0.1:9222/devtools/page/3".into()),
+            },
+        ];
+
+        let picked = pick_best_antigravity_target(9222, &targets).expect("target");
+        assert_eq!(picked.port, 9222);
+        assert_eq!(picked.ws_url, "ws://127.0.0.1:9222/devtools/page/3");
+        assert!(picked.title.contains("Antigravity"));
+    }
+
+    #[test]
+    fn skips_targets_without_ws_url_or_non_pages() {
+        let targets = vec![RawCdpTarget {
+            target_type: "background_page".into(),
+            title: "Antigravity".into(),
+            url: "https://example.com".into(),
+            web_socket_debugger_url: Some("ws://127.0.0.1:9222/devtools/page/9".into()),
+        }];
+        assert!(pick_best_antigravity_target(9222, &targets).is_none());
+    }
+}

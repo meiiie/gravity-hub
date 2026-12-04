@@ -1,5 +1,6 @@
 pub mod assets;
 pub mod auth;
+pub mod cdp_injector;
 pub mod desktop_bridge;
 pub mod fleet;
 mod handlers;
@@ -142,6 +143,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/desktop-bridge/nudge",
             post(desktop_bridge::api_desktop_bridge_nudge),
+        )
+        .route(
+            "/api/desktop-bridge/create-cdp-shortcut",
+            post(desktop_bridge::api_desktop_bridge_create_cdp_shortcut),
         )
         .route("/api/health", get(handlers::api_health))
         .route(

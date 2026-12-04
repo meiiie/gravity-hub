@@ -417,16 +417,31 @@ impl HubRuntime {
             let fallback_catalog = self.default_catalog_options(&default_mode).await;
             let mut live_map = self.live.write().await;
             let entry = live_map.entry(session_id.clone()).or_default();
-            entry.transcript_offset = chunk.stats.next_offset;
-            if offset == 0 {
+            let accepted_items = if offset == 0 {
+                entry.transcript_offset = chunk.stats.next_offset;
                 entry.cached_disk_items.clone_from(&chunk.items);
                 entry.disk_cache_loaded = true;
                 entry.bg_tracker = BackgroundTaskTracker::default();
+                entry.bg_tracker.apply_delta(&chunk.stats.bg_delta);
+                chunk.items
             } else if loaded {
-                entry.cached_disk_items.extend(chunk.items.iter().cloned());
-            }
-            entry.bg_tracker.apply_delta(&chunk.stats.bg_delta);
-            if let Some(last) = chunk.items.last() {
+                let prev_offset = entry.transcript_offset;
+                let inserted = merge_incremental_disk_chunk(
+                    entry,
+                    offset,
+                    chunk.stats.next_offset,
+                    chunk.items,
+                );
+                if chunk.stats.next_offset > prev_offset {
+                    entry.bg_tracker.apply_delta(&chunk.stats.bg_delta);
+                }
+                inserted
+            } else {
+                entry.transcript_offset = entry.transcript_offset.max(chunk.stats.next_offset);
+                entry.bg_tracker.apply_delta(&chunk.stats.bg_delta);
+                chunk.items
+            };
+            if let Some(last) = accepted_items.last() {
                 entry.next_step_index = entry.next_step_index.max(last.step_index + 1);
             }
 
@@ -434,9 +449,9 @@ impl HubRuntime {
             // items we already delivered live over ACP are pruned from `live_items` and
             // NOT re-emitted, preventing duplicate turns on remote clients while preserving
             // full live streaming for turns originating in the Desktop app.
-            let mut novel_items = Vec::with_capacity(chunk.items.len());
+            let mut novel_items = Vec::with_capacity(accepted_items.len());
             let mut latest_disk_ts: Option<String> = None;
-            for item in chunk.items {
+            for item in accepted_items {
                 if !item.timestamp.is_empty() {
                     latest_disk_ts = Some(item.timestamp.clone());
                 }
@@ -572,6 +587,33 @@ fn strip_internal_butler_wrapper(raw: &str) -> &str {
     trimmed
 }
 
+/// Atomically merges an incremental transcript chunk while guarding against TOCTOU races
+/// when a `<30ms` Hook nudge, the 350ms Vault Watcher, and an HTTP fetch read the same
+/// starting offset concurrently. Returns only genuinely new items that were appended.
+pub(crate) fn merge_incremental_disk_chunk(
+    entry: &mut crate::LiveSessionState,
+    read_offset: u64,
+    chunk_next_offset: u64,
+    chunk_items: Vec<TimelineItem>,
+) -> Vec<TimelineItem> {
+    if read_offset > 0 && entry.transcript_offset >= chunk_next_offset {
+        return Vec::new();
+    }
+    let inserted = if read_offset > 0 && entry.transcript_offset != read_offset {
+        let tail_start = entry.cached_disk_items.len().saturating_sub(128);
+        let tail = &entry.cached_disk_items[tail_start..];
+        chunk_items
+            .into_iter()
+            .filter(|item| !tail.iter().any(|existing| existing.id == item.id))
+            .collect::<Vec<_>>()
+    } else {
+        chunk_items
+    };
+    entry.cached_disk_items.extend(inserted.iter().cloned());
+    entry.transcript_offset = entry.transcript_offset.max(chunk_next_offset);
+    inserted
+}
+
 /// Prunes optimistic `desktop-*` items whose timestamp is older than or equal to a newer
 /// persisted disk assistant reply so stale bubbles can never sink below completed responses.
 pub(crate) fn prune_stale_desktop_optimistic_items(
@@ -690,5 +732,25 @@ mod tests {
             "[GRAVITYHUB CHIEF-OF-STAFF BRIEF]\nYou are Butler.\n[/GRAVITYHUB CHIEF-OF-STAFF BRIEF]\n\nTin nhắn của chủ nhân:\nTóm tắt 5 công cụ AI",
         );
         assert!(timeline_items_represent_same_event(&live, &disk));
+    }
+
+    #[test]
+    fn concurrent_duplicate_offset_read_produces_zero_duplicate_items() {
+        let mut entry = crate::LiveSessionState {
+            disk_cache_loaded: true,
+            transcript_offset: 100,
+            ..Default::default()
+        };
+        let chunk = vec![mk_asst("step-10-o100-asst", 10, "Hello")];
+
+        let first = merge_incremental_disk_chunk(&mut entry, 100, 240, chunk.clone());
+        assert_eq!(first.len(), 1);
+        assert_eq!(entry.cached_disk_items.len(), 1);
+        assert_eq!(entry.transcript_offset, 240);
+
+        // Second concurrent reader started at the same offset 100 and finished later.
+        let second = merge_incremental_disk_chunk(&mut entry, 100, 240, chunk);
+        assert!(second.is_empty(), "stale concurrent read must emit 0 items");
+        assert_eq!(entry.cached_disk_items.len(), 1);
     }
 }

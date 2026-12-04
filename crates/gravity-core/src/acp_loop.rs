@@ -733,14 +733,12 @@ impl HubRuntime {
         })
     }
 
-    /// Optionally routes follow-up text prompts into Antigravity Desktop RAM via the Sidecar
-    /// `agentapi send-message` CLI when explicitly enabled (`NEKOHUB_SIDECAR_FOLLOWUP=1`).
+    /// Routes follow-up text prompts directly into Antigravity Desktop when opt-in Localhost CDP
+    /// (`--remote-debugging-port=9222`) is active on this machine (100% genuine `USER_EXPLICIT`
+    /// turn inside Desktop RAM + `SQLite` DB!), or when `NEKOHUB_SIDECAR_FOLLOWUP=1` is opted in.
     ///
-    /// By default, follow-up turns run via durable `agy acp` (`USER_EXPLICIT` turns stored in
-    /// Antigravity `SQLite` + `transcript.jsonl`) because `agentapi send-message` injects transient
-    /// `<SYSTEM_MESSAGE>` events that Antigravity Desktop hides from user prompt bubbles and may
-    /// roll back across language-server restarts. New sessions still use `ConversationService`
-    /// (`CreateConversation`), and Desktop -> iPhone streaming stays live <30ms via Hooks.
+    /// Otherwise (or if Desktop is closed / viewing a different thread), falls back smoothly to
+    /// durable `agy acp` with zero message loss.
     async fn try_send_via_desktop_bridge(
         self: &Arc<Self>,
         session_id: &str,
@@ -748,40 +746,46 @@ impl HubRuntime {
         display_text: &str,
         images: &[PromptImageAttachment],
     ) -> bool {
-        let opt_in = std::env::var("NEKOHUB_SIDECAR_FOLLOWUP")
-            .ok()
-            .is_some_and(|v| matches!(v.trim(), "1" | "true" | "TRUE" | "yes"));
-        if !opt_in {
-            return false;
-        }
         let Some(ref bridge) = self.desktop_bridge else {
             return false;
         };
         if !images.is_empty() || adapter_text.trim().is_empty() {
             return false;
         }
-        let eligible = {
+        let session_meta = {
             let sessions = self.sessions.read().await;
-            sessions.get(session_id).is_some_and(|s| {
-                s.provider == ProviderKind::Antigravity
+            sessions.get(session_id).and_then(|s| {
+                (s.provider == ProviderKind::Antigravity
                     && !s.is_butler
-                    && s.parent_session_id.is_none()
+                    && s.parent_session_id.is_none())
+                .then(|| s.title.clone())
             })
         };
-        if !eligible {
+        let Some(session_title) = session_meta else {
             return false;
-        }
+        };
         let has_in_flight_acp = self
             .live
             .read()
             .await
             .get(session_id)
             .is_some_and(|st| st.in_flight_acp_turn);
-        if has_in_flight_acp || !bridge.is_available().await {
+        if has_in_flight_acp {
             return false;
         }
 
-        match bridge.send_message(session_id, adapter_text).await {
+        let sidecar_opt_in = std::env::var("NEKOHUB_SIDECAR_FOLLOWUP")
+            .ok()
+            .is_some_and(|v| matches!(v.trim(), "1" | "true" | "TRUE" | "yes"));
+        let can_use_cdp = bridge.is_cdp_available().await;
+        if !(can_use_cdp || (sidecar_opt_in && bridge.is_available().await)) {
+            return false;
+        }
+
+        match bridge
+            .send_message(session_id, Some(&session_title), adapter_text)
+            .await
+        {
             Ok(()) => {
                 info!(
                     session_id,

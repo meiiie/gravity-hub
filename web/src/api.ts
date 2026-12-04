@@ -180,6 +180,10 @@ export interface DesktopBridgeStatusResponse {
   hasAgentApi: boolean;
   hasConversationService: boolean;
   hooksInstalled: boolean;
+  cdpReady: boolean;
+  cdpPort: number | null;
+  cdpTargetTitle: string | null;
+  shortcutPath: string | null;
   pid: number | null;
   port: number | null;
   startedAt: string | null;
@@ -199,6 +203,11 @@ export const api = {
   uninstallDesktopBridge: () =>
     apiFetch<{ ok: boolean; status: DesktopBridgeStatusResponse }>(
       '/api/desktop-bridge/uninstall',
+      { method: 'POST' }
+    ),
+  createDesktopCdpShortcut: () =>
+    apiFetch<{ ok: boolean; shortcutPath: string; status: DesktopBridgeStatusResponse }>(
+      '/api/desktop-bridge/create-cdp-shortcut',
       { method: 'POST' }
     ),
   iosStatus: () => apiFetch<IosInstallerStatusResponse>('/api/ios/status'),
