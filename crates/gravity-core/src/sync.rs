@@ -377,10 +377,13 @@ impl HubRuntime {
                         // ~1.05s (3 ticks) while any session is active or watched so Desktop
                         // Running/Cancelling/Idle/Approval transitions never stall on mobile.
                         let has_active_session = self.sessions.read().await.values().any(|s| {
-                            matches!(
-                                s.status,
-                                RunStatus::Running | RunStatus::Cancelling | RunStatus::NeedsApproval
-                            )
+                            s.has_background_tasks
+                                || matches!(
+                                    s.status,
+                                    RunStatus::Running
+                                        | RunStatus::Cancelling
+                                        | RunStatus::NeedsApproval
+                                )
                         });
                         let sig = compute_summaries_db_signature(roots);
                         let periodic_refresh =

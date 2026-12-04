@@ -1,6 +1,8 @@
+use std::collections::HashMap;
 use chrono::{DateTime, Utc};
 use gravity_protocol::{
-    ProviderKind, RunStatus, SessionOrigin, SessionSummary, normalize_workspace_path,
+    BackgroundTaskInfo, BackgroundTaskKind, ProviderKind, RunStatus, SessionOrigin, SessionSummary,
+    normalize_workspace_path,
 };
 use rusqlite::{Connection, OpenFlags};
 use std::path::{Path, PathBuf};
@@ -118,7 +120,8 @@ pub fn read_summaries_db(
 
     let mut stmt = conn.prepare(
         "SELECT conversation_id, title, preview, step_count, last_modified_time, \
-         workspace_uris, status, source, parent_conversation_id, not_fully_idle, project_id \
+         workspace_uris, status, source, parent_conversation_id, not_fully_idle, project_id, \
+         agent_name, killed \
          FROM conversation_summaries \
          ORDER BY last_modified_time DESC",
     )?;
@@ -135,6 +138,8 @@ pub fn read_summaries_db(
         let parent_id: String = row.get(8).unwrap_or_default();
         let not_fully_idle: i64 = row.get(9).unwrap_or(0);
         let project_id: String = row.get(10).unwrap_or_default();
+        let agent_name: String = row.get(11).unwrap_or_default();
+        let killed: i64 = row.get(12).unwrap_or(0);
         Ok((
             id,
             title,
@@ -147,10 +152,16 @@ pub fn read_summaries_db(
             parent_id,
             not_fully_idle,
             project_id,
+            agent_name,
+            killed,
         ))
     })?;
 
     let mut out = Vec::new();
+    let mut active_subagents_by_parent: HashMap<String, Vec<(BackgroundTaskInfo, bool)>> =
+        HashMap::new();
+    let root_dir = db_path.parent();
+
     for item in rows {
         let Ok((
             id,
@@ -164,13 +175,49 @@ pub fn read_summaries_db(
             parent_id,
             not_fully_idle,
             project_id,
+            agent_name,
+            killed,
         )) = item
         else {
             continue;
         };
 
-        // Hide internal subagent child conversations from the top-level sidebar.
-        if !parent_id.trim().is_empty() {
+        // Keep top-level sidebar clean by hiding child subagent rows, while capturing
+        // EVERY active child subagent (e.g. `browser`, `research`, `image-generator`) so
+        // the parent conversation mirrors Antigravity Desktop's live subagent status row.
+        let trimmed_parent = parent_id.trim();
+        if !trimmed_parent.is_empty() {
+            let child_status = map_cascade_status(&status_str, not_fully_idle != 0);
+            if killed == 0
+                && matches!(child_status, RunStatus::Running | RunStatus::NeedsApproval)
+            {
+                let norm_agent = if agent_name.trim().is_empty() {
+                    "subagent".to_string()
+                } else {
+                    agent_name.trim().to_string()
+                };
+                let needs_approval = child_status == RunStatus::NeedsApproval;
+                let detail = if needs_approval {
+                    Some("Waiting for approval".to_string())
+                } else {
+                    root_dir.and_then(|r| peek_subagent_live_activity(r, &id))
+                };
+                let task = BackgroundTaskInfo {
+                    id: id.clone(),
+                    kind: BackgroundTaskKind::Subagent,
+                    label: format_subagent_label(&norm_agent),
+                    started_at: normalize_timestamp(&last_modified),
+                    duration_secs: None,
+                    expires_at: None,
+                    timer_condition: None,
+                    agent_name: Some(norm_agent),
+                    detail,
+                };
+                active_subagents_by_parent
+                    .entry(trimmed_parent.to_string())
+                    .or_default()
+                    .push((task, needs_approval));
+            }
             continue;
         }
         // Skip empty tombstone entries with zero steps and epoch timestamp.
@@ -253,7 +300,96 @@ pub fn read_summaries_db(
         });
     }
 
+    for parent in &mut out {
+        if let Some(children) = active_subagents_by_parent.remove(&parent.id) {
+            for (task, child_needs_approval) in children {
+                parent.background_tasks.push(task);
+                parent.has_background_tasks = true;
+                if child_needs_approval && parent.status != RunStatus::NeedsApproval {
+                    parent.status = RunStatus::NeedsApproval;
+                }
+            }
+        }
+    }
+
     Ok(out)
+}
+
+fn format_subagent_label(agent_name: &str) -> String {
+    match agent_name.trim().to_ascii_lowercase().as_str() {
+        "browser" => "Using browser".to_string(),
+        "research" => "Researching".to_string(),
+        "image-generator" => "Generating image".to_string(),
+        "self" | "subagent" => "Running subagent".to_string(),
+        other => format!("Subagent: {other}"),
+    }
+}
+
+/// Fast `< 1ms` 16 KiB tail-peek on an active child subagent's `transcript.jsonl` to mirror
+/// Antigravity Desktop's live subagent status (`Thinking...`, latest thought headline, or tool).
+fn peek_subagent_live_activity(root: &Path, child_id: &str) -> Option<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    if child_id.is_empty() || child_id.contains(['/', '\\']) || child_id.contains("..") {
+        return None;
+    }
+    let path = root
+        .join("brain")
+        .join(child_id)
+        .join(".system_generated")
+        .join("logs")
+        .join("transcript.jsonl");
+    let mut file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    let tail_len = len.min(16_384);
+    if len > tail_len {
+        let _ = file.seek(SeekFrom::Start(len - tail_len));
+    }
+    let mut buf = Vec::with_capacity(usize::try_from(tail_len).unwrap_or(16_384));
+    file.read_to_end(&mut buf).ok()?;
+    let raw = String::from_utf8_lossy(&buf);
+
+    for line in raw.lines().rev() {
+        let trimmed = line.trim();
+        if !trimmed.starts_with('{') {
+            continue;
+        }
+        let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) else {
+            continue;
+        };
+        let rtype = val.get("type").and_then(serde_json::Value::as_str).unwrap_or("");
+        if rtype == "PLANNER_RESPONSE" {
+            if let Some(thinking) = val
+                .get("thinking")
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                let first_line = thinking
+                    .lines()
+                    .map(|l| l.trim().trim_start_matches(['#', '*', '-', ' ']))
+                    .find(|l| !l.is_empty())
+                    .unwrap_or("Thinking...");
+                return Some(truncate_chars(first_line, 72));
+            }
+            if let Some(tcs) = val.get("tool_calls").and_then(serde_json::Value::as_array)
+                && let Some(first_tool) = tcs
+                    .first()
+                    .and_then(|tc| tc.get("name"))
+                    .and_then(serde_json::Value::as_str)
+            {
+                let friendly = match first_tool {
+                    "webview_browser" | "browser" => "Thinking...",
+                    "read_file" => "Reading file...",
+                    "run_command" => "Running command...",
+                    "search_web" => "Searching web...",
+                    other => other,
+                };
+                return Some(friendly.to_string());
+            }
+            return Some("Thinking...".to_string());
+        }
+    }
+    Some("Thinking...".to_string())
 }
 
 fn parse_first_workspace_uri(raw: &str) -> Option<String> {
@@ -384,5 +520,48 @@ mod tests {
         assert!(roots.transcript_path("../secret").is_none());
         assert!(roots.transcript_path("foo/bar").is_none());
         assert!(roots.transcript_path(r"foo\bar").is_none());
+    }
+
+    #[test]
+    fn attaches_active_child_subagents_onto_parent_summary() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("conversation_summaries.db");
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE conversation_summaries (
+                conversation_id TEXT PRIMARY KEY,
+                title TEXT,
+                preview TEXT,
+                step_count INTEGER,
+                last_modified_time TEXT,
+                workspace_uris TEXT,
+                status TEXT,
+                source TEXT,
+                parent_conversation_id TEXT,
+                not_fully_idle INTEGER,
+                project_id TEXT,
+                agent_name TEXT,
+                killed INTEGER
+            );
+            INSERT INTO conversation_summaries VALUES
+                ('parent-1', 'Setup Handoff', 'xong', 100, '2026-12-04 17:38:00+00:00', '[]', 'CASCADE_RUN_STATUS_IDLE', 'APP', '', 1, 'proj-1', '', 0),
+                ('child-browser', '', '', 40, '2026-12-04 17:38:28+00:00', '[]', 'CASCADE_RUN_STATUS_RUNNING', 'APP', 'parent-1', 1, 'proj-1', 'browser', 0),
+                ('child-idle', '', '', 90, '2026-12-04 15:00:00+00:00', '[]', 'CASCADE_RUN_STATUS_IDLE', 'APP', 'parent-1', 0, 'proj-1', 'browser', 0),
+                ('child-killed', '', '', 12, '2026-12-04 17:30:00+00:00', '[]', 'CASCADE_RUN_STATUS_RUNNING', 'APP', 'parent-1', 1, 'proj-1', 'research', 1);",
+        )
+        .unwrap();
+        drop(conn);
+
+        let sessions = read_summaries_db(&db_path, SessionOrigin::AntigravityApp).unwrap();
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions[0].id, "parent-1");
+        assert!(sessions[0].has_background_tasks);
+        assert_eq!(sessions[0].background_tasks.len(), 1);
+        assert_eq!(sessions[0].background_tasks[0].kind, BackgroundTaskKind::Subagent);
+        assert_eq!(sessions[0].background_tasks[0].label, "Using browser");
+        assert_eq!(
+            sessions[0].background_tasks[0].agent_name.as_deref(),
+            Some("browser")
+        );
     }
 }

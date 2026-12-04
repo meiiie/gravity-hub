@@ -39,6 +39,12 @@ pub(crate) fn compute_live_session_etag(
         if let Some(ref exp) = bg.expires_at {
             mix(exp.as_bytes());
         }
+        if let Some(ref agent) = bg.agent_name {
+            mix(agent.as_bytes());
+        }
+        if let Some(ref detail) = bg.detail {
+            mix(detail.as_bytes());
+        }
     }
     mix(&summary.context_used.unwrap_or(0).to_le_bytes());
 

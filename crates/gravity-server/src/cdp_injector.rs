@@ -63,17 +63,31 @@ fn pick_best_antigravity_target(port: u16, targets: &[RawCdpTarget]) -> Option<C
         })
         .collect();
 
+    let is_local_workbench = |t: &&RawCdpTarget| {
+        let ul = t.url.to_ascii_lowercase();
+        let tl = t.title.to_ascii_lowercase();
+        ul.starts_with("https://127.0.0.1:")
+            || ul.starts_with("http://127.0.0.1:")
+            || ul.starts_with("https://localhost:")
+            || ul.starts_with("http://localhost:")
+            || ul.starts_with("file://")
+            || tl.contains("antigravity")
+            || ul.contains("antigravity")
+            || ul.contains("workbench")
+            || ul.contains("jetski")
+    };
+
     let best = usable
         .iter()
         .find(|t| {
-            let tl = t.title.to_ascii_lowercase();
             let ul = t.url.to_ascii_lowercase();
-            tl.contains("antigravity")
-                || ul.contains("antigravity")
-                || ul.contains("workbench")
-                || ul.contains("jetski")
+            let tl = t.title.to_ascii_lowercase();
+            (ul.starts_with("https://127.0.0.1:")
+                || ul.starts_with("http://127.0.0.1:")
+                || ul.starts_with("file://"))
+                && (tl.contains("antigravity") || ul.contains("/c/") || ul.contains("workbench"))
         })
-        .or_else(|| usable.first())?;
+        .or_else(|| usable.iter().find(|t| is_local_workbench(t)))?;
 
     Some(CdpTargetInfo {
         port,
@@ -634,7 +648,15 @@ pub async fn cancel_turn_via_cdp(
       const btn = root.querySelector(sel);
       if (btn && btn.offsetParent !== null) return btn;
     }}
-    return null;
+    // Also detect active subagent/browser Stop pill (e.g. red "■ Stop" button on browser panel)
+    const stopPill = [...document.querySelectorAll('button:not([disabled])')].find((b) => {{
+      if (b.offsetParent === null) return false;
+      const txt = (b.textContent || "").trim().toLowerCase();
+      const aria = (b.getAttribute("aria-label") || "").toLowerCase();
+      if (aria.includes("voice") || txt.includes("voice")) return false;
+      return txt === "stop" || aria === "stop" || aria.includes("stop browser") || aria.includes("stop subagent");
+    }});
+    return stopPill || null;
   }};
 
   const cardExists = !!document.querySelector('.surface-composer-card, .surface-composer, [contenteditable="true"][aria-label*="Message" i]');

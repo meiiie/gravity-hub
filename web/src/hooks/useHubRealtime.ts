@@ -55,7 +55,14 @@ function sameBackgroundTasks(a?: BackgroundTaskInfo[], b?: BackgroundTaskInfo[])
   for (let i = 0; i < la; i += 1) {
     const x = a![i];
     const y = b![i];
-    if (x.id !== y.id || x.kind !== y.kind || x.label !== y.label || x.expiresAt !== y.expiresAt) {
+    if (
+      x.id !== y.id ||
+      x.kind !== y.kind ||
+      x.label !== y.label ||
+      x.expiresAt !== y.expiresAt ||
+      x.agentName !== y.agentName ||
+      x.detail !== y.detail
+    ) {
       return false;
     }
   }

@@ -2188,6 +2188,7 @@ export default function App() {
                   streamThought={streamThought}
                   streamText={streamText}
                   isRunning={isRunning}
+                  sessionStatus={detail?.summary.status}
                   hasBackgroundTasks={Boolean(detail?.summary.hasBackgroundTasks)}
                   backgroundTasks={detail?.summary.backgroundTasks}
                   autoExpandActive={settings.autoExpandActive}
@@ -2200,6 +2201,7 @@ export default function App() {
                   onReusePrompt={handleReusePromptText}
                   onRespondApproval={handleApproval}
                   onOpenChanges={handleOpenChangesDrawer}
+                  onCancel={handleCancel}
                 />
                 <div className="gh-scroll-anchor-none h-px" />
               </ErrorBoundary>

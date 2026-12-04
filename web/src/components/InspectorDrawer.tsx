@@ -54,7 +54,7 @@ interface SessionTaskItem {
   output?: string;
   exitCode?: number;
   running: boolean;
-  kind: 'timer' | 'daemon' | 'command';
+  kind: 'timer' | 'daemon' | 'command' | 'subagent';
   timestamp: string;
   turnIndex?: number;
 }
@@ -211,7 +211,7 @@ export const InspectorDrawer = memo(function InspectorDrawer({
       seenLabels.add(bg.label.trim().toLowerCase());
       out.push({
         id: `live-${bg.id}`,
-        label: bg.label,
+        label: bg.detail ? `${bg.label} · ${bg.detail}` : bg.label,
         running: true,
         kind: bg.kind,
         timestamp: bg.startedAt,

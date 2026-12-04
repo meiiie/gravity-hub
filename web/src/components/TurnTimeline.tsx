@@ -7,7 +7,7 @@ import {
   type ConversationTurn,
 } from '../domain/turn-grouping';
 import { useI18n } from '../i18n';
-import type { ApprovalRequest, BackgroundTaskInfo, ToolCallInfo } from '../types';
+import type { ApprovalRequest, BackgroundTaskInfo, RunStatus, ToolCallInfo } from '../types';
 import { copyTextUniversal, triggerNativeHaptic } from '../lib/nativeBridge';
 import { FileTypeBadge } from './FileTypeBadge';
 import { MarkdownView, prewarmMarkdownBlocks } from './MarkdownView';
@@ -263,6 +263,7 @@ const TurnSection = memo(function TurnSection({
   onToggleSavePrompt,
   onReusePrompt,
   onOpenChanges,
+  onCancel,
 }: {
   turn: ConversationTurn;
   isLastTurn: boolean;
@@ -277,6 +278,7 @@ const TurnSection = memo(function TurnSection({
   onToggleSavePrompt?: (text: string, savedPromptId: string | null) => void;
   onReusePrompt?: (text: string) => void;
   onOpenChanges: () => void;
+  onCancel?: () => void;
 }) {
   const sectionRef = useRef<HTMLElement | null>(null);
   const isTurnRunning = isLastTurn && isRunning;
@@ -374,8 +376,12 @@ const TurnSection = memo(function TurnSection({
         />
       )}
 
-      {isLastTurn && !isTurnRunning && (hasBackgroundTasks || backgroundTasks.length > 0) && (
-        <BackgroundTasksBar hasBackgroundTasks={hasBackgroundTasks} tasks={backgroundTasks} />
+      {isLastTurn && (hasBackgroundTasks || backgroundTasks.length > 0) && (
+        <BackgroundTasksBar
+          hasBackgroundTasks={hasBackgroundTasks}
+          tasks={backgroundTasks}
+          onCancel={onCancel}
+        />
       )}
 
       {!isTurnRunning && <TurnFooter turn={turn} />}
@@ -396,6 +402,7 @@ const VisibleTurnsList = memo(function VisibleTurnsList({
   onToggleSavePrompt,
   onReusePrompt,
   onOpenChanges,
+  onCancel,
 }: {
   visibleTurns: ConversationTurn[];
   isRunning: boolean;
@@ -409,6 +416,7 @@ const VisibleTurnsList = memo(function VisibleTurnsList({
   onToggleSavePrompt?: (text: string, savedPromptId: string | null) => void;
   onReusePrompt?: (text: string) => void;
   onOpenChanges: () => void;
+  onCancel?: () => void;
 }) {
   return (
     <>
@@ -434,6 +442,7 @@ const VisibleTurnsList = memo(function VisibleTurnsList({
             onToggleSavePrompt={onToggleSavePrompt}
             onReusePrompt={onReusePrompt}
             onOpenChanges={onOpenChanges}
+            onCancel={isLast ? onCancel : undefined}
           />
         );
       })}
@@ -505,6 +514,7 @@ export const TurnTimeline = memo(function TurnTimeline({
   streamThought,
   streamText,
   isRunning,
+  sessionStatus,
   hasBackgroundTasks = false,
   backgroundTasks = EMPTY_BG_TASKS,
   autoExpandActive = true,
@@ -517,6 +527,7 @@ export const TurnTimeline = memo(function TurnTimeline({
   onReusePrompt,
   onRespondApproval,
   onOpenChanges,
+  onCancel,
 }: {
   sessionId?: string | null;
   turns: ConversationTurn[];
@@ -524,6 +535,7 @@ export const TurnTimeline = memo(function TurnTimeline({
   streamThought: string;
   streamText: string;
   isRunning: boolean;
+  sessionStatus?: RunStatus;
   hasBackgroundTasks?: boolean;
   backgroundTasks?: BackgroundTaskInfo[];
   autoExpandActive?: boolean;
@@ -536,8 +548,9 @@ export const TurnTimeline = memo(function TurnTimeline({
   onReusePrompt?: (text: string) => void;
   onRespondApproval: (requestId: string, optionId: string | null, cancelled: boolean) => void;
   onOpenChanges: () => void;
+  onCancel?: () => void;
 }) {
-  const { m } = useI18n();
+  const { locale, m } = useI18n();
   const initialCount = isCompactMobileViewport()
     ? INITIAL_VISIBLE_MOBILE
     : INITIAL_VISIBLE_DESKTOP;
@@ -797,6 +810,7 @@ export const TurnTimeline = memo(function TurnTimeline({
         onToggleSavePrompt={onToggleSavePrompt}
         onReusePrompt={onReusePrompt}
         onOpenChanges={onOpenChanges}
+        onCancel={onCancel}
       />
 
       <LiveStreamTail
@@ -806,6 +820,20 @@ export const TurnTimeline = memo(function TurnTimeline({
         streamText={streamText}
         liveStatusLabel={liveStatusLabel}
       />
+
+      {sessionStatus === 'needs_approval' && approvals.length === 0 && (
+        <div
+          role="status"
+          className="gh-msg-in flex items-center gap-2.5 rounded-xl border border-[var(--status-approval)]/40 bg-[var(--status-approval-bg)] px-3.5 py-2.5 text-[12.5px] text-[var(--status-approval-ink)]"
+        >
+          <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--status-approval)]" />
+          <span>
+            {locale === 'vi'
+              ? 'Antigravity Desktop đang chờ bạn xác nhận hoặc phản hồi.'
+              : 'Antigravity Desktop is waiting for your approval or response.'}
+          </span>
+        </div>
+      )}
 
       {approvals.map((req, idx) => (
         <LiveApprovalCard

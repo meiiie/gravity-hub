@@ -92,6 +92,7 @@ impl BackgroundTaskTracker {
             .active
             .iter()
             .filter(|task| match task.kind {
+                BackgroundTaskKind::Subagent => true,
                 BackgroundTaskKind::Timer => task
                     .expires_at
                     .as_deref()
@@ -126,9 +127,10 @@ impl BackgroundTaskTracker {
 
         out.sort_by(|a, b| {
             let rank = |k: BackgroundTaskKind| match k {
-                BackgroundTaskKind::Timer => 0u8,
-                BackgroundTaskKind::Command => 1u8,
-                BackgroundTaskKind::Daemon => 2u8,
+                BackgroundTaskKind::Subagent => 0u8,
+                BackgroundTaskKind::Timer => 1u8,
+                BackgroundTaskKind::Command => 2u8,
+                BackgroundTaskKind::Daemon => 3u8,
             };
             rank(a.kind).cmp(&rank(b.kind)).then_with(|| {
                 if a.kind == BackgroundTaskKind::Timer {
@@ -1014,6 +1016,8 @@ fn track_generic_background_events(
             duration_secs: dur_secs,
             expires_at,
             timer_condition: meta.timer_condition,
+            agent_name: None,
+            detail: None,
         });
     } else {
         // Prefer matching by CommandLine prefix against Task Description when parallel commands run
@@ -1061,6 +1065,8 @@ fn track_generic_background_events(
             duration_secs: None,
             expires_at: None,
             timer_condition: None,
+            agent_name: None,
+            detail: None,
         });
     }
 }

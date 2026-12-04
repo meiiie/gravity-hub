@@ -1149,6 +1149,12 @@ impl HubRuntime {
         summary: &mut SessionSummary,
         state: Option<&LiveSessionState>,
     ) {
+        let mut merged_tasks: Vec<gravity_protocol::BackgroundTaskInfo> = summary
+            .background_tasks
+            .iter()
+            .filter(|t| t.kind == BackgroundTaskKind::Subagent)
+            .cloned()
+            .collect();
         let Some(st) = state else {
             return;
         };
@@ -1161,10 +1167,18 @@ impl HubRuntime {
             summary.has_background_tasks,
             tasks_dir.as_deref(),
         );
-        let has_active_timer = live_tasks
+        for task in live_tasks {
+            if !merged_tasks.iter().any(|existing| existing.id == task.id) {
+                merged_tasks.push(task);
+            }
+        }
+        let has_active_timer = merged_tasks
             .iter()
             .any(|t| t.kind == BackgroundTaskKind::Timer);
-        summary.background_tasks = live_tasks;
+        if !merged_tasks.is_empty() {
+            summary.has_background_tasks = true;
+        }
+        summary.background_tasks = merged_tasks;
         // When the turn has already emitted its final assistant reply and is only waiting on
         // a scheduled timer (e.g. `Waiting for 5m timer, 2 tasks running`), reflect Idle +
         // background tasks instead of showing a false spinning `Running` state.

@@ -9,7 +9,7 @@ export type SessionOrigin =
   | 'neko_core';
 export type RunStatus = 'idle' | 'running' | 'needs_approval' | 'cancelling' | 'error';
 
-export type BackgroundTaskKind = 'timer' | 'command' | 'daemon';
+export type BackgroundTaskKind = 'timer' | 'command' | 'daemon' | 'subagent';
 
 export interface BackgroundTaskInfo {
   id: string;
@@ -19,6 +19,8 @@ export interface BackgroundTaskInfo {
   durationSecs?: number;
   expiresAt?: string;
   timerCondition?: string;
+  agentName?: string;
+  detail?: string;
 }
 
 export type WorktreeMode = 'auto' | 'isolated' | 'shared' | 'read_only';

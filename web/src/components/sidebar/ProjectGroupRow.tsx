@@ -230,6 +230,16 @@ export const ProjectGroupRow = memo(function ProjectGroupRow({
                     )}
                     {isActive ? (
                       <StatusGlyph status={s.status} />
+                    ) : s.backgroundTasks?.some((t) => t.kind === 'subagent') ? (
+                      <span
+                        title={
+                          s.backgroundTasks.find((t) => t.kind === 'subagent')?.label ||
+                          m.sidebar.backgroundTaskRunning
+                        }
+                        className="inline-flex shrink-0 items-center"
+                      >
+                        <StatusGlyph status="running" />
+                      </span>
                     ) : s.hasBackgroundTasks ? (
                       <span
                         title={m.sidebar.backgroundTaskRunning}
