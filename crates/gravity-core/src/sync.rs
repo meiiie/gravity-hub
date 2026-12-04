@@ -312,6 +312,7 @@ impl HubRuntime {
         let mut flush_timer = Box::pin(tokio::time::sleep(std::time::Duration::from_hours(1)));
         let mut stat_tick = tokio::time::interval(std::time::Duration::from_millis(350));
         stat_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut tick_count: u64 = 0;
         let mut last_db_sig = self
             .vault_roots
             .as_ref()
@@ -346,19 +347,20 @@ impl HubRuntime {
                         .await;
                 }
                 _ = stat_tick.tick() => {
+                    tick_count = tick_count.wrapping_add(1);
                     let watched_ids: Vec<String> = {
                         let subs = self.active_subscribers.read().await;
                         subs.keys().cloned().collect()
                     };
                     if let Some(ref roots) = self.vault_roots {
-                        for sid in watched_ids {
-                            let Some(path) = roots.transcript_path(&sid) else {
+                        for sid in &watched_ids {
+                            let Some(path) = roots.transcript_path(sid) else {
                                 continue;
                             };
                             let (offset, in_flight) = {
                                 let live_map = self.live.read().await;
                                 live_map
-                                    .get(&sid)
+                                    .get(sid)
                                     .map_or((0, false), |s| (s.transcript_offset, s.in_flight_acp_turn))
                             };
                             if in_flight {
@@ -366,12 +368,24 @@ impl HubRuntime {
                             }
                             let file_len = std::fs::metadata(&path).map_or(0, |m| m.len());
                             if file_len != offset {
-                                self.handle_transcript_delta(sid, path).await;
+                                self.handle_transcript_delta(sid.clone(), path).await;
                             }
                         }
 
+                        // Windows NTFS frequently updates memory-mapped SQLite `-wal` pages
+                        // without bumping file length or mtime until checkpoint. Refresh every
+                        // ~1.05s (3 ticks) while any session is active or watched so Desktop
+                        // Running/Cancelling/Idle/Approval transitions never stall on mobile.
+                        let has_active_session = self.sessions.read().await.values().any(|s| {
+                            matches!(
+                                s.status,
+                                RunStatus::Running | RunStatus::Cancelling | RunStatus::NeedsApproval
+                            )
+                        });
                         let sig = compute_summaries_db_signature(roots);
-                        if sig != last_db_sig {
+                        let periodic_refresh =
+                            tick_count.is_multiple_of(3) && (has_active_session || !watched_ids.is_empty());
+                        if sig != last_db_sig || periodic_refresh {
                             last_db_sig = sig;
                             if self.refresh_sessions_from_vault().await {
                                 let projects = self.list_projects().await;
@@ -523,6 +537,15 @@ impl HubRuntime {
                 .await;
         }
         if !in_flight {
+            let inferred_running = items_to_emit.last().is_some_and(|item| {
+                matches!(
+                    item.payload,
+                    TimelineItemKind::UserMessage { .. }
+                        | TimelineItemKind::Thinking { .. }
+                        | TimelineItemKind::ToolCall { .. }
+                        | TimelineItemKind::ToolOutput { .. }
+                )
+            });
             for item in items_to_emit {
                 self.event_bus
                     .emit(
@@ -530,6 +553,30 @@ impl HubRuntime {
                         HubEventPayload::TimelineAppended { item },
                     )
                     .await;
+            }
+            if inferred_running {
+                let flipped_running = {
+                    let mut sessions = self.sessions.write().await;
+                    if let Some(summary) = sessions.get_mut(&session_id)
+                        && summary.status == RunStatus::Idle
+                    {
+                        summary.status = RunStatus::Running;
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if flipped_running {
+                    self.event_bus
+                        .emit(
+                            Some(session_id.clone()),
+                            HubEventPayload::SessionStatusChanged {
+                                status: RunStatus::Running,
+                                title: None,
+                            },
+                        )
+                        .await;
+                }
             }
         }
         if has_bg_delta {

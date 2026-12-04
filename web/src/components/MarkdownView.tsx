@@ -90,15 +90,24 @@ const renderer = {
     return `<code${shortClass}>${escaped}</code>`;
   },
   link({ href, title, text }: { href: string; title?: string | null; text: string }) {
-    const safeHref = href || '#';
+    const safeHref = (href || '#').replace(/"/g, '&quot;');
     const titleAttr = title ? ` title="${title.replace(/"/g, '&quot;')}"` : '';
-    if (isLocalFileHref(safeHref)) {
-      const encoded = safeHref.replace(/"/g, '&quot;');
-      return `<a href="#local-file" data-local-file="${encoded}"${titleAttr}>${text}</a>`;
+    if (isLocalFileHref(href || '')) {
+      return `<a href="#local-file" data-local-file="${safeHref}"${titleAttr}>${text}</a>`;
     }
-    const isExternal = /^https?:\/\//i.test(safeHref);
+    const isExternal = /^https?:\/\//i.test(href || '');
     const extra = isExternal ? ' target="_blank" rel="noopener noreferrer"' : '';
     return `<a href="${safeHref}"${titleAttr}${extra}>${text}</a>`;
+  },
+  blockquote(this: { parser: { parse: (tokens: unknown[]) => string } }, token: { tokens: unknown[] }) {
+    const body = this.parser.parse(token.tokens);
+    const alertMatch = /^\s*<p>\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:<br\s*\/?>|\s)*/i.exec(body);
+    if (alertMatch) {
+      const kind = alertMatch[1].toUpperCase();
+      const cleaned = body.replace(alertMatch[0], '<p>');
+      return `<blockquote class="gh-alert gh-alert-${kind.toLowerCase()}"><div class="gh-alert-title">${kind}</div>${cleaned}</blockquote>`;
+    }
+    return `<blockquote>${body}</blockquote>`;
   },
   table(this: { parser: { parseInline: (tokens: unknown[]) => string } }, token: { header: { tokens: unknown[] }[]; rows: { tokens: unknown[] }[][] }) {
     const headCells = token.header
@@ -205,6 +214,10 @@ export function prewarmMarkdownBlocks(texts: string[]): () => void {
   };
 }
 
+const MarkdownBlock = memo(function MarkdownBlock({ html }: { html: string }) {
+  return <div className="gh-md-block" dangerouslySetInnerHTML={{ __html: html }} />;
+});
+
 export const MarkdownView = memo(function MarkdownView({
   text,
   isStreaming = false,
@@ -213,16 +226,18 @@ export const MarkdownView = memo(function MarkdownView({
   isStreaming?: boolean;
 }) {
   const { locale, m } = useI18n();
-  const html = useMemo(() => {
-    if (!isStreaming) {
-      return renderSanitizedMarkdown(text, true, locale);
-    }
+  const staticHtml = useMemo(
+    () => (isStreaming ? '' : renderSanitizedMarkdown(text, true, locale)),
+    [text, isStreaming, locale]
+  );
+  const streamBlocks = useMemo(() => {
+    if (!isStreaming) return null;
     const { completed, active } = splitStreamingBlocks(text);
-    const parts = completed.map((blk) => renderSanitizedMarkdown(blk, true, locale));
-    if (active) {
-      parts.push(renderSanitizedMarkdown(healPartialMarkdown(active), false, locale));
-    }
-    return parts.join('');
+    const completedHtml = completed.map((blk) => renderSanitizedMarkdown(blk, true, locale));
+    const activeHtml = active
+      ? renderSanitizedMarkdown(healPartialMarkdown(active), false, locale)
+      : '';
+    return { completedHtml, activeHtml };
   }, [text, isStreaming, locale]);
 
   const handleClick = useCallback(
@@ -266,11 +281,22 @@ export const MarkdownView = memo(function MarkdownView({
     [m.timeline.codeCopied, m.timeline.codeCopy]
   );
 
+  if (isStreaming && streamBlocks) {
+    return (
+      <div className="gh-prose gh-prose-streaming" onClick={handleClick}>
+        {streamBlocks.completedHtml.map((blkHtml, idx) => (
+          <MarkdownBlock key={idx} html={blkHtml} />
+        ))}
+        {streamBlocks.activeHtml && <MarkdownBlock html={streamBlocks.activeHtml} />}
+      </div>
+    );
+  }
+
   return (
     <div
-      className={isStreaming ? 'gh-prose gh-prose-streaming' : 'gh-prose'}
+      className="gh-prose"
       onClick={handleClick}
-      dangerouslySetInnerHTML={{ __html: html }}
+      dangerouslySetInnerHTML={{ __html: staticHtml }}
     />
   );
 });

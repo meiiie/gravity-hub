@@ -492,19 +492,26 @@ export function useHubRealtime({
                 return next;
               });
               break;
-            case 'session_status_changed':
-              setDetail((cur) =>
-                cur
-                  ? {
-                      ...cur,
-                      summary: {
-                        ...cur.summary,
-                        status: payload.status,
-                        title: payload.title ?? cur.summary.title,
-                      },
-                    }
-                  : cur
-              );
+            case 'session_status_changed': {
+              const targetSid = event.sessionId ?? activeIdRef.current;
+              let becameIdleFromActive = false;
+              setDetail((cur) => {
+                if (!cur) return cur;
+                if (
+                  (cur.summary.status === 'running' || cur.summary.status === 'cancelling') &&
+                  payload.status === 'idle'
+                ) {
+                  becameIdleFromActive = true;
+                }
+                return {
+                  ...cur,
+                  summary: {
+                    ...cur.summary,
+                    status: payload.status,
+                    title: payload.title ?? cur.summary.title,
+                  },
+                };
+              });
               setProjects((prev) =>
                 prev.map((g) => ({
                   ...g,
@@ -515,7 +522,36 @@ export function useHubRealtime({
                   ),
                 }))
               );
+              if (payload.status === 'idle' || payload.status === 'error') {
+                setSending(false);
+                finishTurnStream();
+                if (becameIdleFromActive && targetSid && targetSid === activeIdRef.current) {
+                  const cachedEntry = getCached(targetSid);
+                  api
+                    .getSession(targetSid, cachedEntry?.etag ?? null)
+                    .then((res) => {
+                      if (res.notModified || activeIdRef.current !== targetSid) return;
+                      storeCached(res.detail, res.etag);
+                      setDetail((cur) =>
+                        cur
+                          ? {
+                              ...res.detail,
+                              configOptions: res.detail.configOptions.length
+                                ? res.detail.configOptions
+                                : cur.configOptions,
+                            }
+                          : res.detail
+                      );
+                      setApprovals(res.detail.pendingApprovals ?? []);
+                      if (res.detail.latestSeq > lastSeqRef.current) {
+                        lastSeqRef.current = res.detail.latestSeq;
+                      }
+                    })
+                    .catch(() => undefined);
+                }
+              }
               break;
+            }
             case 'approval_requested':
               setApprovals((prev) =>
                 prev.some((a) => a.requestId === payload.approval.requestId)

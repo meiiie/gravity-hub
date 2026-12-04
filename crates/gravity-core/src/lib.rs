@@ -164,6 +164,12 @@ pub trait DesktopBridge: Send + Sync {
         prompt: &'a str,
         project_id: Option<&'a str>,
     ) -> Pin<Box<dyn Future<Output = Result<Option<String>, DesktopBridgeError>> + Send + 'a>>;
+
+    fn cancel_turn<'a>(
+        &'a self,
+        conversation_id: &'a str,
+        session_title: Option<&'a str>,
+    ) -> Pin<Box<dyn Future<Output = Result<String, DesktopBridgeError>> + Send + 'a>>;
 }
 
 #[derive(Default)]

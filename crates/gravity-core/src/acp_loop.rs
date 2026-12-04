@@ -1157,24 +1157,85 @@ impl HubRuntime {
         Ok(())
     }
 
-    pub async fn cancel_turn(&self, session_id: &str) -> Result<(), CoreError> {
-        let adapter = self.adapter_for_session(session_id).await?;
-        adapter.cancel_turn(session_id).await?;
+    pub async fn cancel_turn(self: &Arc<Self>, session_id: &str) -> Result<(), CoreError> {
+        let (provider, title) = {
+            let sessions = self.sessions.read().await;
+            let s = sessions
+                .get(session_id)
+                .ok_or_else(|| CoreError::SessionNotFound(session_id.to_string()))?;
+            (s.provider, s.title.clone())
+        };
+        let in_flight_acp = {
+            let mut live_map = self.live.write().await;
+            let st = live_map.entry(session_id.to_string()).or_default();
+            st.desktop_dispatch_at = None;
+            st.in_flight_acp_turn
+        };
+
+        let mut cancelled_any = false;
+        let mut desktop_already_idle = false;
+
+        if provider == ProviderKind::Antigravity
+            && let Some(ref bridge) = self.desktop_bridge
+            && bridge.is_cdp_available().await
+        {
+            match bridge.cancel_turn(session_id, Some(&title)).await {
+                Ok(method) => {
+                    info!(
+                        session_id,
+                        method = %method,
+                        "cancelled Antigravity Desktop turn via localhost CDP"
+                    );
+                    cancelled_any = true;
+                    if method == "already_idle" {
+                        desktop_already_idle = true;
+                    }
+                }
+                Err(err) => {
+                    warn!(session_id, "desktop CDP cancel_turn fallback: {err}");
+                }
+            }
+        }
+
+        if in_flight_acp || !cancelled_any || provider != ProviderKind::Antigravity {
+            if let Ok(adapter) = self.adapter_for_session(session_id).await {
+                let _ = adapter.cancel_turn(session_id).await;
+            } else if !cancelled_any {
+                return Err(CoreError::AdapterUnavailable("adapter not available".into()));
+            }
+        }
+
+        let next_status = if desktop_already_idle && !in_flight_acp {
+            RunStatus::Idle
+        } else {
+            RunStatus::Cancelling
+        };
         {
             let mut sessions = self.sessions.write().await;
             if let Some(s) = sessions.get_mut(session_id) {
-                s.status = RunStatus::Cancelling;
+                s.status = next_status;
             }
         }
         self.event_bus
             .emit(
                 Some(session_id.to_string()),
                 HubEventPayload::SessionStatusChanged {
-                    status: RunStatus::Cancelling,
+                    status: next_status,
                     title: None,
                 },
             )
             .await;
+
+        if provider == ProviderKind::Antigravity {
+            let rt_nudge = Arc::clone(self);
+            let sid_nudge = session_id.to_string();
+            tokio::spawn(async move {
+                for delay_ms in [250_u64, 800_u64, 1600_u64, 3000_u64] {
+                    tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+                    rt_nudge.nudge_desktop_sync(Some(&sid_nudge)).await;
+                }
+            });
+        }
         Ok(())
     }
 

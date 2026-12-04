@@ -387,3 +387,44 @@ test('stripInternalButlerBrief hides internal Chief-of-Staff preamble and live s
 
   assert.equal(stripInternalButlerBrief('Normal user message'), 'Normal user message');
 });
+
+test('healPartialMarkdown heals inline code, bold, partial links, tilde/4-backtick fences, and partial GFM tables', () => {
+  assert.equal(healPartialMarkdown('Checking `cargo test'), 'Checking `cargo test`');
+  assert.equal(healPartialMarkdown('Status is **running'), 'Status is **running**');
+  assert.equal(healPartialMarkdown('Old ~~removed'), 'Old ~~removed~~');
+  assert.equal(
+    healPartialMarkdown('See [cdp_injector.rs](file:///E:/Sach/Test/GravityHub/crates'),
+    'See cdp_injector.rs'
+  );
+  assert.equal(
+    healPartialMarkdown('~~~~markdown\n```ts\nconst x = 1;'),
+    '~~~~markdown\n```ts\nconst x = 1;\n~~~~'
+  );
+  assert.equal(
+    healPartialMarkdown('| Harness | Status |'),
+    '| Harness | Status |\n| --- | --- |'
+  );
+  // Already-closed formatting stays untouched
+  assert.equal(healPartialMarkdown('Done **ok** and `yes`.'), 'Done **ok** and `yes`.');
+});
+
+test('splitStreamingBlocks keeps 4-backtick fences, math blocks, and blockquotes intact', () => {
+  const sample = [
+    'Intro paragraph',
+    '',
+    '````markdown',
+    '```js',
+    '',
+    'console.log(1);',
+    '```',
+    '````',
+    '',
+    'Tail active line',
+  ].join('\n');
+  const { completed, active } = splitStreamingBlocks(sample);
+  assert.equal(completed.length, 2);
+  assert.equal(completed[0], 'Intro paragraph');
+  assert.ok(completed[1].startsWith('````markdown'));
+  assert.ok(completed[1].endsWith('````'));
+  assert.equal(active, 'Tail active line');
+});

@@ -760,11 +760,9 @@ export const TurnTimeline = memo(function TurnTimeline({
   }, [hiddenCount, scrollContainerRef, loadOlderTurns]);
 
   const lastTurn = turns[turns.length - 1];
-  const lastSeg = lastTurn?.segments[lastTurn.segments.length - 1];
-  const trailingClusterShowsFocus = lastSeg?.kind === 'activity' && Boolean(lastSeg.focusTitle);
-  const liveStatusLabel = trailingClusterShowsFocus
-    ? m.timeline.workingLive
-    : lastTurn?.latestFocus || m.timeline.workingLive;
+  const activePlanStep = lastTurn?.latestPlanSteps.find((s) => s.status === 'in_progress');
+  const liveStatusLabel =
+    lastTurn?.latestFocus || activePlanStep?.title || m.timeline.workingLive;
 
   return (
     <div

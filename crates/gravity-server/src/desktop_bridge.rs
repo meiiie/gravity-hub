@@ -278,6 +278,18 @@ impl DesktopBridge for HttpDesktopBridge {
             Ok(parsed.conversation_id)
         })
     }
+
+    fn cancel_turn<'a>(
+        &'a self,
+        conversation_id: &'a str,
+        session_title: Option<&'a str>,
+    ) -> Pin<Box<dyn Future<Output = Result<String, DesktopBridgeError>> + Send + 'a>> {
+        Box::pin(async move {
+            cdp_injector::cancel_turn_via_cdp(&self.client, conversation_id, session_title)
+                .await
+                .map_err(DesktopBridgeError::Failed)
+        })
+    }
 }
 
 struct GeminiConfigPaths {

@@ -545,6 +545,220 @@ pub async fn inject_prompt_via_cdp(
     Ok(method)
 }
 
+/// Cancels an active turn directly inside Antigravity Desktop over opt-in localhost CDP:
+/// 1. Switches to or verifies `/c/<conversation_id>` so we never cancel a different chat.
+/// 2. Clicks Antigravity 2.0's `button[data-testid="input-cancel-button"]` (`Cancel (Ctrl+D)`)
+///    strictly inside `.surface-composer-card`.
+/// 3. Verifies the cancel button disappears (falling back to trusted `Ctrl+D` key event if needed).
+pub async fn cancel_turn_via_cdp(
+    client: &reqwest::Client,
+    conversation_id: &str,
+    session_title: Option<&str>,
+) -> Result<String, String> {
+    let target = probe_cdp_target(client)
+        .await
+        .ok_or_else(|| "cdp_unavailable".to_string())?;
+
+    let (mut ws, _) = tokio::time::timeout(
+        Duration::from_secs(3),
+        tokio_tungstenite::connect_async(&target.ws_url),
+    )
+    .await
+    .map_err(|_| "cdp_connect_timeout".to_string())?
+    .map_err(|e| format!("cdp_connect_error: {e}"))?;
+
+    let mut next_id: u64 = 1;
+    let enable_id = next_id;
+    next_id += 1;
+    let _ = ws
+        .send(WsMsg::Text(
+            json!({ "id": enable_id, "method": "Runtime.enable", "params": {} })
+                .to_string()
+                .into(),
+        ))
+        .await;
+
+    let mut context_ids: Vec<Option<i64>> = vec![None];
+    let collect_until = tokio::time::Instant::now() + Duration::from_millis(140);
+    while tokio::time::Instant::now() < collect_until {
+        let rem = collect_until.saturating_duration_since(tokio::time::Instant::now());
+        match tokio::time::timeout(rem, ws.next()).await {
+            Ok(Some(Ok(WsMsg::Text(text)))) => {
+                if let Ok(val) = serde_json::from_str::<Value>(&text)
+                    && val.get("method").and_then(Value::as_str)
+                        == Some("Runtime.executionContextCreated")
+                    && let Some(cid) = val
+                        .get("params")
+                        .and_then(|p| p.get("context"))
+                        .and_then(|c| c.get("id"))
+                        .and_then(Value::as_i64)
+                    && !context_ids.contains(&Some(cid))
+                {
+                    context_ids.push(Some(cid));
+                }
+            }
+            _ => break,
+        }
+    }
+
+    let safe_cid = serde_json::to_string(conversation_id).unwrap_or_else(|_| "\"\"".to_string());
+    let safe_title =
+        serde_json::to_string(session_title.unwrap_or("")).unwrap_or_else(|_| "\"\"".to_string());
+
+    let cancel_expr = format!(
+        r#"(async () => {{
+  const targetCid = ({safe_cid} || "").trim().toLowerCase();
+  const targetTitle = ({safe_title} || "").trim().toLowerCase();
+  const titlePrefix = targetTitle.length >= 12 ? targetTitle.slice(0, 28) : targetTitle;
+
+  const checkMatches = () => {{
+    const href = (window.location.href || "").toLowerCase();
+    if (targetCid && href.includes("/c/" + targetCid)) return true;
+    if (targetCid && href.includes(targetCid)) return true;
+    const docTitle = (document.title || "").toLowerCase();
+    if (titlePrefix && docTitle.includes(titlePrefix)) return true;
+    return false;
+  }};
+
+  const findCancelBtn = () => {{
+    const card = document.querySelector('.surface-composer-card, .surface-composer');
+    const root = card || document;
+    const selectors = [
+      'button[data-testid="input-cancel-button"]:not([disabled])',
+      'button[data-tooltip-id="input-send-button-cancel-tooltip"]:not([disabled])',
+      'button[aria-label*="Cancel" i]:not([disabled])',
+      'button[aria-label*="Stop generating" i]:not([disabled])',
+      'button[aria-label*="Stop" i]:not([aria-label*="Voice" i]):not([disabled])'
+    ];
+    for (const sel of selectors) {{
+      const btn = root.querySelector(sel);
+      if (btn && btn.offsetParent !== null) return btn;
+    }}
+    return null;
+  }};
+
+  const cardExists = !!document.querySelector('.surface-composer-card, .surface-composer, [contenteditable="true"][aria-label*="Message" i]');
+  if (!cardExists) return {{ ok: false, reason: "not_workbench" }};
+
+  if (!checkMatches() && targetCid) {{
+    const exactLink = [...document.querySelectorAll('a[href*="/c/"]')].find((a) =>
+      (a.getAttribute("href") || "").toLowerCase().includes("/c/" + targetCid)
+    );
+    if (exactLink) {{
+      exactLink.click();
+      const deadline = Date.now() + 1200;
+      while (Date.now() < deadline) {{
+        if (checkMatches()) break;
+        await new Promise((r) => setTimeout(r, 80));
+      }}
+      await new Promise((r) => setTimeout(r, 120));
+    }}
+  }}
+
+  if (!checkMatches()) {{
+    const hrefHasOtherUuid = /[0-9a-f]{{8}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{12}}/i.test(window.location.href || "");
+    if (hrefHasOtherUuid) return {{ ok: false, reason: "conversation_mismatch" }};
+  }}
+
+  const btn = findCancelBtn();
+  if (!btn) return {{ ok: true, method: "already_idle" }};
+
+  btn.click();
+  const waitUntil = Date.now() + 550;
+  while (Date.now() < waitUntil) {{
+    if (!findCancelBtn()) return {{ ok: true, method: "cdp_click_cancel" }};
+    await new Promise((r) => setTimeout(r, 60));
+  }}
+  return {{ ok: true, method: "need_ctrl_d", needCtrlD: true }};
+}})()"#
+    );
+
+    let mut result_method: Option<String> = None;
+    let mut need_ctrl_d = false;
+    let mut last_reason = String::from("no_context");
+
+    for ctx in &context_ids {
+        let mut params = json!({
+            "expression": cancel_expr,
+            "returnByValue": true,
+            "awaitPromise": true,
+        });
+        if let Some(cid) = ctx
+            && let Some(obj) = params.as_object_mut()
+        {
+            obj.insert("contextId".to_string(), json!(cid));
+        }
+        if let Ok(res) = send_cdp_call(&mut ws, &mut next_id, "Runtime.evaluate", params).await
+            && let Some(val) = res.get("result").and_then(|r| r.get("value"))
+        {
+            if val.get("ok").and_then(Value::as_bool) == Some(true) {
+                result_method = val
+                    .get("method")
+                    .and_then(Value::as_str)
+                    .map(ToString::to_string);
+                need_ctrl_d = val
+                    .get("needCtrlD")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                break;
+            }
+            if let Some(reason) = val.get("reason").and_then(Value::as_str) {
+                last_reason = reason.to_string();
+                if reason == "conversation_mismatch" {
+                    let _ = ws.close(None).await;
+                    return Err(last_reason);
+                }
+            }
+        }
+    }
+
+    if need_ctrl_d {
+        // Fallback: dispatch Antigravity's official `Ctrl+D` cancel shortcut over CDP.
+        let _ = send_cdp_call(
+            &mut ws,
+            &mut next_id,
+            "Input.dispatchKeyEvent",
+            json!({
+                "type": "keyDown",
+                "modifiers": 2,
+                "key": "d",
+                "code": "KeyD",
+                "windowsVirtualKeyCode": 68,
+                "nativeVirtualKeyCode": 68
+            }),
+        )
+        .await;
+        let _ = send_cdp_call(
+            &mut ws,
+            &mut next_id,
+            "Input.dispatchKeyEvent",
+            json!({
+                "type": "keyUp",
+                "modifiers": 2,
+                "key": "d",
+                "code": "KeyD",
+                "windowsVirtualKeyCode": 68,
+                "nativeVirtualKeyCode": 68
+            }),
+        )
+        .await;
+        result_method = Some("cdp_ctrl_d".to_string());
+    }
+
+    let _ = ws.close(None).await;
+    if let Some(method) = result_method {
+        info!(
+            port = target.port,
+            method = %method,
+            conversation_id,
+            "dispatched cancel_turn to Antigravity Desktop via localhost CDP"
+        );
+        Ok(method)
+    } else {
+        Err(last_reason)
+    }
+}
+
 #[must_use]
 pub fn existing_cdp_shortcut_path() -> Option<PathBuf> {
     let desktop = dirs::desktop_dir()?;
