@@ -201,7 +201,9 @@ export default function App() {
   const draftsByKeyRef = useRef<Record<string, string>>(
     (() => {
       try {
-        const raw = window.sessionStorage.getItem('gh_drafts_v1');
+        const raw =
+          window.localStorage.getItem('nekohub_drafts_v2') ??
+          window.sessionStorage.getItem('gh_drafts_v1');
         return raw ? (JSON.parse(raw) as Record<string, string>) : {};
       } catch {
         return {};
@@ -316,7 +318,13 @@ export default function App() {
   const prevDraftKeyRef = useRef(activeDraftKey);
   const persistDrafts = useCallback(() => {
     try {
-      window.sessionStorage.setItem('gh_drafts_v1', JSON.stringify(draftsByKeyRef.current));
+      const pruned: Record<string, string> = {};
+      const entries = Object.entries(draftsByKeyRef.current).filter(([, v]) => v.length > 0);
+      for (const [k, v] of entries.slice(-32)) {
+        pruned[k] = v;
+      }
+      draftsByKeyRef.current = pruned;
+      window.localStorage.setItem('nekohub_drafts_v2', JSON.stringify(pruned));
     } catch {
       // ignore storage quota
     }
@@ -2210,7 +2218,12 @@ export default function App() {
                   .sendQueuedNow(activeSessionId, qid, activeNodeIdRef.current)
                   .then((res) => {
                     if (activeIdRef.current === activeSessionId) {
-                      setDetail((cur) => (cur ? { ...cur, queuedMessages: res.queuedMessages } : cur));
+                      setDetail((cur) => {
+                        if (!cur) return cur;
+                        const next = { ...cur, queuedMessages: res.queuedMessages };
+                        storeCached(next);
+                        return next;
+                      });
                     }
                   })
                   .catch((err) => showToast(err instanceof Error ? err.message : m.errors.sendFailed));
@@ -2221,7 +2234,12 @@ export default function App() {
                   .updateQueuedMessage(activeSessionId, qid, newText, activeNodeIdRef.current)
                   .then((res) => {
                     if (activeIdRef.current === activeSessionId) {
-                      setDetail((cur) => (cur ? { ...cur, queuedMessages: res.queuedMessages } : cur));
+                      setDetail((cur) => {
+                        if (!cur) return cur;
+                        const next = { ...cur, queuedMessages: res.queuedMessages };
+                        storeCached(next);
+                        return next;
+                      });
                     }
                   })
                   .catch((err) => showToast(err instanceof Error ? err.message : m.errors.sendFailed));
@@ -2232,7 +2250,38 @@ export default function App() {
                   .deleteQueuedMessage(activeSessionId, qid, activeNodeIdRef.current)
                   .then((res) => {
                     if (activeIdRef.current === activeSessionId) {
-                      setDetail((cur) => (cur ? { ...cur, queuedMessages: res.queuedMessages } : cur));
+                      setDetail((cur) => {
+                        if (!cur) return cur;
+                        const next = { ...cur, queuedMessages: res.queuedMessages };
+                        storeCached(next);
+                        return next;
+                      });
+                    }
+                  })
+                  .catch((err) => showToast(err instanceof Error ? err.message : m.errors.sendFailed));
+              }}
+              onMoveQueued={(qid, direction) => {
+                if (!activeSessionId) return;
+                // Optimistic swap for instant tactile feedback
+                setDetail((cur) => {
+                  if (!cur || !cur.queuedMessages?.length) return cur;
+                  const list = [...cur.queuedMessages];
+                  const idx = list.findIndex((q) => q.id === qid);
+                  const target = direction === 'up' ? idx - 1 : idx + 1;
+                  if (idx < 0 || target < 0 || target >= list.length) return cur;
+                  [list[idx], list[target]] = [list[target], list[idx]];
+                  return { ...cur, queuedMessages: list };
+                });
+                void api
+                  .moveQueuedMessage(activeSessionId, qid, direction, activeNodeIdRef.current)
+                  .then((res) => {
+                    if (activeIdRef.current === activeSessionId) {
+                      setDetail((cur) => {
+                        if (!cur) return cur;
+                        const next = { ...cur, queuedMessages: res.queuedMessages };
+                        storeCached(next);
+                        return next;
+                      });
                     }
                   })
                   .catch((err) => showToast(err instanceof Error ? err.message : m.errors.sendFailed));

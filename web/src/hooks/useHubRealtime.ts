@@ -308,6 +308,7 @@ export function useHubRealtime({
                         }
                       : res.detail
                   );
+                  setApprovals(res.detail.pendingApprovals ?? []);
                   if (res.detail.latestSeq > lastSeqRef.current) {
                     lastSeqRef.current = res.detail.latestSeq;
                   }
@@ -448,9 +449,12 @@ export function useHubRealtime({
               setDetail((cur) => (cur ? { ...cur, slashCommands: payload.commands } : cur));
               break;
             case 'queue_updated':
-              setDetail((cur) =>
-                cur ? { ...cur, queuedMessages: payload.queued_messages } : cur
-              );
+              setDetail((cur) => {
+                if (!cur) return cur;
+                const next = { ...cur, queuedMessages: payload.queued_messages };
+                storeCached(next);
+                return next;
+              });
               break;
             case 'session_status_changed':
               setDetail((cur) =>
@@ -477,7 +481,11 @@ export function useHubRealtime({
               );
               break;
             case 'approval_requested':
-              setApprovals((prev) => [...prev, payload.approval]);
+              setApprovals((prev) =>
+                prev.some((a) => a.requestId === payload.approval.requestId)
+                  ? prev
+                  : [...prev, payload.approval]
+              );
               if (soundEnabledRef.current) playSoftChime();
               triggerNativeHaptic('warning');
               sendNativeNotification(

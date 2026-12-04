@@ -198,6 +198,7 @@ impl HubRuntime {
         let initial_settings = state_db.get_settings();
         let initial_pinned = state_db.list_pinned_projects().unwrap_or_default();
         let persisted_harness = state_db.list_harness_sessions().unwrap_or_default();
+        let persisted_queues = state_db.list_all_queued_prompts().unwrap_or_default();
 
         let default_cwd = extras
             .default_cwd
@@ -255,6 +256,17 @@ impl HubRuntime {
                 st.live_items = items;
                 st.next_step_index = next_step;
                 st.disk_cache_loaded = true;
+            }
+        }
+
+        // Restore any persisted per-session queued follow-up prompts across restarts
+        if !persisted_queues.is_empty() {
+            let mut live = runtime.live.write().await;
+            for (sid, entry) in persisted_queues {
+                live.entry(sid)
+                    .or_default()
+                    .queued_messages
+                    .push_back(entry);
             }
         }
 

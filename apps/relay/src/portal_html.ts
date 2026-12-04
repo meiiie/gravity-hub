@@ -540,7 +540,23 @@ export function renderPortalHtml(origin: string, prefillCode = '', scriptNonce =
           a.textContent = "Mở NekoHub →";
           actions.appendChild(a);
         }
+        const rename = document.createElement("button");
+        rename.type = "button";
+        rename.className = "btn btn-ghost";
+        rename.textContent = "Đổi tên";
+        rename.onclick = async () => {
+          const next = prompt("Đặt tên mới cho máy tính:", d.name);
+          if (!next || !next.trim() || next.trim() === d.name) return;
+          const r = await fetch("/api/relay/devices/" + encodeURIComponent(d.id), {
+            method: "PATCH",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ name: next.trim() }),
+          });
+          if (r.ok) await loadDevices();
+        };
+        actions.appendChild(rename);
         const del = document.createElement("button");
+        del.type = "button";
         del.className = "btn btn-danger";
         del.textContent = "Gỡ";
         del.onclick = async () => {
@@ -565,15 +581,15 @@ export function renderPortalHtml(origin: string, prefillCode = '', scriptNonce =
     }
 
     async function boot() {
-      const res = await fetch("/api/relay/me");
-      if (!res.ok) {
+      const res = await fetch("/api/relay/session");
+      const data = res.ok ? await res.json().catch(() => ({ authenticated: false })) : { authenticated: false };
+      if (!data.authenticated || !data.user) {
         if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
         $("userBar").classList.add("hidden");
         $("dashView").classList.add("hidden");
         $("authView").classList.remove("hidden");
         return;
       }
-      const data = await res.json();
       $("userEmail").textContent = data.user.displayName + " (" + data.user.email + ")";
       $("userBar").classList.remove("hidden");
       $("authView").classList.add("hidden");

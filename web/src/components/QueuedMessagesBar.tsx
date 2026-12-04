@@ -1,5 +1,16 @@
 import { useState } from 'react';
-import { ArrowRight, Check, ChevronDown, ChevronUp, Image as ImageIcon, Pencil, Trash2, X } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Image as ImageIcon,
+  Pencil,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useI18n } from '../i18n';
 import type { QueuedMessage } from '../types';
 
@@ -8,11 +19,13 @@ export function QueuedMessagesBar({
   onSendNow,
   onUpdate,
   onRemove,
+  onMove,
 }: {
   items: QueuedMessage[];
   onSendNow: (id: string) => void;
   onUpdate: (id: string, text: string) => void;
   onRemove: (id: string) => void;
+  onMove?: (id: string, direction: 'up' | 'down') => void;
 }) {
   const { m } = useI18n();
   const [collapsed, setCollapsed] = useState(false);
@@ -63,7 +76,7 @@ export function QueuedMessagesBar({
 
       {!collapsed && (
         <div className="border-t border-[var(--border-subtle)]/75 divide-y divide-[var(--border-subtle)]/55">
-          {items.map((item) => {
+          {items.map((item, idx) => {
             const isEditing = editingId === item.id;
             return (
               <div
@@ -118,7 +131,19 @@ export function QueuedMessagesBar({
                   </form>
                 ) : (
                   <>
-                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <div
+                      onDoubleClick={() => {
+                        setEditingId(item.id);
+                        setDraft(item.text);
+                      }}
+                      title={item.text || m.composer.queuedImageOnly}
+                      className="flex min-w-0 flex-1 cursor-text items-center gap-2"
+                    >
+                      {items.length > 1 && (
+                        <span className="shrink-0 font-mono text-[10.5px] tabular-nums text-[var(--ink-muted)]">
+                          {idx + 1}.
+                        </span>
+                      )}
                       <span className="truncate text-[12.5px] font-medium text-[var(--ink-primary)]">
                         {item.text || m.composer.queuedImageOnly}
                       </span>
@@ -130,6 +155,30 @@ export function QueuedMessagesBar({
                       )}
                     </div>
                     <div className="flex shrink-0 items-center gap-0.5">
+                      {onMove && items.length > 1 && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => onMove(item.id, 'up')}
+                            title="Move up"
+                            aria-label="Move up"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-30"
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === items.length - 1}
+                            onClick={() => onMove(item.id, 'down')}
+                            title="Move down"
+                            aria-label="Move down"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-30"
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" />
+                          </button>
+                        </>
+                      )}
                       <button
                         type="button"
                         onClick={() => onSendNow(item.id)}

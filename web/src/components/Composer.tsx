@@ -66,6 +66,7 @@ export const Composer = memo(function Composer({
   onSendQueuedNow,
   onUpdateQueued,
   onRemoveQueued,
+  onMoveQueued,
   onConfigChange,
   onSelectModelAndEffort,
   onSelectSavedPrompt,
@@ -97,6 +98,7 @@ export const Composer = memo(function Composer({
   onSendQueuedNow?: (id: string) => void;
   onUpdateQueued?: (id: string, text: string) => void;
   onRemoveQueued?: (id: string) => void;
+  onMoveQueued?: (id: string, direction: 'up' | 'down') => void;
   onConfigChange: (opt: ConfigOption, value: string) => void;
   onSelectModelAndEffort?: (modelValue: string, effortValue?: string) => void;
   onSelectSavedPrompt?: (prompt: SavedPrompt) => void;
@@ -347,6 +349,7 @@ export const Composer = memo(function Composer({
           onSendNow={onSendQueuedNow}
           onUpdate={onUpdateQueued}
           onRemove={onRemoveQueued}
+          onMove={onMoveQueued}
         />
       )}
 

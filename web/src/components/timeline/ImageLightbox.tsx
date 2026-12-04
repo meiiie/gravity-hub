@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useI18n } from '../../i18n';
+import { NativeDialog } from '../NativeDialog';
 
 export function ImageLightbox({
   images,
@@ -23,38 +24,45 @@ export function ImageLightbox({
   }, [index]);
 
   useEffect(() => {
+    if (!src || images.length <= 1) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-      else if (e.key === 'ArrowRight' && images.length > 1) {
+      if (e.key === 'ArrowRight') {
         onChangeIndex((index + 1) % images.length);
-      } else if (e.key === 'ArrowLeft' && images.length > 1) {
+      } else if (e.key === 'ArrowLeft') {
         onChangeIndex((index - 1 + images.length) % images.length);
       }
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [images.length, index, onChangeIndex, onClose]);
+  }, [images.length, index, onChangeIndex, src]);
 
   if (!src) return null;
 
   return (
-    <div
-      onClick={onClose}
-      onTouchStart={(e) => {
-        if (!zoomed && images.length > 1) swipeStartXRef.current = e.touches[0]?.clientX ?? null;
-      }}
-      onTouchEnd={(e) => {
-        const startX = swipeStartXRef.current;
-        swipeStartXRef.current = null;
-        if (startX === null || zoomed || images.length <= 1) return;
-        const endX = e.changedTouches[0]?.clientX;
-        if (endX === undefined) return;
-        const dx = endX - startX;
-        if (dx < -48) onChangeIndex((index + 1) % images.length);
-        else if (dx > 48) onChangeIndex((index - 1 + images.length) % images.length);
-      }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-md"
+    <NativeDialog
+      open={Boolean(src)}
+      onClose={onClose}
+      ariaLabel={m.lightbox.alt(index + 1)}
+      align="center"
+      panelClassName="relative flex h-[100dvh] w-screen max-w-none max-h-none items-center justify-center border-0 bg-black/85 p-4 backdrop-blur-md outline-none"
     >
+      <div
+        onClick={onClose}
+        onTouchStart={(e) => {
+          if (!zoomed && images.length > 1) swipeStartXRef.current = e.touches[0]?.clientX ?? null;
+        }}
+        onTouchEnd={(e) => {
+          const startX = swipeStartXRef.current;
+          swipeStartXRef.current = null;
+          if (startX === null || zoomed || images.length <= 1) return;
+          const endX = e.changedTouches[0]?.clientX;
+          if (endX === undefined) return;
+          const dx = endX - startX;
+          if (dx < -48) onChangeIndex((index + 1) % images.length);
+          else if (dx > 48) onChangeIndex((index - 1 + images.length) % images.length);
+        }}
+        className="relative flex h-full w-full items-center justify-center"
+      >
       <div
         onClick={(e) => e.stopPropagation()}
         className="absolute inset-x-4 top-[max(1rem,env(safe-area-inset-top))] flex items-center justify-between"
@@ -134,6 +142,7 @@ export function ImageLightbox({
           style={zoomed ? { width: 'min(1600px, 180vw)' } : undefined}
         />
       </div>
-    </div>
+      </div>
+    </NativeDialog>
   );
 }

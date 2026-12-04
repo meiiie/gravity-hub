@@ -364,6 +364,14 @@ export default {
       );
     }
 
+    if (request.method === 'GET' && path === '/api/relay/session') {
+      const user = await getAuthedUser(request, env);
+      return Response.json(
+        { authenticated: Boolean(user), user },
+        { headers: { 'cache-control': 'no-store' } }
+      );
+    }
+
     if (request.method === 'GET' && path === '/api/relay/me') {
       const user = await getAuthedUser(request, env);
       if (!user) return Response.json({ error: 'unauthorized' }, { status: 401 });
@@ -461,11 +469,20 @@ export default {
       return Response.json({ devices: enriched });
     }
 
-    const delMatch = /^\/api\/relay\/devices\/([a-f0-9-]+)$/i.exec(path);
-    if (request.method === 'DELETE' && delMatch) {
+    const devMatch = /^\/api\/relay\/devices\/([a-f0-9-]+)$/i.exec(path);
+    if (request.method === 'PATCH' && devMatch) {
       const user = await getAuthedUser(request, env);
       if (!user) return Response.json({ error: 'unauthorized' }, { status: 401 });
-      const deviceId = delMatch[1];
+      const body = (await request.json().catch(() => ({}))) as { name?: string };
+      const res = await accounts.renameDevice(user.id, devMatch[1], body.name ?? '');
+      if (!res.ok) return Response.json({ error: res.error }, { status: 400 });
+      return Response.json({ ok: true, name: res.name });
+    }
+
+    if (request.method === 'DELETE' && devMatch) {
+      const user = await getAuthedUser(request, env);
+      if (!user) return Response.json({ error: 'unauthorized' }, { status: 401 });
+      const deviceId = devMatch[1];
       const ok = await accounts.revokeDevice(user.id, deviceId);
       if (ok) {
         const relay = env.DEVICE_RELAY.getByName(deviceId);
