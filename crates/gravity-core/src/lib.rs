@@ -260,13 +260,32 @@ impl HubRuntime {
         }
 
         // Restore any persisted per-session queued follow-up prompts across restarts
+        // and schedule auto-drain for sessions already idle once adapters warm up.
         if !persisted_queues.is_empty() {
-            let mut live = runtime.live.write().await;
-            for (sid, entry) in persisted_queues {
-                live.entry(sid)
-                    .or_default()
-                    .queued_messages
-                    .push_back(entry);
+            let mut restored_sids: Vec<String> = Vec::new();
+            {
+                let mut live = runtime.live.write().await;
+                for (sid, entry) in persisted_queues {
+                    if !restored_sids.contains(&sid) {
+                        restored_sids.push(sid.clone());
+                    }
+                    live.entry(sid)
+                        .or_default()
+                        .queued_messages
+                        .push_back(entry);
+                }
+            }
+            if runtime.adapter.is_some()
+                || runtime.cli_adapter.is_some()
+                || !runtime.extra_adapters.is_empty()
+            {
+                let rt = Arc::clone(&runtime);
+                tokio::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                    for sid in restored_sids {
+                        rt.drain_next_queued_prompt(&sid).await;
+                    }
+                });
             }
         }
 
