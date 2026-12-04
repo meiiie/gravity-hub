@@ -618,6 +618,27 @@ export class AccountsDO extends DurableObject<unknown> {
     return res.rowsWritten > 0;
   }
 
+  async renameDevice(
+    userId: string,
+    deviceId: string,
+    newNameRaw: string
+  ): Promise<{ ok: true; name: string } | { ok: false; error: string }> {
+    const clean = newNameRaw.trim().slice(0, 80);
+    if (!clean) {
+      return { ok: false, error: 'Tên máy tính không được để trống.' };
+    }
+    const res = this.ctx.storage.sql.exec(
+      'UPDATE devices SET name = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL',
+      clean,
+      deviceId,
+      userId
+    );
+    if (res.rowsWritten === 0) {
+      return { ok: false, error: 'Không tìm thấy máy tính.' };
+    }
+    return { ok: true, name: clean };
+  }
+
   private async createSession(userId: string): Promise<string> {
     const token = randomHex(32);
     const hash = await sha256Hex(token);

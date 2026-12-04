@@ -92,7 +92,7 @@ export const ProjectGroupRow = memo(function ProjectGroupRow({
             className={`flex shrink-0 items-center gap-0.5 transition-opacity duration-150 ${
               menuOpen
                 ? 'opacity-100'
-                : 'sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100'
+                : 'sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100'
             }`}
           >
             <button
@@ -100,7 +100,7 @@ export const ProjectGroupRow = memo(function ProjectGroupRow({
               onClick={(e) => onToggleMenu(e.currentTarget)}
               aria-label={m.sidebar.projectOptions(group.name)}
               aria-expanded={menuOpen}
-              className="gh-pressable inline-flex h-8 w-8 md:h-[22px] md:w-[22px] items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+              className="gh-pressable inline-flex h-8 w-8 md:h-6 md:w-6 items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
             >
               <MoreVertical className="h-4 w-4 md:h-3.5 md:w-3.5" />
             </button>
@@ -109,7 +109,7 @@ export const ProjectGroupRow = memo(function ProjectGroupRow({
               onClick={() => onOpenNewConversation(group.key)}
               title={m.sidebar.newInProject(group.name)}
               aria-label={m.sidebar.newInProject(group.name)}
-              className="gh-pressable inline-flex h-8 w-8 md:h-[22px] md:w-[22px] items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+              className="gh-pressable inline-flex h-8 w-8 md:h-6 md:w-6 items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
             >
               <Plus className="h-4 w-4 md:h-3.5 md:w-3.5" />
             </button>

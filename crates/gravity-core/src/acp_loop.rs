@@ -378,19 +378,37 @@ impl HubRuntime {
             .await
     }
 
+    pub async fn queued_messages_for_session(&self, session_id: &str) -> Vec<QueuedMessage> {
+        let live_map = self.live.read().await;
+        live_map
+            .get(session_id)
+            .map(|st| {
+                st.queued_messages
+                    .iter()
+                    .map(QueuedPromptEntry::to_public)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     async fn emit_queue_snapshot(&self, session_id: &str) -> Vec<QueuedMessage> {
-        let snapshot: Vec<QueuedMessage> = {
+        let entries: Vec<QueuedPromptEntry> = {
             let live_map = self.live.read().await;
             live_map
                 .get(session_id)
-                .map(|st| {
-                    st.queued_messages
-                        .iter()
-                        .map(QueuedPromptEntry::to_public)
-                        .collect()
-                })
+                .map(|st| st.queued_messages.iter().cloned().collect())
                 .unwrap_or_default()
         };
+        if let Err(err) = self
+            .state_db
+            .lock()
+            .await
+            .replace_session_queue(session_id, &entries)
+        {
+            warn!("failed to persist queued prompts for {session_id}: {err}");
+        }
+        let snapshot: Vec<QueuedMessage> =
+            entries.iter().map(QueuedPromptEntry::to_public).collect();
         self.event_bus
             .emit(
                 Some(session_id.to_string()),
@@ -484,6 +502,30 @@ impl HubRuntime {
             let mut live_map = self.live.write().await;
             if let Some(st) = live_map.get_mut(session_id) {
                 st.queued_messages.retain(|q| q.id != queue_id);
+            }
+        }
+        Ok(self.emit_queue_snapshot(session_id).await)
+    }
+
+    pub async fn move_queued_message(
+        &self,
+        session_id: &str,
+        queue_id: &str,
+        direction: &str,
+    ) -> Result<Vec<QueuedMessage>, CoreError> {
+        {
+            let mut live_map = self.live.write().await;
+            if let Some(st) = live_map.get_mut(session_id)
+                && let Some(pos) = st.queued_messages.iter().position(|q| q.id == queue_id)
+            {
+                let target = match direction {
+                    "up" if pos > 0 => Some(pos - 1),
+                    "down" if pos + 1 < st.queued_messages.len() => Some(pos + 1),
+                    _ => None,
+                };
+                if let Some(next_pos) = target {
+                    st.queued_messages.swap(pos, next_pos);
+                }
             }
         }
         Ok(self.emit_queue_snapshot(session_id).await)
@@ -1394,6 +1436,85 @@ mod acp_error_tests {
             .await
             .expect("remove succeeds");
         assert!(after_remove.is_empty());
+
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[tokio::test]
+    async fn queued_messages_survive_runtime_restart_and_support_reorder() {
+        use crate::{HubRuntime, SendPromptOutcome};
+        use gravity_protocol::{ProviderKind, RunStatus, SessionOrigin, SessionSummary};
+
+        let tmp = std::env::temp_dir().join(format!(
+            "nekohub-queue-persist-{}.sqlite",
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let sid = "sess-persist-1".to_string();
+        let make_summary = || SessionSummary {
+            id: sid.clone(),
+            provider: ProviderKind::Antigravity,
+            origin: SessionOrigin::AntigravityApp,
+            title: "Durable Queue".into(),
+            preview: String::new(),
+            project_path: None,
+            project_key: "proj".into(),
+            project_name: "proj".into(),
+            status: RunStatus::Running,
+            step_count: 1,
+            updated_at: "2026-12-04T00:00:00Z".into(),
+            model: None,
+            mode: None,
+            thought_level: None,
+            context_used: None,
+            context_limit: None,
+            resumable: true,
+            is_live_attached: false,
+            has_background_tasks: false,
+            background_tasks: Vec::new(),
+            account_id: None,
+            account_label: None,
+            worktree_path: None,
+            worktree_branch: None,
+            parent_session_id: None,
+            role_label: None,
+            is_butler: false,
+        };
+
+        let q2_id = {
+            let rt = HubRuntime::start(&tmp, None, None, None)
+                .await
+                .expect("rt1 starts");
+            rt.sessions
+                .write()
+                .await
+                .insert(sid.clone(), make_summary());
+            let _ = rt
+                .send_or_queue_prompt(&sid, "alpha".into(), Vec::new())
+                .await
+                .unwrap();
+            let second = rt
+                .send_or_queue_prompt(&sid, "beta".into(), Vec::new())
+                .await
+                .unwrap();
+            let q2 = match second {
+                SendPromptOutcome::Queued(items) => items[1].id.clone(),
+                SendPromptOutcome::Sent => panic!("expected queued"),
+            };
+            let moved = rt.move_queued_message(&sid, &q2, "up").await.unwrap();
+            assert_eq!(moved[0].text, "beta");
+            assert_eq!(moved[1].text, "alpha");
+            q2
+        };
+
+        // Restart fresh HubRuntime on the same SQLite DB and verify persisted order!
+        let rt2 = HubRuntime::start(&tmp, None, None, None)
+            .await
+            .expect("rt2 starts");
+        let restored = rt2.queued_messages_for_session(&sid).await;
+        assert_eq!(restored.len(), 2);
+        assert_eq!(restored[0].id, q2_id);
+        assert_eq!(restored[0].text, "beta");
+        assert_eq!(restored[1].text, "alpha");
 
         let _ = std::fs::remove_file(&tmp);
     }

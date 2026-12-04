@@ -25,10 +25,20 @@ export interface Messages {
   pairing: {
     connecting: string;
     subtitle: string;
+    tokenLabel: string;
     placeholder: string;
+    pasteBtn: string;
+    pasteTitle: string;
+    clipboardEmpty: string;
+    showToken: string;
+    hideToken: string;
     connect: string;
     verifying: string;
     invalidToken: string;
+    helpSummary: string;
+    helpStep1: string;
+    helpStep2: string;
+    openCloudPortal: string;
   };
   sidebar: {
     homeTitle: string;
@@ -133,6 +143,8 @@ export interface Messages {
     queuedSendNow: string;
     queuedEdit: string;
     queuedRemove: string;
+    queuedMoveUp: string;
+    queuedMoveDown: string;
     queuedImageOnly: string;
     sendTitleEnter: string;
     sendTitleCtrlEnter: string;
@@ -498,6 +510,7 @@ export interface Messages {
     startError: string;
     twoFactorError: string;
     processing: string;
+    otpLabel: string;
     otpPlaceholder: string;
     resendCode: string;
     sendTrustedDevices: string;
@@ -530,7 +543,9 @@ export interface Messages {
     noIpaHint: string;
     step3Title: string;
     step3TitleSaved: string;
+    appleIdLabel: string;
     appleIdPlaceholder: string;
+    passwordLabel: string;
     passwordPlaceholder: string;
     hidePassword: string;
     showPassword: string;

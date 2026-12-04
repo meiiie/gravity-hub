@@ -381,12 +381,25 @@ async fn run_single_relay_session(
     let client_bridges: Arc<Mutex<HashMap<String, mpsc::Sender<String>>>> =
         Arc::new(Mutex::new(HashMap::new()));
 
-    while let Some(frame) = ws_read.next().await {
+    // Detect half-open / zombie NAT sockets cleanly: writer sends "ping" every 30s and DO replies
+    // "pong", so >75s without any inbound frame guarantees a dead connection.
+    let read_liveness_timeout = Duration::from_secs(75);
+    let mut exit_err: Option<String> = None;
+
+    loop {
+        let frame = match tokio::time::timeout(read_liveness_timeout, ws_read.next()).await {
+            Ok(Some(f)) => f,
+            Ok(None) => break,
+            Err(_) => {
+                exit_err = Some("relay heartbeat timeout (75s without pong)".to_string());
+                break;
+            }
+        };
         let msg = match frame {
             Ok(m) => m,
             Err(e) => {
-                writer_handle.abort();
-                return Err(format!("read error: {e}"));
+                exit_err = Some(format!("read error: {e}"));
+                break;
             }
         };
 
@@ -460,7 +473,10 @@ async fn run_single_relay_session(
 
     client_bridges.lock().await.clear();
     writer_handle.abort();
-    Ok(())
+    match exit_err {
+        Some(err) => Err(err),
+        None => Ok(()),
+    }
 }
 
 async fn execute_local_http(

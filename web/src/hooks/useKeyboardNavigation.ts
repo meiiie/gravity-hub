@@ -28,6 +28,8 @@ export function useKeyboardNavigation({
 }) {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      const modalOpen = Boolean(document.querySelector('dialog[open]'));
       const target = e.target as HTMLElement | null;
       const inEditable =
         target &&
@@ -35,7 +37,7 @@ export function useKeyboardNavigation({
           target.tagName === 'TEXTAREA' ||
           target.isContentEditable);
 
-      if (!inEditable && !e.ctrlKey && !e.metaKey && !e.altKey && e.key === '/') {
+      if (!modalOpen && !inEditable && !e.ctrlKey && !e.metaKey && !e.altKey && e.key === '/') {
         const composerTa = document.querySelector<HTMLTextAreaElement>('main textarea');
         if (composerTa) {
           e.preventDefault();
@@ -44,7 +46,7 @@ export function useKeyboardNavigation({
         return;
       }
 
-      if (!inEditable && e.altKey && !e.ctrlKey && !e.metaKey) {
+      if (!modalOpen && !inEditable && e.altKey && !e.ctrlKey && !e.metaKey) {
         if (e.key === 'ArrowLeft') {
           e.preventDefault();
           onNavigateHistory(-1);
@@ -88,6 +90,8 @@ export function useKeyboardNavigation({
       if (key === 'k') {
         e.preventDefault();
         onToggleCommandPalette();
+      } else if (modalOpen) {
+        return;
       } else if (key === 'f' && activeView === 'session' && hasActiveDetail && onToggleSessionSearch) {
         e.preventDefault();
         onToggleSessionSearch();

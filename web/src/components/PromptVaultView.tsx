@@ -122,12 +122,29 @@ export function PromptVaultView({
             type="text"
             value={draftTitle}
             onChange={(e) => setDraftTitle(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                closeEditor();
+              }
+            }}
             placeholder={m.prompts.titlePlaceholder}
             className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 text-[16px] sm:text-[13px] font-medium text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
           />
           <textarea
             value={draftContent}
             onChange={(e) => setDraftContent(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                closeEditor();
+              } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && draftContent.trim() && !saving) {
+                e.preventDefault();
+                void handleSubmit(e as unknown as React.FormEvent);
+              }
+            }}
             rows={4}
             autoFocus
             placeholder={m.prompts.contentPlaceholder}
@@ -157,9 +174,16 @@ export function PromptVaultView({
         <div className="relative max-w-[340px]">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ink-muted)]" />
           <input
-            type="text"
+            type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if (e.key === 'Escape' && query) {
+                e.preventDefault();
+                setQuery('');
+              }
+            }}
             placeholder={m.prompts.searchPlaceholder}
             className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-code-block)] py-1.5 pl-8 pr-7 text-[16px] sm:text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
           />

@@ -103,8 +103,27 @@ Start-Sleep -Milliseconds 800
 
 Write-Host "[1/4] Downloading latest nekohub.exe..." -ForegroundColor Yellow
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-Invoke-WebRequest -Uri "${safeOrigin}/dl/windows" -OutFile $ExePath -UseBasicParsing
-if (-not (Test-Path $ExePath) -or (Get-Item $ExePath).Length -lt 1000000) {
+$TmpExe = "$ExePath.tmp"
+$downloaded = $false
+for ($try = 1; $try -le 3; $try++) {
+  try {
+    Remove-Item -Force -ErrorAction SilentlyContinue $TmpExe
+    Invoke-WebRequest -Uri "${safeOrigin}/dl/windows" -OutFile $TmpExe -UseBasicParsing -TimeoutSec 120
+    if ((Test-Path $TmpExe) -and (Get-Item $TmpExe).Length -ge 1000000) {
+      Move-Item -Force $TmpExe $ExePath
+      $downloaded = $true
+      break
+    }
+  } catch {
+    if ($try -lt 3) {
+      Write-Host "      Retry $try/3 after transient download error..." -ForegroundColor DarkYellow
+      Start-Sleep -Seconds (2 * $try)
+    } else {
+      throw
+    }
+  }
+}
+if (-not $downloaded -or -not (Test-Path $ExePath)) {
   throw "Download failed at $ExePath"
 }
 Write-Host "      Saved ($([math]::Round((Get-Item $ExePath).Length / 1MB, 1)) MB)" -ForegroundColor Green
@@ -134,6 +153,9 @@ Start-ScheduledTask -TaskName "NekoHub-Server"
 
 $ready = $false
 for ($i = 0; $i -lt 30; $i++) {
+  if ($i -eq 8) {
+    Start-ScheduledTask -TaskName "NekoHub-Server" -ErrorAction SilentlyContinue
+  }
   Start-Sleep -Milliseconds 400
   try {
     $r = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/healthz" -UseBasicParsing -TimeoutSec 2
@@ -173,9 +195,15 @@ esac
 
 mkdir -p "\${BIN_DIR}" "\${HUB_ROOT}/logs"
 echo "=== NekoHub Installer (\${OS}/\${ARCH}) ==="
-echo "[1/3] Downloading latest nekohub..."
-curl -fL --progress-bar "\${DL}" -o "\${BIN_PATH}"
+echo "[1/4] Downloading latest nekohub..."
+TMP_BIN="\${BIN_PATH}.tmp"
+rm -f "\${TMP_BIN}"
+curl -fL --retry 3 --retry-delay 2 --progress-bar "\${DL}" -o "\${TMP_BIN}"
+mv -f "\${TMP_BIN}" "\${BIN_PATH}"
 chmod +x "\${BIN_PATH}"
+if [ "\${OS}" = "darwin" ] && command -v xattr >/dev/null 2>&1; then
+  xattr -d com.apple.quarantine "\${BIN_PATH}" 2>/dev/null || true
+fi
 
 if [ -d "/usr/local/bin" ] && [ -w "/usr/local/bin" ]; then
   ln -sf "\${BIN_PATH}" /usr/local/bin/nekohub
@@ -185,20 +213,75 @@ fi
 
 ${
   safeKey
-    ? `echo "[2/3] Connecting to NekoHub Cloud (${safeOrigin})..."
+    ? `echo "[2/4] Connecting to NekoHub Cloud (${safeOrigin})..."
 "\${BIN_PATH}" connect --key "${safeKey}" --relay "${safeOrigin}"`
-    : `echo "[2/3] Starting NekoHub..."`
+    : `echo "[2/4] Configuring background auto-start..."`
 }
 
-pkill -f "\${BIN_PATH} serve" 2>/dev/null || true
-nohup "\${BIN_PATH}" serve --bind "0.0.0.0:\${PORT}" >"\${HUB_ROOT}/logs/nekohub.log" 2>&1 &
+echo "[3/4] Starting NekoHub background service..."
+STARTED_MANAGED=0
+if [ "\${OS}" = "darwin" ]; then
+  PLIST_DIR="\${HOME}/Library/LaunchAgents"
+  PLIST_PATH="\${PLIST_DIR}/online.holilihu.nekohub.plist"
+  mkdir -p "\${PLIST_DIR}"
+  cat > "\${PLIST_PATH}" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>online.holilihu.nekohub</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>\${BIN_PATH}</string>
+    <string>serve</string>
+    <string>--bind</string>
+    <string>0.0.0.0:\${PORT}</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>\${HUB_ROOT}/logs/nekohub.log</string>
+  <key>StandardErrorPath</key><string>\${HUB_ROOT}/logs/nekohub.log</string>
+</dict>
+</plist>
+PLIST
+  UID_NUM="$(id -u)"
+  launchctl bootout "gui/\${UID_NUM}/online.holilihu.nekohub" 2>/dev/null || true
+  if launchctl bootstrap "gui/\${UID_NUM}" "\${PLIST_PATH}" 2>/dev/null || launchctl load -w "\${PLIST_PATH}" 2>/dev/null; then
+    STARTED_MANAGED=1
+  fi
+elif [ "\${OS}" = "linux" ] && command -v systemctl >/dev/null 2>&1 && systemctl --user status >/dev/null 2>&1; then
+  UNIT_DIR="\${HOME}/.config/systemd/user"
+  mkdir -p "\${UNIT_DIR}"
+  cat > "\${UNIT_DIR}/nekohub.service" <<UNIT
+[Unit]
+Description=NekoHub Remote AI Control Plane
+After=network-online.target
+
+[Service]
+ExecStart=\${BIN_PATH} serve --bind 0.0.0.0:\${PORT}
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target
+UNIT
+  if systemctl --user daemon-reload && systemctl --user enable --now nekohub.service; then
+    STARTED_MANAGED=1
+  fi
+fi
+
+if [ "\${STARTED_MANAGED}" -eq 0 ]; then
+  pkill -f "\${BIN_PATH} serve" 2>/dev/null || true
+  nohup "\${BIN_PATH}" serve --bind "0.0.0.0:\${PORT}" >"\${HUB_ROOT}/logs/nekohub.log" 2>&1 &
+fi
 
 READY=0
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
   if curl -fsS "http://127.0.0.1:\${PORT}/healthz" >/dev/null 2>&1; then READY=1; break; fi
   sleep 0.4
 done
-[ "\${READY}" -eq 1 ] || { echo "Failed to start NekoHub" >&2; exit 1; }
+[ "\${READY}" -eq 1 ] || { echo "Failed to start NekoHub — check \${HUB_ROOT}/logs/nekohub.log" >&2; exit 1; }
+echo "[4/4] NekoHub is LIVE!"
 
 TOKEN="$(tr -d '\\r\\n' < "\${HUB_ROOT}/auth.token")"
 echo ""
@@ -375,6 +458,14 @@ export default {
       );
     }
 
+    if (request.method === 'GET' && path === '/api/relay/session') {
+      const user = await getAuthedUser(request, env);
+      return Response.json(
+        { authenticated: Boolean(user), user },
+        { headers: { 'cache-control': 'no-store' } }
+      );
+    }
+
     if (request.method === 'GET' && path === '/api/relay/me') {
       const user = await getAuthedUser(request, env);
       if (!user) return Response.json({ error: 'unauthorized' }, { status: 401 });
@@ -472,11 +563,20 @@ export default {
       return Response.json({ devices: enriched });
     }
 
-    const delMatch = /^\/api\/relay\/devices\/([a-f0-9-]+)$/i.exec(path);
-    if (request.method === 'DELETE' && delMatch) {
+    const devMatch = /^\/api\/relay\/devices\/([a-f0-9-]+)$/i.exec(path);
+    if (request.method === 'PATCH' && devMatch) {
       const user = await getAuthedUser(request, env);
       if (!user) return Response.json({ error: 'unauthorized' }, { status: 401 });
-      const deviceId = delMatch[1];
+      const body = (await request.json().catch(() => ({}))) as { name?: string };
+      const res = await accounts.renameDevice(user.id, devMatch[1], body.name ?? '');
+      if (!res.ok) return Response.json({ error: res.error }, { status: 400 });
+      return Response.json({ ok: true, name: res.name });
+    }
+
+    if (request.method === 'DELETE' && devMatch) {
+      const user = await getAuthedUser(request, env);
+      if (!user) return Response.json({ error: 'unauthorized' }, { status: 401 });
+      const deviceId = devMatch[1];
       const ok = await accounts.revokeDevice(user.id, deviceId);
       if (ok) {
         const relay = env.DEVICE_RELAY.getByName(deviceId);

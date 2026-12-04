@@ -190,13 +190,17 @@ export function ButlerView({
   const [gateFeedback, setGateFeedback] = useState<Record<string, string>>({});
 
   const selectableProjects = useMemo(() => projects.filter((p) => Boolean(p.path)), [projects]);
+  const selectableProjectsRef = useRef(selectableProjects);
+  selectableProjectsRef.current = selectableProjects;
 
   const loadButler = useCallback(async () => {
     try {
       const data = await api.getButler();
       setStatus(data);
       setConfig((prev) => prev ?? data.config);
-      setSelectedCwd((cur) => cur || data.config.defaultCwd || selectableProjects[0]?.path || '');
+      setSelectedCwd(
+        (cur) => cur || data.config.defaultCwd || selectableProjectsRef.current[0]?.path || ''
+      );
       if (data.butlerSession?.id) {
         onAttachButlerSession(data.butlerSession.id);
       }
@@ -205,14 +209,25 @@ export function ButlerView({
     } finally {
       setLoading(false);
     }
-  }, [onToast, selectableProjects, onAttachButlerSession]);
+  }, [onToast, onAttachButlerSession]);
 
   useEffect(() => {
     void loadButler();
     const timer = window.setInterval(() => {
-      void loadButler();
+      if (document.visibilityState === 'visible') {
+        void loadButler();
+      }
     }, 15000);
-    return () => window.clearInterval(timer);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void loadButler();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [loadButler]);
 
   const providers = useMemo<ProviderStatusInfo[]>(() => {

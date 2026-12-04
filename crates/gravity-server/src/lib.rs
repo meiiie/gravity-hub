@@ -258,6 +258,10 @@ pub fn build_router(state: AppState) -> Router {
             "/api/sessions/{id}/queue/{qid}/send-now",
             post(handlers::api_send_queued_now),
         )
+        .route(
+            "/api/sessions/{id}/queue/{qid}/move",
+            post(handlers::api_move_queued_message),
+        )
         .route("/api/sessions/{id}/cancel", post(handlers::api_cancel_turn))
         .route("/api/sessions/{id}/config", post(handlers::api_set_config))
         .route(

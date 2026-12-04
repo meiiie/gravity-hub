@@ -66,6 +66,7 @@ export const Composer = memo(function Composer({
   onSendQueuedNow,
   onUpdateQueued,
   onRemoveQueued,
+  onMoveQueued,
   onConfigChange,
   onSelectModelAndEffort,
   onSelectSavedPrompt,
@@ -97,6 +98,7 @@ export const Composer = memo(function Composer({
   onSendQueuedNow?: (id: string) => void;
   onUpdateQueued?: (id: string, text: string) => void;
   onRemoveQueued?: (id: string) => void;
+  onMoveQueued?: (id: string, direction: 'up' | 'down') => void;
   onConfigChange: (opt: ConfigOption, value: string) => void;
   onSelectModelAndEffort?: (modelValue: string, effortValue?: string) => void;
   onSelectSavedPrompt?: (prompt: SavedPrompt) => void;
@@ -347,6 +349,7 @@ export const Composer = memo(function Composer({
           onSendNow={onSendQueuedNow}
           onUpdate={onUpdateQueued}
           onRemove={onRemoveQueued}
+          onMove={onMoveQueued}
         />
       )}
 
@@ -453,7 +456,7 @@ export const Composer = memo(function Composer({
                     type="button"
                     aria-label={m.composer.removeImage}
                     onClick={() => onRemoveImage(i)}
-                    className="absolute right-1 top-1 sm:right-0.5 sm:top-0.5 inline-flex h-5 w-5 sm:h-4.5 sm:w-4.5 items-center justify-center rounded-full bg-black/75 text-white opacity-95 transition hover:bg-black sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100"
+                    className="absolute right-1 top-1 sm:right-0.5 sm:top-0.5 inline-flex h-5 w-5 sm:h-4.5 sm:w-4.5 items-center justify-center rounded-full bg-black/75 text-white opacity-95 transition hover:bg-black sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100"
                   >
                     <X className="h-3 w-3 sm:h-2.5 sm:w-2.5" />
                   </button>
@@ -499,6 +502,7 @@ export const Composer = memo(function Composer({
             }}
             onPaste={handlePaste}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
               if (mentionFiles.length > 0) {
                 if (e.key === 'ArrowDown') {
                   e.preventDefault();
@@ -574,7 +578,6 @@ export const Composer = memo(function Composer({
                 }
               }
 
-              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
               const shouldSubmit = enterToSend
                 ? e.key === 'Enter' && !e.shiftKey
                 : e.key === 'Enter' && (e.ctrlKey || e.metaKey);

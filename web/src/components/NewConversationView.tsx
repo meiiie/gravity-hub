@@ -424,12 +424,12 @@ export function NewConversationView({
                   : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
               }`}
             >
-              <Monitor className="h-3.5 w-3.5 opacity-80" />
-              <span className="max-w-[120px] truncate">
+              <Monitor className="h-3.5 w-3.5 shrink-0 opacity-80" />
+              <span className="max-w-[78px] sm:max-w-[120px] truncate">
                 {isRemoteNode && selectedNode ? selectedNode.label : m.newConv.thisComputer}
               </span>
               <ChevronDown
-                className={`h-3 w-3 opacity-55 transition-transform duration-150 ${
+                className={`h-3 w-3 shrink-0 opacity-55 transition-transform duration-150 ${
                   hostMenuOpen ? 'rotate-180' : ''
                 }`}
               />
@@ -525,12 +525,12 @@ export function NewConversationView({
           </div>
 
           {/* Project Picker Dropdown */}
-          <div ref={projectMenuRef} className="relative">
+          <div ref={projectMenuRef} className="relative min-w-0">
             <button
               type="button"
               onClick={() => setProjectMenuOpen((v) => !v)}
               aria-expanded={projectMenuOpen}
-              className="gh-pressable-subtle inline-flex max-w-[200px] items-center gap-1.5 rounded-lg px-2 py-1 text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+              className="gh-pressable-subtle inline-flex max-w-full sm:max-w-[200px] items-center gap-1.5 rounded-lg px-2 py-1 text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
             >
               <Folder className="h-3.5 w-3.5 shrink-0 opacity-75" />
               <span className="truncate font-medium">

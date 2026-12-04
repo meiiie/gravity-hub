@@ -181,7 +181,18 @@ impl StateDb {
                 next_run_at TEXT,
                 last_status TEXT,
                 created_at TEXT NOT NULL
-             );",
+             );
+             CREATE TABLE IF NOT EXISTS queued_prompts (
+                id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL,
+                position INTEGER NOT NULL,
+                adapter_text TEXT NOT NULL,
+                display_text TEXT NOT NULL,
+                images_json TEXT NOT NULL DEFAULT '[]',
+                created_at TEXT NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS idx_queued_prompts_session
+                ON queued_prompts (session_id, position ASC);",
         )?;
         Ok(Self { conn })
     }
@@ -1215,6 +1226,69 @@ impl StateDb {
         let changed = tx.execute("DELETE FROM butler_recipes WHERE id = ?1", params![id])?;
         tx.commit()?;
         Ok(changed > 0)
+    }
+
+    pub(crate) fn list_all_queued_prompts(
+        &self,
+    ) -> Result<Vec<(String, crate::QueuedPromptEntry)>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT session_id, id, adapter_text, display_text, images_json, created_at \
+             FROM queued_prompts ORDER BY session_id ASC, position ASC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            let session_id: String = r.get(0)?;
+            let id: String = r.get(1)?;
+            let adapter_text: String = r.get(2)?;
+            let display_text: String = r.get(3)?;
+            let images_json: String = r.get(4)?;
+            let created_at: String = r.get(5)?;
+            let images = serde_json::from_str(&images_json).unwrap_or_default();
+            Ok((
+                session_id,
+                crate::QueuedPromptEntry {
+                    id,
+                    adapter_text,
+                    display_text,
+                    images,
+                    created_at,
+                },
+            ))
+        })?;
+        rows.collect()
+    }
+
+    pub(crate) fn replace_session_queue(
+        &mut self,
+        session_id: &str,
+        entries: &[crate::QueuedPromptEntry],
+    ) -> Result<(), rusqlite::Error> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "DELETE FROM queued_prompts WHERE session_id = ?1",
+            params![session_id],
+        )?;
+        for (idx, entry) in entries.iter().enumerate() {
+            let images_json =
+                serde_json::to_string(&entry.images).unwrap_or_else(|_| "[]".to_string());
+            tx.execute(
+                "INSERT INTO queued_prompts \
+                 (id, session_id, position, adapter_text, display_text, images_json, created_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    &entry.id,
+                    session_id,
+                    i64::try_from(idx).unwrap_or(i64::MAX),
+                    &entry.adapter_text,
+                    &entry.display_text,
+                    &images_json,
+                    &entry.created_at,
+                ],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 }
 

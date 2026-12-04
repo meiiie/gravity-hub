@@ -114,13 +114,37 @@ export function CustomizationsView({
 
       {/* Tabs & Search */}
       <div className="flex flex-col gap-2.5 border-b border-[var(--border-subtle)] pb-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-        <div className="flex flex-nowrap items-center gap-1 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0">
+        <div
+          role="tablist"
+          aria-label={m.customizations.title}
+          onKeyDown={(e) => {
+            const idx = tabs.findIndex((t) => t.id === tab);
+            let nextIdx = -1;
+            if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+            else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+            else if (e.key === 'Home') nextIdx = 0;
+            else if (e.key === 'End') nextIdx = tabs.length - 1;
+            if (nextIdx >= 0) {
+              e.preventDefault();
+              const nextId = tabs[nextIdx].id;
+              setTab(nextId);
+              e.currentTarget
+                .querySelector<HTMLButtonElement>(`[data-cust-tab="${nextId}"]`)
+                ?.focus();
+            }
+          }}
+          className="gh-scroll-fade-x flex flex-nowrap items-center gap-1 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0"
+        >
           {tabs.map((t) => {
             const active = tab === t.id;
             return (
               <button
                 key={t.id}
                 type="button"
+                role="tab"
+                data-cust-tab={t.id}
+                tabIndex={active ? 0 : -1}
+                aria-selected={active}
                 onClick={() => setTab(t.id)}
                 className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12.5px] font-medium transition ${
                   active
@@ -142,9 +166,16 @@ export function CustomizationsView({
           <div className="relative min-w-[200px] flex-1 sm:max-w-[240px]">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ink-muted)]" />
             <input
-              type="text"
+              type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                if (e.key === 'Escape' && query) {
+                  e.preventDefault();
+                  setQuery('');
+                }
+              }}
               placeholder={m.customizations.filterPlaceholder}
               className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-code-block)] py-1.5 pl-8 pr-7 text-[16px] sm:text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
             />
@@ -347,7 +378,7 @@ export function CustomizationsView({
               )}
             </div>
           </div>
-          <pre className="m-0 max-h-[60dvh] overflow-auto whitespace-pre-wrap p-4 font-mono text-[12px] leading-relaxed text-[var(--ink-body)]">
+          <pre className="gh-scroll-hints m-0 max-h-[60dvh] overflow-auto whitespace-pre-wrap p-4 font-mono text-[12px] leading-relaxed text-[var(--ink-body)]">
             {data?.globalRulesPreview || m.customizations.emptyRules}
           </pre>
         </div>

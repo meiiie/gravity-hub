@@ -600,7 +600,13 @@ fn is_sensitive_path(canonical: &StdPath) -> bool {
         if lower == ".env"
             || lower.starts_with(".env.")
             || lower == "auth.token"
+            || lower == "relay.json"
             || lower == "apple-account.json"
+            || lower == "credentials.json"
+            || lower == ".npmrc"
+            || lower == ".pypirc"
+            || lower == ".netrc"
+            || lower == ".git-credentials"
             || lower == "id_rsa"
             || lower == "id_ed25519"
             || sensitive_ext
@@ -1149,6 +1155,11 @@ pub(crate) async fn api_delete_queued_message(
     }
 }
 
+#[derive(Deserialize)]
+pub(crate) struct MoveQueuedBody {
+    direction: String,
+}
+
 pub(crate) async fn api_send_queued_now(
     State(state): State<AppState>,
     Path((id, qid)): Path<(String, String)>,
@@ -1159,6 +1170,21 @@ pub(crate) async fn api_send_queued_now(
             Json(json!({ "ok": true, "queuedMessages": queued })),
         )
             .into_response(),
+        Err(err) => map_core_error(&err),
+    }
+}
+
+pub(crate) async fn api_move_queued_message(
+    State(state): State<AppState>,
+    Path((id, qid)): Path<(String, String)>,
+    Json(body): Json<MoveQueuedBody>,
+) -> Response {
+    match state
+        .runtime
+        .move_queued_message(&id, &qid, &body.direction)
+        .await
+    {
+        Ok(queued) => Json(json!({ "ok": true, "queuedMessages": queued })).into_response(),
         Err(err) => map_core_error(&err),
     }
 }
@@ -1283,6 +1309,10 @@ mod tests {
         assert!(is_sensitive_path(StdPath::new(
             "C:/Users/Admin/.gravity-hub/auth.token"
         )));
+        assert!(is_sensitive_path(StdPath::new(
+            "C:/Users/Admin/.gravity-hub/relay.json"
+        )));
+        assert!(is_sensitive_path(StdPath::new("C:/Users/Admin/.npmrc")));
         assert!(!is_sensitive_path(StdPath::new("C:/Users/Admin/report.md")));
         assert!(!is_sensitive_path(StdPath::new("E:/Sach/Test/demo.mp4")));
     }

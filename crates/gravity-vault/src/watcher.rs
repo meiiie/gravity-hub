@@ -94,11 +94,14 @@ mod tests {
 
     #[test]
     fn extracts_session_id_from_transcript_path() {
-        let p = Path::new(
-            r"C:\Users\Admin\.gemini\antigravity\brain\9a0dbdca-121c-4e27-b35c-edb62007df17\.system_generated\logs\transcript.jsonl",
-        );
+        let p = PathBuf::from("antigravity")
+            .join("brain")
+            .join("9a0dbdca-121c-4e27-b35c-edb62007df17")
+            .join(".system_generated")
+            .join("logs")
+            .join("transcript.jsonl");
         assert_eq!(
-            extract_session_id_from_transcript_path(p).as_deref(),
+            extract_session_id_from_transcript_path(&p).as_deref(),
             Some("9a0dbdca-121c-4e27-b35c-edb62007df17")
         );
     }

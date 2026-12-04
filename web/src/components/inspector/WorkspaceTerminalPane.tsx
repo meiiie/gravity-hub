@@ -1,5 +1,13 @@
-import { useState, type FormEvent } from 'react';
-import { Check, Copy, Loader2, Play, Terminal as TerminalIcon, Trash2 } from 'lucide-react';
+import { useRef, useState, type FormEvent } from 'react';
+import {
+  Check,
+  Copy,
+  Loader2,
+  Play,
+  RotateCcw,
+  Terminal as TerminalIcon,
+  Trash2,
+} from 'lucide-react';
 import { api, type WorkspaceExecResponse } from '../../api';
 import { useI18n } from '../../i18n';
 import { copyTextUniversal } from '../../lib/nativeBridge';
@@ -20,6 +28,9 @@ export function WorkspaceTerminalPane({ cwd }: { cwd?: string | null }) {
   const [entries, setEntries] = useState<TerminalEntry[]>([]);
   const [running, setRunning] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const historyRef = useRef<string[]>([]);
+  const historyIdxRef = useRef<number>(-1);
+  const draftBeforeHistoryRef = useRef<string>('');
 
   if (!cwd) {
     return (
@@ -32,6 +43,9 @@ export function WorkspaceTerminalPane({ cwd }: { cwd?: string | null }) {
   const runCommand = async (rawCmd: string) => {
     const trimmed = rawCmd.trim();
     if (!trimmed || running) return;
+    historyRef.current = [trimmed, ...historyRef.current.filter((h) => h !== trimmed)].slice(0, 40);
+    historyIdxRef.current = -1;
+    draftBeforeHistoryRef.current = '';
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     setRunning(true);
     setEntries((prev) => [{ id, command: trimmed, running: true }, ...prev].slice(0, 25));
@@ -103,7 +117,36 @@ export function WorkspaceTerminalPane({ cwd }: { cwd?: string | null }) {
           <input
             type="text"
             value={command}
-            onChange={(e) => setCommand(e.target.value)}
+            onChange={(e) => {
+              setCommand(e.target.value);
+              if (historyIdxRef.current !== -1) {
+                historyIdxRef.current = -1;
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l') {
+                e.preventDefault();
+                setEntries([]);
+                return;
+              }
+              const hist = historyRef.current;
+              if (hist.length === 0) return;
+              if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (historyIdxRef.current === -1) {
+                  draftBeforeHistoryRef.current = command;
+                }
+                const nextIdx = Math.min(historyIdxRef.current + 1, hist.length - 1);
+                historyIdxRef.current = nextIdx;
+                setCommand(hist[nextIdx]);
+              } else if (e.key === 'ArrowDown' && historyIdxRef.current !== -1) {
+                e.preventDefault();
+                const nextIdx = historyIdxRef.current - 1;
+                historyIdxRef.current = nextIdx;
+                setCommand(nextIdx === -1 ? draftBeforeHistoryRef.current : hist[nextIdx]);
+              }
+            }}
             placeholder={m.inspector.terminalPlaceholder}
             autoCapitalize="none"
             autoCorrect="off"
@@ -122,7 +165,7 @@ export function WorkspaceTerminalPane({ cwd }: { cwd?: string | null }) {
       </div>
 
       {/* Execution output list */}
-      <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3.5 pb-[max(1rem,env(safe-area-inset-bottom))]">
+      <div className="gh-scroll-hints min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3.5 pb-[max(1rem,env(safe-area-inset-bottom))]">
         {entries.length === 0 ? (
           <div className="py-10 text-center text-[12.5px] text-[var(--ink-muted)]">
             {m.inspector.terminalEmpty}
@@ -161,9 +204,23 @@ export function WorkspaceTerminalPane({ cwd }: { cwd?: string | null }) {
                         </span>
                       </>
                     ) : null}
+                    {!entry.running && (
+                      <button
+                        type="button"
+                        disabled={running}
+                        title={m.inspector.terminalRun}
+                        aria-label={m.inspector.terminalRun}
+                        onClick={() => void runCommand(entry.command)}
+                        className="inline-flex h-6 w-6 items-center justify-center rounded text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-40"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                      </button>
+                    )}
                     {combinedOut && (
                       <button
                         type="button"
+                        title={m.common.copy}
+                        aria-label={m.common.copy}
                         onClick={() => {
                           void copyTextUniversal(combinedOut).then((ok) => {
                             if (!ok) return;

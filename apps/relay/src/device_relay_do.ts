@@ -36,11 +36,11 @@ export class DeviceRelayDO extends DurableObject<unknown> {
   }
 
   async isOnline(): Promise<{ online: boolean; clientCount: number }> {
-    const agents = this.ctx.getWebSockets('agent');
+    const agents = this.getOpenAgentSockets();
     const all = this.ctx.getWebSockets();
     return {
       online: agents.length > 0,
-      clientCount: Math.max(0, all.length - agents.length),
+      clientCount: Math.max(0, all.length - this.ctx.getWebSockets('agent').length),
     };
   }
 
@@ -89,10 +89,14 @@ export class DeviceRelayDO extends DurableObject<unknown> {
             bodyB64: req.bodyB64,
           })
         );
-      } catch (err) {
+      } catch {
         clearTimeout(timer);
         this.pendingHttp.delete(reqId);
-        reject(err instanceof Error ? err : new Error('Failed to send to agent'));
+        resolve({
+          status: 503,
+          headers: { 'content-type': 'application/json; charset=utf-8' },
+          bodyB64: btoa(JSON.stringify({ error: 'device_offline' })),
+        });
       }
     });
   }
@@ -219,8 +223,8 @@ export class DeviceRelayDO extends DurableObject<unknown> {
   override async webSocketClose(ws: WebSocket): Promise<void> {
     const att = ws.deserializeAttachment() as { role?: string; cid?: string } | null;
     if (att?.role === 'agent') {
-      // Only reject & close clients if no newer agent socket replaced this one
-      if (this.ctx.getWebSockets('agent').filter((s) => s !== ws).length === 0) {
+      // Only reject & close clients if no newer OPEN agent socket replaced this one
+      if (this.getOpenAgentSockets().filter((s) => s !== ws).length === 0) {
         this.rejectAllPending(new Error('Device disconnected'));
         for (const c of this.ctx.getWebSockets('client')) {
           try {
@@ -246,8 +250,12 @@ export class DeviceRelayDO extends DurableObject<unknown> {
     await this.webSocketClose(ws);
   }
 
+  private getOpenAgentSockets(): WebSocket[] {
+    return this.ctx.getWebSockets('agent').filter((s) => s.readyState === 1);
+  }
+
   private getAgentSocket(): WebSocket | null {
-    const list = this.ctx.getWebSockets('agent');
+    const list = this.getOpenAgentSockets();
     return list.length > 0 ? list[list.length - 1] : null;
   }
 

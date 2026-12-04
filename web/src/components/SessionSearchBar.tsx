@@ -83,6 +83,7 @@ export function SessionSearchBar({
   const [query, setQuery] = useState('');
   const [activeIdx, setActiveIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const prevQueryRef = useRef('');
 
   const matches = useMemo(() => searchSessionTurns(turns, query), [turns, query]);
 
@@ -102,6 +103,8 @@ export function SessionSearchBar({
   }, [open]);
 
   useEffect(() => {
+    if (prevQueryRef.current === query) return;
+    prevQueryRef.current = query;
     setActiveIdx(0);
     if (matches.length > 0) {
       onJumpToTurn(matches[0].turnIndex);

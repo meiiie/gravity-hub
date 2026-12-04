@@ -614,7 +614,9 @@ pub(crate) async fn api_create_gate(
             let wt_p = PathBuf::from(wt);
             let base_p = PathBuf::from(base);
             if wt_p.is_dir() && base_p.is_dir() {
-                Some(worktree::inspect_worktree_diff(&wt_p, &base_p))
+                tokio::task::spawn_blocking(move || worktree::inspect_worktree_diff(&wt_p, &base_p))
+                    .await
+                    .ok()
             } else {
                 None
             }
@@ -661,6 +663,16 @@ pub(crate) async fn api_approve_gate(
         )
             .into_response();
     };
+
+    if gate.status != "pending" {
+        return Json(json!({
+            "ok": true,
+            "gate": gate,
+            "alreadyResolved": true,
+            "message": format!("Cổng duyệt đã được xử lý trước đó ({}).", gate.status)
+        }))
+        .into_response();
+    }
 
     let mut message = "Đã phê duyệt cổng.".to_string();
     if let (Some(base), Some(wt), Some(branch)) = (
@@ -719,6 +731,16 @@ pub(crate) async fn api_reject_gate(
             .into_response();
     };
 
+    if gate.status != "pending" {
+        return Json(json!({
+            "ok": true,
+            "gate": gate,
+            "alreadyResolved": true,
+            "message": format!("Cổng duyệt đã được xử lý trước đó ({}).", gate.status)
+        }))
+        .into_response();
+    }
+
     let opts = body.map_or(
         ResolveGateBody {
             note: None,
@@ -748,7 +770,7 @@ pub(crate) async fn api_reject_gate(
     {
         let _ = state
             .runtime
-            .send_prompt(
+            .send_or_queue_prompt(
                 target_id,
                 format!(
                     "[Phản hồi từ người dùng qua Cổng duyệt '{}']\n{}",

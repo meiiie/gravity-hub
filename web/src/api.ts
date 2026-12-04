@@ -373,6 +373,14 @@ export const api = {
         method: 'POST',
       }
     ),
+  moveQueuedMessage: (id: string, qid: string, direction: 'up' | 'down', nodeId?: string) =>
+    apiFetch<{ ok: boolean; queuedMessages: import('./types').QueuedMessage[] }>(
+      `${nodeApiBase(nodeId)}/sessions/${encodeURIComponent(id)}/queue/${encodeURIComponent(qid)}/move`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ direction }),
+      }
+    ),
   cancelTurn: (id: string, nodeId?: string) =>
     apiFetch<{ ok: boolean }>(`${nodeApiBase(nodeId)}/sessions/${encodeURIComponent(id)}/cancel`, {
       method: 'POST',
