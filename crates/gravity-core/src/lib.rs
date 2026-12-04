@@ -1177,6 +1177,16 @@ impl HubRuntime {
                     entry.live_items.remove(pos);
                 }
             });
+            if !entry.in_flight_acp_turn
+                && let Some(latest_ts) = entry
+                    .cached_disk_items
+                    .iter()
+                    .rev()
+                    .find(|i| !i.timestamp.is_empty())
+                    .map(|i| i.timestamp.clone())
+            {
+                sync::prune_stale_desktop_optimistic_items(&mut entry.live_items, &latest_ts);
+            }
             entry.transcript_offset = chunk.stats.next_offset;
             entry.disk_cache_loaded = true;
             entry.next_step_index = entry

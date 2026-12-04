@@ -435,7 +435,11 @@ impl HubRuntime {
             // NOT re-emitted, preventing duplicate turns on remote clients while preserving
             // full live streaming for turns originating in the Desktop app.
             let mut novel_items = Vec::with_capacity(chunk.items.len());
+            let mut latest_disk_ts: Option<String> = None;
             for item in chunk.items {
+                if !item.timestamp.is_empty() {
+                    latest_disk_ts = Some(item.timestamp.clone());
+                }
                 if let Some(pos) = entry
                     .live_items
                     .iter()
@@ -445,6 +449,10 @@ impl HubRuntime {
                 } else {
                     novel_items.push(item);
                 }
+            }
+            // Never let stale optimistic `desktop-*` bubbles linger below newer disk replies.
+            if !in_flight && let Some(ref disk_ts) = latest_disk_ts {
+                prune_stale_desktop_optimistic_items(&mut entry.live_items, disk_ts);
             }
 
             let mut model_changed = false;
@@ -562,6 +570,23 @@ fn strip_internal_butler_wrapper(raw: &str) -> &str {
         }
     }
     trimmed
+}
+
+/// Prunes optimistic `desktop-*` items whose timestamp is older than or equal to a newer
+/// persisted disk assistant reply so stale bubbles can never sink below completed responses.
+pub(crate) fn prune_stale_desktop_optimistic_items(
+    live_items: &mut Vec<TimelineItem>,
+    latest_disk_reply_ts: &str,
+) {
+    let Ok(reply_dt) = chrono::DateTime::parse_from_rfc3339(latest_disk_reply_ts) else {
+        return;
+    };
+    live_items.retain(|li| {
+        if !li.id.starts_with("desktop-") {
+            return true;
+        }
+        chrono::DateTime::parse_from_rfc3339(&li.timestamp).is_ok_and(|dt| dt > reply_dt)
+    });
 }
 
 /// Returns `true` when an in-memory ACP live item and a Vault disk transcript item

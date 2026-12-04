@@ -733,9 +733,14 @@ impl HubRuntime {
         })
     }
 
-    /// Routes follow-up text prompts directly into Antigravity Desktop RAM via the official
-    /// Sidecar `agentapi send-message` bridge when available, preserving Single-Writer ownership
-    /// so PC Desktop & iPhone stay 100% live 2-way synced without spawning a competing `agy acp` turn.
+    /// Optionally routes follow-up text prompts into Antigravity Desktop RAM via the Sidecar
+    /// `agentapi send-message` CLI when explicitly enabled (`NEKOHUB_SIDECAR_FOLLOWUP=1`).
+    ///
+    /// By default, follow-up turns run via durable `agy acp` (`USER_EXPLICIT` turns stored in
+    /// Antigravity `SQLite` + `transcript.jsonl`) because `agentapi send-message` injects transient
+    /// `<SYSTEM_MESSAGE>` events that Antigravity Desktop hides from user prompt bubbles and may
+    /// roll back across language-server restarts. New sessions still use `ConversationService`
+    /// (`CreateConversation`), and Desktop -> iPhone streaming stays live <30ms via Hooks.
     async fn try_send_via_desktop_bridge(
         self: &Arc<Self>,
         session_id: &str,
@@ -743,6 +748,12 @@ impl HubRuntime {
         display_text: &str,
         images: &[PromptImageAttachment],
     ) -> bool {
+        let opt_in = std::env::var("NEKOHUB_SIDECAR_FOLLOWUP")
+            .ok()
+            .is_some_and(|v| matches!(v.trim(), "1" | "true" | "TRUE" | "yes"));
+        if !opt_in {
+            return false;
+        }
         let Some(ref bridge) = self.desktop_bridge else {
             return false;
         };

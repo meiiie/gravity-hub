@@ -390,6 +390,7 @@ fn process_line_slice(
     truncated_assistant_steps: &mut HashSet<u64>,
     pending_bg: &mut PendingBgCalls,
 ) {
+    let line_offset = stats.next_offset;
     stats.next_offset += consumed;
     stats.bytes_read += consumed;
     stats.lines_total += 1;
@@ -415,6 +416,7 @@ fn process_line_slice(
             }
             convert_record(
                 raw,
+                line_offset,
                 session_id,
                 items,
                 truncated_diff_steps,
@@ -531,7 +533,9 @@ fn enrich_truncated_from_full(
                 }
             }
             if need_user
-                && let Some(full_text) = parsed.content.as_deref().and_then(extract_user_request)
+                && let Some(full_text) = parsed.content.as_deref().and_then(|c| {
+                    extract_user_request(c).or_else(|| extract_sidecar_user_prompt(c))
+                })
             {
                 exact_user_text.insert(parsed.step_index, full_text);
             }
@@ -566,12 +570,16 @@ fn enrich_truncated_from_full(
                 }
             }
             TimelineItemKind::UserMessage { text, .. } => {
-                if let Some(full) = exact_user_text.get(&item.step_index) {
+                if text.contains("<truncated ")
+                    && let Some(full) = exact_user_text.get(&item.step_index)
+                {
                     text.clone_from(full);
                 }
             }
             TimelineItemKind::AssistantMessage { text, .. } => {
-                if let Some(full) = exact_assistant_text.get(&item.step_index) {
+                if text.contains("<truncated ")
+                    && let Some(full) = exact_assistant_text.get(&item.step_index)
+                {
                     text.clone_from(full);
                 }
             }
@@ -583,6 +591,7 @@ fn enrich_truncated_from_full(
 #[allow(clippy::too_many_arguments)]
 fn convert_record(
     raw: RawTranscriptLine<'_>,
+    line_offset: u64,
     session_id: Option<&str>,
     out: &mut Vec<TimelineItem>,
     truncated_diff_steps: &mut HashSet<u64>,
@@ -606,6 +615,22 @@ fn convert_record(
             if !ended.is_empty() {
                 bg_delta.ended_ids.extend(ended);
                 bg_delta.last_record_ended_turn = Some(false);
+            } else if let Some(prompt_text) = extract_sidecar_user_prompt(content) {
+                bg_delta.last_record_ended_turn = Some(false);
+                if raw.truncated_fields.iter().any(|f| f.as_ref() == "content")
+                    || prompt_text.contains("<truncated ")
+                {
+                    truncated_user_steps.insert(step);
+                }
+                out.push(TimelineItem {
+                    id: format!("step-{step}-o{line_offset}-user"),
+                    step_index: step,
+                    timestamp: raw.created_at.into_owned(),
+                    payload: TimelineItemKind::UserMessage {
+                        text: prompt_text,
+                        images: Vec::new(),
+                    },
+                });
             }
         }
         return;
@@ -625,7 +650,7 @@ fn convert_record(
                 truncated_user_steps.insert(step);
             }
             out.push(TimelineItem {
-                id: format!("step-{step}-user"),
+                id: format!("step-{step}-o{line_offset}-user"),
                 step_index: step,
                 timestamp: raw.created_at.into_owned(),
                 payload: TimelineItemKind::UserMessage { text, images },
@@ -646,7 +671,7 @@ fn convert_record(
             let trimmed = thought.trim();
             if !trimmed.is_empty() {
                 out.push(TimelineItem {
-                    id: format!("step-{step}-think"),
+                    id: format!("step-{step}-o{line_offset}-think"),
                     step_index: step,
                     timestamp: ts.to_string(),
                     payload: TimelineItemKind::Thinking {
@@ -694,9 +719,9 @@ fn convert_record(
             let compact_input = compact_tool_args(tc.name.as_ref(), tc.args);
             let call_id = tc
                 .id
-                .map_or_else(|| format!("step-{step}-tool-{idx}"), Cow::into_owned);
+                .map_or_else(|| format!("step-{step}-o{line_offset}-tool-{idx}"), Cow::into_owned);
             out.push(TimelineItem {
-                id: format!("step-{step}-tc-{idx}"),
+                id: format!("step-{step}-o{line_offset}-tc-{idx}"),
                 step_index: step,
                 timestamp: ts.to_string(),
                 payload: TimelineItemKind::ToolCall {
@@ -735,7 +760,7 @@ fn convert_record(
                 _ => None,
             };
             out.push(TimelineItem {
-                id: format!("step-{step}-asst"),
+                id: format!("step-{step}-o{line_offset}-asst"),
                 step_index: step,
                 timestamp: raw.created_at.into_owned(),
                 payload: TimelineItemKind::AssistantMessage {
@@ -779,7 +804,7 @@ fn convert_record(
         };
         let clipped = clip_chars(trimmed, limit);
         out.push(TimelineItem {
-            id: format!("step-{step}-out"),
+            id: format!("step-{step}-o{line_offset}-out"),
             step_index: step,
             timestamp: raw.created_at.into_owned(),
             payload: TimelineItemKind::ToolOutput {
@@ -797,7 +822,7 @@ fn convert_record(
         let trimmed = content.trim();
         if !trimmed.is_empty() {
             out.push(TimelineItem {
-                id: format!("step-{step}-err"),
+                id: format!("step-{step}-o{line_offset}-err"),
                 step_index: step,
                 timestamp: raw.created_at.into_owned(),
                 payload: TimelineItemKind::Notice {
@@ -807,6 +832,26 @@ fn convert_record(
             });
         }
     }
+}
+
+/// Extracts a user prompt delivered into Antigravity Desktop RAM via the official Sidecar
+/// `agentapi send-message` CLI, which Antigravity records as:
+/// `<SYSTEM_MESSAGE>\n[Message] timestamp=... sender=system priority=MESSAGE_PRIORITY_HIGH content=<prompt>\n</SYSTEM_MESSAGE>`.
+/// Internal notices (`[Notice]`, `Task id`, `Background command`, etc.) are filtered out.
+fn extract_sidecar_user_prompt(raw: &str) -> Option<String> {
+    const MARKER: &str = "sender=system priority=MESSAGE_PRIORITY_HIGH content=";
+    let start = raw.find(MARKER)? + MARKER.len();
+    let tail = &raw[start..];
+    let body = tail.split("</SYSTEM_MESSAGE>").next().unwrap_or(tail).trim();
+    let body = body.strip_prefix("-- ").unwrap_or(body).trim();
+    if body.is_empty()
+        || body.starts_with("[Notice]")
+        || body.starts_with("Task id ")
+        || body.starts_with("Background command ")
+    {
+        return None;
+    }
+    Some(body.to_string())
 }
 
 fn extract_bg_arg_str(args: Option<&Value>, key: &str) -> Option<String> {
@@ -1251,5 +1296,57 @@ mod tests {
             }
             other => panic!("expected AssistantMessage, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn extracts_sidecar_user_prompt_and_ignores_internal_system_notices() {
+        let sidecar = concat!(
+            "The following is a <SYSTEM_MESSAGE> not actually sent by the user.\n\n",
+            "<SYSTEM_MESSAGE>\n",
+            "[Message] timestamp=2026-12-04T11:13:47Z sender=system priority=MESSAGE_PRIORITY_HIGH ",
+            "content=Xin chào từ iPhone!\n",
+            "</SYSTEM_MESSAGE>"
+        );
+        assert_eq!(
+            extract_sidecar_user_prompt(sidecar).as_deref(),
+            Some("Xin chào từ iPhone!")
+        );
+
+        let notice = concat!(
+            "<SYSTEM_MESSAGE>\n",
+            "[Message] timestamp=2026-12-04T11:13:47Z sender=system priority=MESSAGE_PRIORITY_LOW ",
+            "content=[Notice] All your background tasks have been stopped.\n",
+            "</SYSTEM_MESSAGE>"
+        );
+        assert_eq!(extract_sidecar_user_prompt(notice), None);
+    }
+
+    #[test]
+    fn generates_unique_ids_when_step_index_rolls_back_after_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("transcript.jsonl");
+        std::fs::write(
+            &path,
+            concat!(
+                r#"{"step_index":10725,"source":"USER_EXPLICIT","type":"USER_INPUT","created_at":"2026-12-04T11:12:00Z","content":"<USER_REQUEST>\nFirst prompt\n</USER_REQUEST>"}"#,
+                "\n",
+                r#"{"step_index":10726,"source":"MODEL","type":"PLANNER_RESPONSE","created_at":"2026-12-04T11:12:05Z","content":"First reply"}"#,
+                "\n",
+                r#"{"step_index":10725,"source":"USER_EXPLICIT","type":"USER_INPUT","created_at":"2026-12-04T11:19:25Z","content":"<USER_REQUEST>\nSecond prompt after restart\n</USER_REQUEST>"}"#,
+                "\n",
+                r#"{"step_index":10726,"source":"MODEL","type":"PLANNER_RESPONSE","created_at":"2026-12-04T11:19:30Z","content":"Second reply after restart"}"#,
+                "\n"
+            ),
+        )
+        .unwrap();
+
+        let chunk = parse_transcript_from_offset(&path, 0).unwrap();
+        assert_eq!(chunk.items.len(), 4);
+        let ids: HashSet<&str> = chunk.items.iter().map(|i| i.id.as_str()).collect();
+        assert_eq!(
+            ids.len(),
+            4,
+            "rolled-back step_index lines must never collide on item.id"
+        );
     }
 }

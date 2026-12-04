@@ -1182,8 +1182,8 @@ export function SettingsModal({
                       </div>
                       <p className="text-[11.5px] leading-relaxed text-[var(--ink-muted)]">
                         {locale === 'vi'
-                          ? 'Cài Sidecar chính thống (agentapi) + Hooks tốc độ cao (<30ms) để tin nhắn gửi từ iPhone hiện thẳng vào cửa sổ Antigravity Desktop và stream ngược về ngay lập tức.'
-                          : 'Installs the official Antigravity Sidecar (agentapi) + low-latency Hooks (<30ms) so prompts sent from iPhone appear live inside Antigravity Desktop.'}
+                          ? 'Kích hoạt Hooks tốc độ cao (<30ms) để mọi thao tác trên Antigravity Desktop stream tức thì về iPhone, đồng thời tạo phiên mới từ iPhone hiện ngay trong Desktop qua ConversationService (tin nhắn nối tiếp chạy bền vững qua agy acp để không bao giờ mất response hay ẩn prompt).'
+                          : 'Enables low-latency Hooks (<30ms) for instant Desktop → iPhone streaming and creates new sessions directly in Antigravity Desktop via ConversationService (follow-ups run durably via agy acp so prompts and responses are never hidden or rolled back).'}
                       </p>
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">

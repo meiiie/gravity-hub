@@ -638,17 +638,27 @@ async fn sidecar_send_message(
         )
             .into_response();
     };
-    match run_agentapi_with_fallback(
-        bin,
-        &["send-message", cid, "--", prompt],
-        &["send-message", cid, prompt],
-    )
-    .await
-    {
-        Ok(stdout) => Json(json!({ "ok": true, "stdout": stdout })).into_response(),
-        Err(err) => {
+    // `agentapi send-message <conversation_id> <prompt>` joins all args after `<conversation_id>`
+    // verbatim into the message content (do NOT pass `--` or it becomes part of the prompt text).
+    match build_sidecar_command(bin, &["send-message", cid, prompt]).output().await {
+        Ok(out) if out.status.success() => {
+            let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            Json(json!({ "ok": true, "stdout": stdout })).into_response()
+        }
+        Ok(out) => {
+            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            let err = if stderr.is_empty() { stdout } else { stderr };
             warn!(conversation_id = cid, "agentapi send-message failed: {err}");
             (StatusCode::BAD_GATEWAY, Json(json!({ "error": err }))).into_response()
+        }
+        Err(err) => {
+            warn!(conversation_id = cid, "failed to spawn agentapi: {err}");
+            (
+                StatusCode::BAD_GATEWAY,
+                Json(json!({ "error": format!("failed to spawn agentapi: {err}") })),
+            )
+                .into_response()
         }
     }
 }
