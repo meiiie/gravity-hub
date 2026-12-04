@@ -58,6 +58,8 @@ fn pick_best_antigravity_target(port: u16, targets: &[RawCdpTarget]) -> Option<C
                 && !t.url.starts_with("devtools://")
                 && !t.url.starts_with("chrome-extension://")
                 && !t.url.starts_with("chrome://")
+                && !t.url.starts_with("data:")
+                && !t.url.starts_with("about:")
         })
         .collect();
 
@@ -226,7 +228,7 @@ pub async fn inject_prompt_via_cdp(
 
     let focus_expr = format!(
         r#"(async () => {{
-  const targetCid = {safe_cid};
+  const targetCid = ({safe_cid} || "").trim().toLowerCase();
   const targetTitle = ({safe_title} || "").trim().toLowerCase();
   const titlePrefix = targetTitle.length >= 12 ? targetTitle.slice(0, 28) : targetTitle;
 
@@ -238,6 +240,10 @@ pub async fn inject_prompt_via_cdp(
 
   const findEditor = () => {{
     const selectors = [
+      '.surface-composer-card [contenteditable="true"]',
+      '.surface-composer [contenteditable="true"]',
+      '[contenteditable="true"][aria-label*="Message" i]',
+      '[contenteditable="true"][role="combobox"]',
       '#conversation [contenteditable="true"]',
       '#chat [contenteditable="true"]',
       '#cascade [contenteditable="true"]',
@@ -256,58 +262,79 @@ pub async fn inject_prompt_via_cdp(
     return null;
   }};
 
-  const editor0 = findEditor();
-  if (!editor0) return {{ ok: false, reason: "editor_not_found" }};
+  const findComposerCard = (ed) => {{
+    if (!ed) return null;
+    return (
+      ed.closest('.surface-composer-card, .surface-composer, form') ||
+      ed.parentElement?.parentElement?.parentElement?.parentElement?.parentElement ||
+      null
+    );
+  }};
 
-  // Busy guard: never collide with an in-flight turn in Desktop.
-  const cancelBtn = document.querySelector('[data-tooltip-id="input-send-button-cancel-tooltip"], button[aria-label*="Stop generating" i], button[aria-label*="Cancel" i][data-testid*="stop" i]');
-  if (cancelBtn && cancelBtn.offsetParent !== null) {{
-    return {{ ok: false, reason: "busy" }};
-  }}
-
-  // Verify the active Desktop conversation matches our session_id / title.
   const checkMatches = () => {{
     const href = (window.location.href || "").toLowerCase();
-    if (targetCid && href.includes(targetCid.toLowerCase())) return true;
+    if (targetCid && href.includes("/c/" + targetCid)) return true;
+    if (targetCid && href.includes(targetCid)) return true;
     const activeEl = document.querySelector('[aria-current="page"], [data-active="true"], [data-selected="true"]');
     if (activeEl) {{
       const at = (activeEl.textContent || "").trim().toLowerCase();
       const ah = (activeEl.getAttribute("href") || activeEl.getAttribute("data-conversation-id") || "").toLowerCase();
-      if (targetCid && ah.includes(targetCid.toLowerCase())) return true;
+      if (targetCid && ah.includes(targetCid)) return true;
       if (titlePrefix && at.includes(titlePrefix)) return true;
     }}
-    const heading = document.querySelector('header, h1, [data-testid*="conversation-title" i]');
-    if (heading && titlePrefix && (heading.textContent || "").toLowerCase().includes(titlePrefix)) return true;
+    const docTitle = (document.title || "").toLowerCase();
+    if (titlePrefix && docTitle.includes(titlePrefix)) return true;
     return false;
   }};
 
-  if (!checkMatches()) {{
-    // Try clicking the matching sidebar conversation row if visible.
-    const navItems = [...document.querySelectorAll('aside a, aside button, nav a, nav button, [role="listitem"], [role="treeitem"]')];
-    const matchRow = navItems.find((el) => {{
-      const h = (el.getAttribute("href") || el.getAttribute("data-conversation-id") || "").toLowerCase();
-      const t = (el.textContent || "").trim().toLowerCase();
-      return (targetCid && h.includes(targetCid.toLowerCase())) || (titlePrefix && t.includes(titlePrefix));
-    }});
-    if (matchRow) {{
-      matchRow.click();
-      await new Promise((r) => setTimeout(r, 320));
+  if (!checkMatches() && targetCid) {{
+    // Antigravity 2.0 mounts direct `<a href="/c/<conversation_id>">` SPA links in the sidebar.
+    const exactLink = [...document.querySelectorAll('a[href*="/c/"]')].find((a) =>
+      (a.getAttribute("href") || "").toLowerCase().includes("/c/" + targetCid)
+    );
+    if (exactLink) {{
+      exactLink.click();
+    }} else {{
+      const navItems = [...document.querySelectorAll('aside a, aside button, nav a, nav button, [role="listitem"], [role="treeitem"]')];
+      const matchRow = navItems.find((el) => {{
+        const h = (el.getAttribute("href") || el.getAttribute("data-conversation-id") || "").toLowerCase();
+        const t = (el.textContent || "").trim().toLowerCase();
+        return h.includes(targetCid) || (titlePrefix && t.includes(titlePrefix));
+      }});
+      if (matchRow) {{
+        matchRow.click();
+      }}
     }}
-    if (!checkMatches()) {{
-      // Safety: only refuse if we actually see a different explicit conversation ID in the URL or active nav item.
-      const hrefHasOtherUuid = /[0-9a-f]{{8}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{12}}/i.test(window.location.href || "");
-      if (hrefHasOtherUuid) {{
-        return {{ ok: false, reason: "conversation_mismatch" }};
-      }}
-      const activeNav = document.querySelector('aside [aria-current="page"], aside [data-active="true"], nav [aria-current="page"]');
-      if (activeNav && titlePrefix && !(activeNav.textContent || "").toLowerCase().includes(titlePrefix)) {{
-        return {{ ok: false, reason: "conversation_mismatch" }};
-      }}
+
+    // Wait up to 1.4s for the SPA route and target composer to mount.
+    const deadline = Date.now() + 1400;
+    while (Date.now() < deadline) {{
+      if (checkMatches() && findEditor()) break;
+      await new Promise((r) => setTimeout(r, 80));
+    }}
+  }}
+
+  if (!checkMatches()) {{
+    // Safety: never inject into a different conversation if the URL shows another UUID.
+    const hrefHasOtherUuid = /[0-9a-f]{{8}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{12}}/i.test(window.location.href || "");
+    if (hrefHasOtherUuid) {{
+      return {{ ok: false, reason: "conversation_mismatch" }};
     }}
   }}
 
   const editor = findEditor();
   if (!editor) return {{ ok: false, reason: "editor_not_found" }};
+
+  // Busy guard strictly scoped inside the active composer card so we never match unrelated buttons.
+  const card = findComposerCard(editor);
+  if (card) {{
+    const cancelBtn = card.querySelector(
+      '[data-tooltip-id*="cancel" i], [data-tooltip-id*="stop" i], button[aria-label*="Stop generating" i], button[aria-label*="Stop" i]:not([aria-label*="Voice" i]), button[aria-label*="Cancel" i]'
+    );
+    if (cancelBtn && cancelBtn.offsetParent !== null) {{
+      return {{ ok: false, reason: "busy" }};
+    }}
+  }}
 
   editor.focus();
   if (editor.tagName === "TEXTAREA" || editor.tagName === "INPUT") {{
@@ -366,50 +393,56 @@ pub async fn inject_prompt_via_cdp(
     )
     .await;
 
-    // Phase 3: Confirm text landed (fallback execCommand if needed) & click Submit button.
+    // Phase 3: Confirm text landed (fallback execCommand if needed) & click Send button strictly
+    // inside `.surface-composer-card` (never global `button[type="submit"]` which matches top menu).
     let submit_expr = format!(
         r#"(async () => {{
   const textToInsert = {safe_prompt};
-  const active = document.activeElement;
-  const currentText = active
-    ? (active.tagName === "TEXTAREA" || active.tagName === "INPUT" ? active.value : active.textContent || "")
-    : "";
-  if (!currentText.trim() && active) {{
+  const editor =
+    document.querySelector('.surface-composer-card [contenteditable="true"], .surface-composer [contenteditable="true"], [contenteditable="true"][aria-label*="Message" i], [contenteditable="true"][role="combobox"]') ||
+    document.activeElement;
+  const readText = (el) =>
+    el ? (el.tagName === "TEXTAREA" || el.tagName === "INPUT" ? el.value || "" : el.textContent || "") : "";
+
+  if (editor && !readText(editor).trim()) {{
+    editor.focus();
     let inserted = false;
     try {{ inserted = !!document.execCommand("insertText", false, textToInsert); }} catch {{}}
     if (!inserted) {{
-      if (active.tagName === "TEXTAREA" || active.tagName === "INPUT") {{
-        active.value = textToInsert;
+      if (editor.tagName === "TEXTAREA" || editor.tagName === "INPUT") {{
+        editor.value = textToInsert;
       }} else {{
-        active.textContent = textToInsert;
+        editor.textContent = textToInsert;
       }}
-      active.dispatchEvent(new InputEvent("beforeinput", {{ bubbles: true, inputType: "insertText", data: textToInsert }}));
-      active.dispatchEvent(new InputEvent("input", {{ bubbles: true, inputType: "insertText", data: textToInsert }}));
+      editor.dispatchEvent(new InputEvent("beforeinput", {{ bubbles: true, inputType: "insertText", data: textToInsert }}));
+      editor.dispatchEvent(new InputEvent("input", {{ bubbles: true, inputType: "insertText", data: textToInsert }}));
     }}
   }}
 
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 
-  const submitSelectors = [
-    'button[type="submit"]:not([disabled])',
-    'button[aria-label*="Send" i]:not([disabled])',
-    'button[aria-label*="Submit" i]:not([disabled])',
-    'button[data-testid*="send" i]:not([disabled])'
-  ];
-  for (const sel of submitSelectors) {{
-    const btn = document.querySelector(sel);
-    if (btn && btn.offsetParent !== null && !btn.disabled) {{
-      btn.click();
-      return {{ ok: true, method: "cdp_click_submit" }};
+  const card = editor
+    ? (editor.closest('.surface-composer-card, .surface-composer, form') ||
+       editor.parentElement?.parentElement?.parentElement?.parentElement?.parentElement)
+    : null;
+
+  if (card) {{
+    const submitSelectors = [
+      'button[aria-label*="Send" i]:not([disabled])',
+      'button[aria-label*="Submit" i]:not([disabled])',
+      'button[data-testid*="send" i]:not([disabled])',
+      'button[data-tooltip-id*="send" i]:not([data-tooltip-id*="record" i]):not([data-tooltip-id*="cancel" i]):not([disabled])'
+    ];
+    for (const sel of submitSelectors) {{
+      const btn = card.querySelector(sel);
+      if (btn && btn.offsetParent !== null && !btn.disabled) {{
+        btn.click();
+        return {{ ok: true, method: "cdp_click_submit" }};
+      }}
     }}
   }}
 
-  const iconBtn = document.querySelector('svg.lucide-arrow-right, svg.lucide-arrow-up, svg.lucide-send')?.closest('button');
-  if (iconBtn && iconBtn.offsetParent !== null && !iconBtn.disabled) {{
-    iconBtn.click();
-    return {{ ok: true, method: "cdp_click_icon" }};
-  }}
-
+  if (editor) editor.focus();
   return {{ ok: true, needEnterKey: true }};
 }})()"#
     );
@@ -438,9 +471,11 @@ pub async fn inject_prompt_via_cdp(
             &mut next_id,
             "Input.dispatchKeyEvent",
             json!({
-                "type": "rawKeyDown",
+                "type": "keyDown",
                 "key": "Enter",
                 "code": "Enter",
+                "text": "\r",
+                "unmodifiedText": "\r",
                 "windowsVirtualKeyCode": 13,
                 "nativeVirtualKeyCode": 13
             }),
@@ -467,7 +502,40 @@ pub async fn inject_prompt_via_cdp(
             .to_string()
     };
 
+    // Phase 4: Post-submit verification — confirm composer cleared within 300ms so we never
+    // report false success if Desktop rejected or ignored the submission.
+    let verify_expr = r#"(async () => {
+  const findEd = () => document.querySelector('.surface-composer-card [contenteditable="true"], .surface-composer [contenteditable="true"], [contenteditable="true"][aria-label*="Message" i], [contenteditable="true"][role="combobox"]');
+  const readText = (el) => el ? (el.tagName === "TEXTAREA" || el.tagName === "INPUT" ? el.value || "" : el.textContent || "").trim() : "";
+  const deadline = Date.now() + 350;
+  while (Date.now() < deadline) {
+    const ed = findEd();
+    if (!ed || readText(ed).length === 0) return { cleared: true };
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  const ed = findEd();
+  return { cleared: false, remainingLen: readText(ed).length };
+})()"#;
+    let mut verify_params = json!({
+        "expression": verify_expr,
+        "returnByValue": true,
+        "awaitPromise": true,
+    });
+    if let Some(cid) = active_ctx
+        && let Some(obj) = verify_params.as_object_mut()
+    {
+        obj.insert("contextId".to_string(), json!(cid));
+    }
+    let cleared = send_cdp_call(&mut ws, &mut next_id, "Runtime.evaluate", verify_params)
+        .await
+        .ok()
+        .and_then(|r| r.pointer("/result/value/cleared").and_then(Value::as_bool))
+        .unwrap_or(false);
+
     let _ = ws.close(None).await;
+    if !cleared {
+        return Err("submit_not_accepted".to_string());
+    }
     info!(
         port = target.port,
         method = %method,

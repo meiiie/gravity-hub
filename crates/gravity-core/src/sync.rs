@@ -83,9 +83,15 @@ impl HubRuntime {
                     {
                         incoming.title.clone_from(&existing.title);
                     }
-                    // Only preserve Running/NeedsApproval when GravityHub itself has an active
-                    // in-flight ACP turn; otherwise trust Antigravity's real DB idle/running state.
-                    let hub_in_flight = state_ref.is_some_and(|st| st.in_flight_acp_turn);
+                    // Preserve Running/NeedsApproval when GravityHub has an active in-flight ACP turn
+                    // OR during the brief 3.5s grace window right after a verified Desktop CDP prompt
+                    // injection while Antigravity Desktop flushes Running state into summaries.db.
+                    let hub_in_flight = state_ref.is_some_and(|st| {
+                        st.in_flight_acp_turn
+                            || st.desktop_dispatch_at.is_some_and(|t| {
+                                t.elapsed() < std::time::Duration::from_millis(3500)
+                            })
+                    });
                     if hub_in_flight
                         && matches!(
                             existing.status,
@@ -467,6 +473,7 @@ impl HubRuntime {
             }
             // Never let stale optimistic `desktop-*` bubbles linger below newer disk replies.
             if !in_flight && let Some(ref disk_ts) = latest_disk_ts {
+                entry.desktop_dispatch_at = None;
                 prune_stale_desktop_optimistic_items(&mut entry.live_items, disk_ts);
                 entry.stream_text_buf.clear();
                 entry.stream_thought_buf.clear();

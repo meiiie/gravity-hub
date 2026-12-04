@@ -13,8 +13,22 @@ import type {
   ToolCallInfo,
 } from '../types';
 
+function isOptimisticId(id: string): boolean {
+  return id.startsWith('live-') || id.startsWith('desktop-');
+}
+
 function isSameLiveOrDiskItem(a: TimelineItem, b: TimelineItem): boolean {
   if (a.id === b.id) return true;
+  // Only reconcile an optimistic live/desktop bubble against its persisted disk counterpart;
+  // never drop a genuine repeat prompt/reply (e.g. sending "ok" or "test" twice in a row).
+  const aOpt = isOptimisticId(a.id);
+  const bOpt = isOptimisticId(b.id);
+  if (aOpt === bOpt) return false;
+  const taMs = Date.parse(a.timestamp);
+  const tbMs = Date.parse(b.timestamp);
+  if (Number.isFinite(taMs) && Number.isFinite(tbMs) && Math.abs(taMs - tbMs) > 20_000) {
+    return false;
+  }
   const pa = a.payload;
   const pb = b.payload;
   if (pa.kind !== pb.kind) return false;

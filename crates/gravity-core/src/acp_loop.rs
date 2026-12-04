@@ -796,6 +796,7 @@ impl HubRuntime {
                     let state = live_map.entry(session_id.to_string()).or_default();
                     let step = state.next_step_index;
                     state.next_step_index += 1;
+                    state.desktop_dispatch_at = Some(std::time::Instant::now());
                     state.stream_text_buf.clear();
                     state.stream_thought_buf.clear();
                     let item = TimelineItem {
@@ -989,8 +990,10 @@ impl HubRuntime {
                             });
                             if !already_on_disk {
                                 state.live_items.push(item.clone());
-                                produced.push(item);
                             }
+                            // Always emit to connected clients because `handle_transcript_delta`
+                            // suppresses `TimelineAppended` while `in_flight_acp_turn == true`.
+                            produced.push(item);
                         }
                         if !state.stream_text_buf.trim().is_empty() {
                             let step = state.next_step_index;
@@ -1016,8 +1019,8 @@ impl HubRuntime {
                             });
                             if !already_on_disk {
                                 state.live_items.push(item.clone());
-                                produced.push(item);
                             }
+                            produced.push(item);
                         }
                         produced
                     };

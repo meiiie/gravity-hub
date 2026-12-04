@@ -96,6 +96,7 @@ impl QueuedPromptEntry {
 pub(crate) struct LiveSessionState {
     pub(crate) attached_in_acp: bool,
     pub(crate) in_flight_acp_turn: bool,
+    pub(crate) desktop_dispatch_at: Option<Instant>,
     pub(crate) custom_mode: Option<String>,
     pub(crate) user_set_model: bool,
     pub(crate) user_set_thought_level: bool,
