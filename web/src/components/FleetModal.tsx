@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Check,
   ChevronDown,
+  ClipboardPaste,
   Copy,
   ExternalLink,
   KeyRound,
@@ -50,8 +51,20 @@ const HARNESS_TABS: { id: ProviderKind; label: string; badge: string }[] = [
 const PARALLEL_SLOT_CMD =
   'powershell -ExecutionPolicy Bypass -File .\\tools\\add-account-slot.ps1 -Slot 2 -Port 7421 -Subdomain hub2.your-domain.com';
 
-const PEER_INSTALL_CMD =
-  'irm https://raw.githubusercontent.com/meiiie/neko-hub/main/tools/install-peer.ps1 | iex';
+const PEER_INSTALL_CMDS = {
+  win: 'irm https://nekohub.holilihu.online/install.ps1 | iex',
+  unix: 'curl -fsSL https://nekohub.holilihu.online/install.sh | sh',
+} as const;
+
+function detectDefaultOsTab(): 'win' | 'unix' {
+  if (typeof navigator === 'undefined') return 'win';
+  const ua = (navigator.userAgent || '').toLowerCase();
+  const plat = (navigator.platform || '').toLowerCase();
+  if (plat.includes('mac') || ua.includes('mac os') || plat.includes('linux') || ua.includes('linux')) {
+    return 'unix';
+  }
+  return 'win';
+}
 
 export function FleetModal({
   open,
@@ -77,7 +90,9 @@ export function FleetModal({
   const [addDeviceMode, setAddDeviceMode] = useState<'new' | 'existing'>('new');
   const [cloudDevices, setCloudDevices] = useState<CloudRelayDevice[]>([]);
   const [cloudSetupKey, setCloudSetupKey] = useState<CloudSetupKeyBundle | null>(null);
-  const [cloudOsTab, setCloudOsTab] = useState<'win' | 'unix'>('win');
+  const [mintingCloudKey, setMintingCloudKey] = useState(false);
+  const [cloudOsTab, setCloudOsTab] = useState<'win' | 'unix'>(() => detectDefaultOsTab());
+  const [peerOsTab, setPeerOsTab] = useState<'win' | 'unix'>(() => detectDefaultOsTab());
   const cloudMode = isCloudRelayMode();
   const currentCloudId = getCurrentCloudDeviceId();
   const [loading, setLoading] = useState(false);
@@ -567,9 +582,15 @@ export function FleetModal({
         </div>
 
         {/* Tabs */}
-        <div className="flex items-center gap-1 border-b border-[var(--border-subtle)] px-4 sm:px-5 py-2">
+        <div
+          role="tablist"
+          aria-label={m.fleet.title}
+          className="flex items-center gap-1 border-b border-[var(--border-subtle)] px-4 sm:px-5 py-2"
+        >
           <button
             type="button"
+            role="tab"
+            aria-selected={tab === 'nodes'}
             data-fleet-tab="nodes"
             onClick={() => setTab('nodes')}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-medium transition-colors ${
@@ -588,6 +609,8 @@ export function FleetModal({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={tab === 'accounts'}
             data-fleet-tab="accounts"
             onClick={() => setTab('accounts')}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-medium transition-colors ${
@@ -705,28 +728,55 @@ export function FleetModal({
                           ? 'Dán 1 lệnh này trên máy tính mới — tự cài & tự nối vào tài khoản Cloud'
                           : 'Run this 1 command on your new computer — installs & pairs automatically'}
                       </span>
-                      <div className="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[11px] font-medium">
+                      <div className="flex items-center gap-1.5">
+                        <div
+                          role="tablist"
+                          aria-label={locale === 'vi' ? 'Chọn hệ điều hành' : 'Choose OS'}
+                          className="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[11px] font-medium"
+                        >
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={cloudOsTab === 'win'}
+                            onClick={() => setCloudOsTab('win')}
+                            className={`rounded-md px-2 py-0.5 ${
+                              cloudOsTab === 'win'
+                                ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                                : 'text-[var(--ink-muted)]'
+                            }`}
+                          >
+                            Windows
+                          </button>
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={cloudOsTab === 'unix'}
+                            onClick={() => setCloudOsTab('unix')}
+                            className={`rounded-md px-2 py-0.5 ${
+                              cloudOsTab === 'unix'
+                                ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                                : 'text-[var(--ink-muted)]'
+                            }`}
+                          >
+                            macOS / Linux
+                          </button>
+                        </div>
                         <button
                           type="button"
-                          onClick={() => setCloudOsTab('win')}
-                          className={`rounded-md px-2 py-0.5 ${
-                            cloudOsTab === 'win'
-                              ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
-                              : 'text-[var(--ink-muted)]'
-                          }`}
+                          disabled={mintingCloudKey}
+                          onClick={() => {
+                            setMintingCloudKey(true);
+                            void mintCloudSetupKey()
+                              .then((k) => {
+                                if (k) setCloudSetupKey(k);
+                              })
+                              .finally(() => setMintingCloudKey(false));
+                          }}
+                          title={locale === 'vi' ? 'Tạo lệnh một lần mới' : 'Generate fresh one-time command'}
+                          className="gh-pressable inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] disabled:opacity-45"
                         >
-                          Windows
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setCloudOsTab('unix')}
-                          className={`rounded-md px-2 py-0.5 ${
-                            cloudOsTab === 'unix'
-                              ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
-                              : 'text-[var(--ink-muted)]'
-                          }`}
-                        >
-                          macOS / Linux
+                          <RefreshCw className={`h-3 w-3 ${mintingCloudKey ? 'animate-spin' : ''}`} />
+                          <span>{locale === 'vi' ? 'Tạo mới' : 'Renew'}</span>
                         </button>
                       </div>
                     </div>
@@ -772,9 +822,15 @@ export function FleetModal({
                           ? 'Điều khiển chung nhiều máy từ một màn hình'
                           : 'Control multiple computers from one screen'}
                       </span>
-                      <div className="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[11px] font-medium">
+                      <div
+                        role="tablist"
+                        aria-label={m.fleet.addPeerTitle}
+                        className="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[11px] font-medium"
+                      >
                         <button
                           type="button"
+                          role="tab"
+                          aria-selected={addDeviceMode === 'new'}
                           data-add-device-mode="new"
                           onClick={() => setAddDeviceMode('new')}
                           className={`rounded-md px-2 py-0.5 transition-colors ${
@@ -787,6 +843,8 @@ export function FleetModal({
                         </button>
                         <button
                           type="button"
+                          role="tab"
+                          aria-selected={addDeviceMode === 'existing'}
                           data-add-device-mode="existing"
                           onClick={() => setAddDeviceMode('existing')}
                           className={`rounded-md px-2 py-0.5 transition-colors ${
@@ -800,28 +858,62 @@ export function FleetModal({
                       </div>
                     </div>
 
-                    {/* Step 1 (shown in 'new' mode): 1-Line PowerShell Installer */}
+                    {/* Step 1 (shown in 'new' mode): Branded 1-Line Auto-Installer (Windows + macOS/Linux) */}
                     {addDeviceMode === 'new' && (
                       <div className="space-y-1.5">
-                        <div className="flex items-center gap-2 text-[12px] font-medium text-[var(--ink-primary)]">
-                          <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--bg-active)] font-mono text-[10.5px] font-semibold text-[var(--ink-primary)]">
-                            1
-                          </span>
-                          <Terminal className="h-3.5 w-3.5 shrink-0 opacity-75" />
-                          <span>{m.fleet.twoLaptopTitle}</span>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-[12px] font-medium text-[var(--ink-primary)]">
+                            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--bg-active)] font-mono text-[10.5px] font-semibold text-[var(--ink-primary)]">
+                              1
+                            </span>
+                            <Terminal className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                            <span>{m.fleet.twoLaptopTitle}</span>
+                          </div>
+                          <div
+                            role="tablist"
+                            aria-label={locale === 'vi' ? 'Hệ điều hành máy mới' : 'New machine OS'}
+                            className="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[10.5px] font-medium"
+                          >
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={peerOsTab === 'win'}
+                              onClick={() => setPeerOsTab('win')}
+                              className={`rounded-md px-2 py-0.5 ${
+                                peerOsTab === 'win'
+                                  ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                                  : 'text-[var(--ink-muted)]'
+                              }`}
+                            >
+                              Windows
+                            </button>
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={peerOsTab === 'unix'}
+                              onClick={() => setPeerOsTab('unix')}
+                              className={`rounded-md px-2 py-0.5 ${
+                                peerOsTab === 'unix'
+                                  ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                                  : 'text-[var(--ink-muted)]'
+                              }`}
+                            >
+                              macOS / Linux
+                            </button>
+                          </div>
                         </div>
                         <p className="pl-7 text-[11.5px] leading-relaxed text-[var(--ink-muted)]">
                           {m.fleet.twoLaptopDesc}
                         </p>
                         <div className="ml-7 flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2">
                           <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[11px] text-[var(--ink-secondary)]">
-                            {PEER_INSTALL_CMD}
+                            {PEER_INSTALL_CMDS[peerOsTab]}
                           </code>
                           <button
                             type="button"
                             data-copy-peer-install
                             onClick={() => {
-                              void copyTextUniversal(PEER_INSTALL_CMD);
+                              void copyTextUniversal(PEER_INSTALL_CMDS[peerOsTab]);
                               setCopiedPeerCmd(true);
                               window.setTimeout(() => setCopiedPeerCmd(false), 1600);
                             }}
@@ -861,19 +953,44 @@ export function FleetModal({
                       )}
                       <div className={addDeviceMode === 'new' ? 'pl-7 space-y-2' : 'space-y-2'}>
                         <div className="flex flex-col sm:flex-row gap-2">
-                          <input
-                            type="text"
-                            value={pairUrl}
-                            onChange={(e) => {
-                              const v = e.target.value;
-                              setPairUrl(v);
-                              if (/^https?:\/\/.+#token=\S+/i.test(v.trim())) {
-                                void handleTestPeer(v.trim());
-                              }
-                            }}
-                            placeholder={m.fleet.pairUrlPlaceholder}
-                            className="min-w-0 flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
-                          />
+                          <div className="relative min-w-0 flex-1">
+                            <input
+                              type="url"
+                              name="pairUrl"
+                              spellCheck={false}
+                              autoCapitalize="none"
+                              enterKeyHint="done"
+                              aria-label={m.fleet.pairUrlPlaceholder}
+                              value={pairUrl}
+                              onChange={(e) => {
+                                const v = e.target.value;
+                                setPairUrl(v);
+                                if (/^https?:\/\/.+#token=\S+/i.test(v.trim())) {
+                                  void handleTestPeer(v.trim());
+                                }
+                              }}
+                              placeholder={m.fleet.pairUrlPlaceholder}
+                              className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 py-2 pr-14 font-mono text-[16px] sm:text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--border-focus)]"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void navigator.clipboard?.readText().then((raw) => {
+                                  const cleaned = raw.trim();
+                                  if (!cleaned) return;
+                                  setPairUrl(cleaned);
+                                  if (/^https?:\/\/.+#token=\S+/i.test(cleaned)) {
+                                    void handleTestPeer(cleaned);
+                                  }
+                                });
+                              }}
+                              title={m.pairing.pasteBtn}
+                              className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium text-[var(--link)] hover:bg-[var(--bg-hover)]"
+                            >
+                              <ClipboardPaste className="h-3 w-3" />
+                              <span>{m.pairing.pasteBtn}</span>
+                            </button>
+                          </div>
                           <button
                             type="submit"
                             disabled={!pairUrl.trim() || addingPeer}

@@ -179,6 +179,31 @@ export function renderPortalHtml(origin: string, prefillCode = '', scriptNonce =
       transition: color .15s, border-color .15s, background .15s;
     }
     .icon-btn:hover { color: var(--ink); border-color: var(--border-strong); background: var(--elev2); }
+    .lang-switch {
+      display: inline-flex;
+      align-items: center;
+      background: var(--elev);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 2px;
+      height: 34px;
+    }
+    .lang-switch button {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 0 8px;
+      height: 28px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background .15s, color .15s;
+    }
+    .lang-switch button[aria-pressed="true"] {
+      background: var(--elev2);
+      color: var(--ink);
+    }
     .card {
       background: var(--elev);
       border: 1px solid var(--border);
@@ -544,6 +569,10 @@ export function renderPortalHtml(origin: string, prefillCode = '', scriptNonce =
         <span class="badge">Cloud</span>
       </div>
       <div class="top-right">
+        <div class="lang-switch" role="group" aria-label="Ngôn ngữ / Language">
+          <button id="langVi" type="button" aria-pressed="true">VI</button>
+          <button id="langEn" type="button" aria-pressed="false">EN</button>
+        </div>
         <button class="icon-btn" id="btnTheme" type="button" aria-label="Chuyển giao diện sáng / tối" title="Chuyển giao diện sáng / tối">
           <svg id="iconSun" class="hidden" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
           <svg id="iconMoon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
@@ -648,7 +677,7 @@ export function renderPortalHtml(origin: string, prefillCode = '', scriptNonce =
               </span>
               <span class="dl-meta">
                 <span class="dl-title-row"><strong>Windows (x64)</strong><span class="dl-rec-tag hidden">Máy này</span></span>
-                <span class="dl-sub">nekohub.exe · Tự chạy nền</span>
+                <span class="dl-sub" data-i18n-sub="win">nekohub.exe · Tự chạy nền</span>
               </span>
             </a>
             <a class="dl-btn" data-os="mac" href="/dl/macos">
@@ -675,7 +704,7 @@ export function renderPortalHtml(origin: string, prefillCode = '', scriptNonce =
               </span>
               <span class="dl-meta">
                 <span class="dl-title-row"><strong>iPhone (App Native)</strong><span class="dl-rec-tag hidden">Máy này</span></span>
-                <span class="dl-sub">Tự cài qua USB từ PC · .ipa</span>
+                <span class="dl-sub" data-i18n-sub="ios">Tự cài qua USB từ PC · .ipa</span>
               </span>
             </a>
           </div>
@@ -772,6 +801,140 @@ export function renderPortalHtml(origin: string, prefillCode = '', scriptNonce =
     };
 
     const $ = (id) => document.getElementById(id);
+    const I18N = {
+      vi: {
+        title: "NekoHub — Điều khiển AI đa máy tính",
+        themeLabel: "Chuyển giao diện sáng / tối",
+        logout: "Đăng xuất",
+        authHeading: "Điều khiển AI trên máy tính từ mọi nơi",
+        authSub: "Dùng chung Antigravity, Claude Code, Codex, OpenCode & Neko Core trên máy tính của bạn ngay từ điện thoại.",
+        trust1: "Zero-Trust E2E",
+        trust2: "Code & AI chạy 100% cục bộ",
+        trust3: "Cài 1 dòng lệnh",
+        tabLogin: "Đăng nhập",
+        tabReg: "Tạo tài khoản",
+        lblName: "Tên hiển thị",
+        optHint: "Tùy chọn",
+        phName: "VD: Hùng",
+        lblEmail: "Email",
+        phEmail: "ban@example.com",
+        lblPw: "Mật khẩu",
+        pwMin: "Tối thiểu 8 ký tự",
+        pwStrong: (n) => "Đủ mạnh ✓ (" + n + " ký tự)",
+        showPw: "Hiện mật khẩu",
+        hidePw: "Ẩn mật khẩu",
+        submitLogin: "Đăng nhập",
+        submitReg: "Tạo tài khoản & Bắt đầu",
+        dlHeading: "Cài tự động NekoHub (1 dòng lệnh)",
+        dlSub: "Tự tải phiên bản mới nhất, tự đăng ký chạy nền khi khởi động máy và mở ngay trên trình duyệt:",
+        dlWinSub: "nekohub.exe · Tự chạy nền",
+        dlIosSub: "Tự cài qua USB từ PC · .ipa",
+        recFor: (os) => "Đề xuất cho " + os,
+        thisDevice: "Máy này",
+        copyCmd: "Chép lệnh",
+        copied: "Đã chép ✓",
+        copiedAnnounce: "Đã sao chép lệnh vào bộ nhớ tạm.",
+        devicesHeading: "Máy tính của bạn",
+        refresh: "Làm mới",
+        autoPairHeading: "Cài & Kết nối máy tính mới",
+        newKey: "Tạo lệnh mới",
+        autoPairSub: "Dán đúng 1 dòng lệnh dưới đây lên máy tính — hệ thống tự tải nekohub, tự cài chạy nền cùng hệ điều hành và xuất hiện ở danh sách trên sau ~10 giây:",
+        manualSummary: "Hoặc tải tệp trực tiếp / nhập mã 6 ký tự (NEKO-XXXXXX) ▾",
+        pairCodeLbl: "Mã ghép nối 6 ký tự",
+        pairSubmit: "Xác nhận mã",
+        iosHeading: "Cài App iPhone (Native iOS)",
+        iosDownload: "Tải .ipa",
+        iosSub: "Ứng dụng iOS đầy đủ (không cần App Store, miễn phí $0, tự ký bằng Apple ID của bạn ngay từ NekoHub trên máy tính):",
+        foot: "NekoHub · Zero-Trust Relay · Mã nguồn & AI chạy 100% cục bộ trên máy bạn",
+        errEmail: "Vui lòng nhập địa chỉ email hợp lệ.",
+        errPw: "Mật khẩu cần tối thiểu 8 ký tự.",
+        errAuth: "Không thể đăng nhập. Kiểm tra lại email và mật khẩu.",
+        errNet: "Mất kết nối mạng. Vui lòng thử lại.",
+        validFor: (mm, ss) => "Hiệu lực " + mm + ":" + ss,
+        keyExpired: "Lệnh đã hết hạn · Bấm Tạo lệnh mới",
+        onlineCount: (on, tot) => on + "/" + tot + " trực tuyến",
+        online: "Trực tuyến",
+        offline: "Ngoại tuyến",
+        openHub: "Mở NekoHub →",
+        rename: "Đổi tên",
+        remove: "Gỡ",
+        save: "Lưu",
+        cancel: "Hủy",
+        confirmRemove: "Xác nhận gỡ",
+        confirmRemoveMsg: (name) => 'Gỡ "' + name + '" khỏi tài khoản này?',
+        waitTitle: "Đang tự động chờ máy tính đầu tiên kết nối…",
+        wait1: "Bấm Chép lệnh ở thẻ cài đặt bên dưới.",
+        wait2: "Mở PowerShell (Windows) hoặc Terminal (macOS/Linux) trên máy tính và dán lệnh.",
+        wait3: "Máy tính sẽ tự động xuất hiện ngay tại đây sau khoảng 10 giây — không cần nhập mã.",
+      },
+      en: {
+        title: "NekoHub — Multi-Computer AI Control",
+        themeLabel: "Toggle light / dark theme",
+        logout: "Sign out",
+        authHeading: "Control AI on your computers from anywhere",
+        authSub: "Use Antigravity, Claude Code, Codex, OpenCode & Neko Core on your own machines directly from your phone.",
+        trust1: "Zero-Trust E2E",
+        trust2: "Code & AI run 100% locally",
+        trust3: "1-Line auto-install",
+        tabLogin: "Sign in",
+        tabReg: "Create account",
+        lblName: "Display name",
+        optHint: "Optional",
+        phName: "e.g. Alex",
+        lblEmail: "Email",
+        phEmail: "you@example.com",
+        lblPw: "Password",
+        pwMin: "At least 8 characters",
+        pwStrong: (n) => "Looks good ✓ (" + n + " chars)",
+        showPw: "Show password",
+        hidePw: "Hide password",
+        submitLogin: "Sign in",
+        submitReg: "Create account & Start",
+        dlHeading: "Auto-install NekoHub (1-line command)",
+        dlSub: "Downloads the latest binary, registers background auto-start on boot, and opens right in your browser:",
+        dlWinSub: "nekohub.exe · Background auto-start",
+        dlIosSub: "Auto-install via USB from PC · .ipa",
+        recFor: (os) => "Recommended for " + os,
+        thisDevice: "This device",
+        copyCmd: "Copy command",
+        copied: "Copied ✓",
+        copiedAnnounce: "Command copied to clipboard.",
+        devicesHeading: "Your computers",
+        refresh: "Refresh",
+        autoPairHeading: "Install & Pair a new computer",
+        newKey: "New command",
+        autoPairSub: "Paste this single command on your computer — it installs nekohub, enables background startup, and appears above in ~10 seconds:",
+        manualSummary: "Or download binary directly / enter 6-char code (NEKO-XXXXXX) ▾",
+        pairCodeLbl: "6-character pairing code",
+        pairSubmit: "Approve code",
+        iosHeading: "Install iPhone App (Native iOS)",
+        iosDownload: "Download .ipa",
+        iosSub: "Full native iOS app (no App Store required, $0 free, signed directly with your Apple ID from NekoHub on PC):",
+        foot: "NekoHub · Zero-Trust Relay · Source code & AI run 100% locally on your machines",
+        errEmail: "Please enter a valid email address.",
+        errPw: "Password must be at least 8 characters.",
+        errAuth: "Sign in failed. Please check your email and password.",
+        errNet: "Network error. Please try again.",
+        validFor: (mm, ss) => "Valid " + mm + ":" + ss,
+        keyExpired: "Expired · Click New command",
+        onlineCount: (on, tot) => on + "/" + tot + " online",
+        online: "Online",
+        offline: "Offline",
+        openHub: "Open NekoHub →",
+        rename: "Rename",
+        remove: "Remove",
+        save: "Save",
+        cancel: "Cancel",
+        confirmRemove: "Confirm remove",
+        confirmRemoveMsg: (name) => 'Remove "' + name + '" from this account?',
+        waitTitle: "Waiting for your first computer to connect…",
+        wait1: "Click Copy command in the installer card below.",
+        wait2: "Open PowerShell (Windows) or Terminal (macOS/Linux) on your computer and paste it.",
+        wait3: "Your computer will appear here automatically in ~10 seconds — no code needed.",
+      },
+    };
+    let lang = "vi";
+    const t = () => I18N[lang] || I18N.vi;
     let authMode = "login";
     let osMode = "win";
     let pubOsMode = "win";
@@ -842,14 +1005,86 @@ export function renderPortalHtml(origin: string, prefillCode = '', scriptNonce =
       inactiveBtn.setAttribute("aria-selected", "false");
     }
 
+    function applyLang(nextLang) {
+      lang = nextLang === "en" ? "en" : "vi";
+      const s = t();
+      document.documentElement.lang = lang;
+      document.title = s.title;
+      $("langVi").setAttribute("aria-pressed", String(lang === "vi"));
+      $("langEn").setAttribute("aria-pressed", String(lang === "en"));
+      $("btnTheme").setAttribute("aria-label", s.themeLabel);
+      $("btnTheme").setAttribute("title", s.themeLabel);
+      $("btnLogout").textContent = s.logout;
+      $("authHeading").textContent = s.authHeading;
+      const authSub = document.querySelector("#authView section.card p.sub");
+      if (authSub) authSub.textContent = s.authSub;
+      const pills = document.querySelectorAll(".trust-pill");
+      const pillTexts = [s.trust1, s.trust2, s.trust3];
+      pills.forEach((p, idx) => {
+        const svg = p.querySelector("svg");
+        p.textContent = "";
+        if (svg) p.appendChild(svg);
+        p.appendChild(document.createTextNode(" " + (pillTexts[idx] || "")));
+      });
+      $("tabLogin").textContent = s.tabLogin;
+      $("tabReg").textContent = s.tabReg;
+      const nameLbl = document.querySelector('label[for="displayName"]');
+      if (nameLbl) nameLbl.textContent = s.lblName;
+      const optHint = document.querySelector("#nameField .field-hint");
+      if (optHint) optHint.textContent = s.optHint;
+      $("displayName").placeholder = s.phName;
+      const emailLbl = document.querySelector('label[for="email"]');
+      if (emailLbl) emailLbl.textContent = s.lblEmail;
+      $("email").placeholder = s.phEmail;
+      const pwLbl = document.querySelector('label[for="password"]');
+      if (pwLbl) pwLbl.textContent = s.lblPw;
+      $("authSubmitText").textContent = authMode === "register" ? s.submitReg : s.submitLogin;
+      $("dlHeading").textContent = s.dlHeading;
+      const dlSub = document.querySelector('section[aria-labelledby="dlHeading"] p.sub');
+      if (dlSub) dlSub.textContent = s.dlSub;
+      if ($("pubOsBadge")) $("pubOsBadge").textContent = s.recFor(osNameMap[detectedPlatform] || (lang === "en" ? "your device" : "máy bạn"));
+      document.querySelectorAll(".dl-rec-tag").forEach((el) => { el.textContent = s.thisDevice; });
+      const winSubEl = document.querySelector('[data-i18n-sub="win"]');
+      if (winSubEl) winSubEl.textContent = s.dlWinSub;
+      const iosSubEl = document.querySelector('[data-i18n-sub="ios"]');
+      if (iosSubEl) iosSubEl.textContent = s.dlIosSub;
+      $("btnCopyPub").textContent = s.copyCmd;
+      $("devicesHeading").textContent = s.devicesHeading;
+      $("btnRefresh").textContent = s.refresh;
+      $("autoPairHeading").textContent = s.autoPairHeading;
+      $("btnNewKey").textContent = s.newKey;
+      const apSub = document.querySelector('section[aria-labelledby="autoPairHeading"] p.sub');
+      if (apSub) apSub.textContent = s.autoPairSub;
+      $("btnCopyAuto").textContent = s.copyCmd;
+      const sumEl = document.querySelector("details.subtle summary");
+      if (sumEl) sumEl.textContent = s.manualSummary;
+      const pairLbl = document.querySelector('label[for="pairCode"]');
+      if (pairLbl) pairLbl.textContent = s.pairCodeLbl;
+      $("pairSubmit").textContent = s.pairSubmit;
+      $("iosGuideHeading").textContent = s.iosHeading;
+      const iosDl = document.querySelector('section[aria-labelledby="iosGuideHeading"] a.btn');
+      if (iosDl) iosDl.textContent = s.iosDownload;
+      const iosSub = document.querySelector('section[aria-labelledby="iosGuideHeading"] p.sub');
+      if (iosSub) iosSub.textContent = s.iosSub;
+      const footEl = document.querySelector("footer.foot");
+      if (footEl) footEl.textContent = s.foot;
+      updatePwHint();
+      updateCountdownBadge();
+      try { localStorage.setItem("nekohub_portal_lang", lang); } catch {}
+    }
+
+    $("langVi").addEventListener("click", () => { applyLang("vi"); if (!$("dashView").classList.contains("hidden")) loadDevices(false); });
+    $("langEn").addEventListener("click", () => { applyLang("en"); if (!$("dashView").classList.contains("hidden")) loadDevices(false); });
+
     function updatePwHint() {
       const len = $("password").value.length;
       const hint = $("pwHint");
+      const s = t();
       if (authMode === "register" && len >= 8) {
-        hint.textContent = "Đủ mạnh ✓ (" + len + " ký tự)";
+        hint.textContent = s.pwStrong(len);
         hint.classList.add("ok-hint");
       } else {
-        hint.textContent = "Tối thiểu 8 ký tự";
+        hint.textContent = s.pwMin;
         hint.classList.remove("ok-hint");
       }
     }
@@ -857,9 +1092,10 @@ export function renderPortalHtml(origin: string, prefillCode = '', scriptNonce =
     function setAuthMode(mode) {
       authMode = mode;
       const isReg = mode === "register";
+      const s = t();
       setTabState(isReg ? $("tabReg") : $("tabLogin"), isReg ? $("tabLogin") : $("tabReg"));
       $("nameField").classList.toggle("hidden", !isReg);
-      $("authSubmitText").textContent = isReg ? "Tạo tài khoản & Bắt đầu" : "Đăng nhập";
+      $("authSubmitText").textContent = isReg ? s.submitReg : s.submitLogin;
       $("authForm").setAttribute("action", isReg ? "/api/relay/auth/register" : "/api/relay/auth/login");
       $("password").setAttribute("autocomplete", isReg ? "new-password" : "current-password");
       showAlert($("authErr"), "");
@@ -876,7 +1112,7 @@ export function renderPortalHtml(origin: string, prefillCode = '', scriptNonce =
       const showing = pw.type === "text";
       pw.type = showing ? "password" : "text";
       $("togglePw").setAttribute("aria-pressed", String(!showing));
-      const label = showing ? "Hiện mật khẩu" : "Ẩn mật khẩu";
+      const label = showing ? t().showPw : t().hidePw;
       $("togglePw").setAttribute("aria-label", label);
       $("togglePw").setAttribute("title", label);
       $("pwEye").classList.toggle("hidden", !showing);
@@ -917,13 +1153,13 @@ export function renderPortalHtml(origin: string, prefillCode = '', scriptNonce =
         document.execCommand("copy");
         ta.remove();
       }
-      btn.textContent = "Đã chép ✓";
-      announce("Đã sao chép lệnh vào bộ nhớ tạm.");
-      setTimeout(() => { btn.textContent = defaultLabel; }, 1600);
+      btn.textContent = t().copied;
+      announce(t().copiedAnnounce);
+      setTimeout(() => { btn.textContent = t().copyCmd; }, 1600);
     }
 
     $("btnCopyPub").addEventListener("click", () => {
-      copyWithFeedback($("pubCmd").textContent, $("btnCopyPub"), "Chép lệnh");
+      copyWithFeedback($("pubCmd").textContent, $("btnCopyPub"), t().copyCmd);
     });
 
     function renderSetupCmd() {
@@ -947,13 +1183,13 @@ export function renderPortalHtml(origin: string, prefillCode = '', scriptNonce =
       const leftSec = Math.max(0, Math.floor((setupKeyExpiresAt - Date.now()) / 1000));
       el.classList.remove("hidden", "badge-ok", "badge-warn", "badge-err");
       if (leftSec === 0) {
-        el.textContent = "Lệnh đã hết hạn · Bấm Tạo lệnh mới";
+        el.textContent = t().keyExpired;
         el.classList.add("badge-err");
         return;
       }
       const mm = String(Math.floor(leftSec / 60)).padStart(2, "0");
       const ss = String(leftSec % 60).padStart(2, "0");
-      el.textContent = "Hiệu lực " + mm + ":" + ss;
+      el.textContent = t().validFor(mm, ss);
       el.classList.add(leftSec <= 120 ? "badge-warn" : "badge-ok");
     }
 
@@ -984,7 +1220,7 @@ export function renderPortalHtml(origin: string, prefillCode = '', scriptNonce =
 
     $("btnNewKey").addEventListener("click", mintSetupKey);
     $("btnCopyAuto").addEventListener("click", () => {
-      copyWithFeedback($("autoPairCmd").textContent, $("btnCopyAuto"), "Chép lệnh");
+      copyWithFeedback($("autoPairCmd").textContent, $("btnCopyAuto"), t().copyCmd);
     });
 
     $("authForm").addEventListener("submit", async (e) => {
@@ -997,13 +1233,13 @@ export function renderPortalHtml(origin: string, prefillCode = '', scriptNonce =
 
       if (!email || !emailEl.checkValidity()) {
         emailEl.setAttribute("aria-invalid", "true");
-        showAlert($("authErr"), "Vui lòng nhập địa chỉ email hợp lệ.");
+        showAlert($("authErr"), t().errEmail);
         emailEl.focus();
         return;
       }
       if (pw.length < 8) {
         pwEl.setAttribute("aria-invalid", "true");
-        showAlert($("authErr"), "Mật khẩu cần tối thiểu 8 ký tự.");
+        showAlert($("authErr"), t().errPw);
         pwEl.focus();
         return;
       }
@@ -1023,14 +1259,14 @@ export function renderPortalHtml(origin: string, prefillCode = '', scriptNonce =
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-          showAlert($("authErr"), data.error || "Không thể đăng nhập. Kiểm tra lại email và mật khẩu.");
+          showAlert($("authErr"), data.error || t().errAuth);
           pwEl.focus();
           return;
         }
         pwEl.value = "";
         await boot();
       } catch {
-        showAlert($("authErr"), "Mất kết nối mạng. Vui lòng thử lại.");
+        showAlert($("authErr"), t().errNet);
       } finally {
         $("authSubmit").disabled = false;
         $("authSpinner").classList.add("hidden");
@@ -1081,8 +1317,9 @@ export function renderPortalHtml(origin: string, prefillCode = '', scriptNonce =
         const devices = Array.isArray(data.devices) ? data.devices : [];
         const onlineCount = devices.filter((d) => d.online).length;
         const badge = $("onlineBadge");
+        const s = t();
         if (devices.length > 0) {
-          badge.textContent = onlineCount + "/" + devices.length + " trực tuyến";
+          badge.textContent = s.onlineCount(onlineCount, devices.length);
           badge.classList.remove("hidden", "badge-ok");
           if (onlineCount > 0) badge.classList.add("badge-ok");
         } else {
@@ -1096,11 +1333,11 @@ export function renderPortalHtml(origin: string, prefillCode = '', scriptNonce =
           knownDeviceIds = new Set();
           list.innerHTML =
             '<div class="wait-box">' +
-              '<div class="wait-head"><span class="dot pulse" aria-hidden="true"></span><span>Đang tự động chờ máy tính đầu tiên kết nối…</span></div>' +
+              '<div class="wait-head"><span class="dot pulse" aria-hidden="true"></span><span>' + s.waitTitle + '</span></div>' +
               '<ol class="steps">' +
-                '<li>Bấm <strong>Chép lệnh</strong> ở thẻ cài đặt bên dưới.</li>' +
-                '<li>Mở <strong>PowerShell</strong> (Windows) hoặc <strong>Terminal</strong> (macOS/Linux) trên máy tính và dán lệnh.</li>' +
-                '<li>Máy tính sẽ tự động xuất hiện ngay tại đây sau khoảng 10 giây — không cần nhập mã.</li>' +
+                '<li>' + s.wait1 + '</li>' +
+                '<li>' + s.wait2 + '</li>' +
+                '<li>' + s.wait3 + '</li>' +
               '</ol>' +
             '</div>';
           return;
@@ -1132,7 +1369,7 @@ export function renderPortalHtml(origin: string, prefillCode = '', scriptNonce =
 
           const meta = document.createElement("div");
           meta.className = "dev-meta";
-          meta.textContent = (d.online ? "Trực tuyến" : "Ngoại tuyến") + " · " + d.os + " (" + d.arch + ") · v" + d.version;
+          meta.textContent = (d.online ? s.online : s.offline) + " · " + d.os + " (" + d.arch + ") · v" + d.version;
           left.append(title, meta);
 
           const actions = document.createElement("div");
@@ -1142,14 +1379,14 @@ export function renderPortalHtml(origin: string, prefillCode = '', scriptNonce =
             const openLink = document.createElement("a");
             openLink.className = "btn btn-primary btn-sm";
             openLink.href = "/d/" + encodeURIComponent(d.id) + "/";
-            openLink.textContent = "Mở NekoHub →";
+            openLink.textContent = s.openHub;
             actions.appendChild(openLink);
           }
 
           const renameBtn = document.createElement("button");
           renameBtn.type = "button";
           renameBtn.className = "btn btn-ghost";
-          renameBtn.textContent = "Đổi tên";
+          renameBtn.textContent = s.rename;
           renameBtn.addEventListener("click", () => {
             activeConfirmDeleteId = null;
             activeEditId = activeEditId === d.id ? null : d.id;
@@ -1160,7 +1397,7 @@ export function renderPortalHtml(origin: string, prefillCode = '', scriptNonce =
           const delBtn = document.createElement("button");
           delBtn.type = "button";
           delBtn.className = "btn btn-danger";
-          delBtn.textContent = "Gỡ";
+          delBtn.textContent = s.remove;
           delBtn.addEventListener("click", () => {
             activeEditId = null;
             activeConfirmDeleteId = activeConfirmDeleteId === d.id ? null : d.id;
@@ -1183,11 +1420,11 @@ export function renderPortalHtml(origin: string, prefillCode = '', scriptNonce =
             const saveBtn = document.createElement("button");
             saveBtn.type = "submit";
             saveBtn.className = "btn btn-primary btn-sm";
-            saveBtn.textContent = "Lưu";
+            saveBtn.textContent = s.save;
             const cancelBtn = document.createElement("button");
             cancelBtn.type = "button";
             cancelBtn.className = "btn btn-ghost";
-            cancelBtn.textContent = "Hủy";
+            cancelBtn.textContent = s.cancel;
             cancelBtn.addEventListener("click", () => {
               activeEditId = null;
               loadDevices(true);
@@ -1230,22 +1467,21 @@ export function renderPortalHtml(origin: string, prefillCode = '', scriptNonce =
             box.className = "dev-inline";
             const msg = document.createElement("span");
             msg.className = "dev-inline-msg";
-            msg.textContent = 'Gỡ "' + d.name + '" khỏi tài khoản này?';
+            msg.textContent = s.confirmRemoveMsg(d.name);
             const confirmBtn = document.createElement("button");
             confirmBtn.type = "button";
             confirmBtn.className = "btn btn-danger-solid";
-            confirmBtn.textContent = "Xác nhận gỡ";
+            confirmBtn.textContent = s.confirmRemove;
             confirmBtn.addEventListener("click", async () => {
               confirmBtn.disabled = true;
               await fetch("/api/relay/devices/" + encodeURIComponent(d.id), { method: "DELETE" });
               activeConfirmDeleteId = null;
-              announce("Đã gỡ máy tính " + d.name);
               await loadDevices(true);
             });
             const cancelBtn = document.createElement("button");
             cancelBtn.type = "button";
             cancelBtn.className = "btn btn-ghost";
-            cancelBtn.textContent = "Hủy";
+            cancelBtn.textContent = s.cancel;
             cancelBtn.addEventListener("click", () => {
               activeConfirmDeleteId = null;
               loadDevices(true);
@@ -1289,6 +1525,15 @@ export function renderPortalHtml(origin: string, prefillCode = '', scriptNonce =
       await Promise.all([loadDevices(true), mintSetupKey()]);
       startAutoPoll();
     }
+
+    (() => {
+      let savedLang = "";
+      try { savedLang = localStorage.getItem("nekohub_portal_lang") || ""; } catch {}
+      if (!savedLang) {
+        savedLang = (navigator.language || "vi").toLowerCase().startsWith("en") ? "en" : "vi";
+      }
+      applyLang(savedLang);
+    })();
 
     boot();
   </script>
