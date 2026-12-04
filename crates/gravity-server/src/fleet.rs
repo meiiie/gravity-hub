@@ -463,7 +463,7 @@ pub(crate) async fn api_fleet_test_peer(Json(body): Json<AddPeerNodeBody>) -> Re
                 .into_response(),
                 Err(err) => (
                     StatusCode::BAD_GATEWAY,
-                    Json(json!({ "error": format!("Máy chủ phản hồi không phải GravityHub: {err}") })),
+                    Json(json!({ "error": format!("Máy chủ phản hồi không phải NekoHub: {err}") })),
                 )
                     .into_response(),
             }

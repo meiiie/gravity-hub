@@ -143,7 +143,7 @@ export const Sidebar = memo(function Sidebar({
 
   useEffect(() => {
     updateScrollFades();
-  }, [projects, filterMode, collapsed, updateScrollFades]);
+  }, [projects, filterMode, providerFilter, sidebarQuery, collapsed, updateScrollFades]);
 
   // Keep active session smoothly visible inside the sidebar scroll viewport
   useEffect(() => {
@@ -172,6 +172,8 @@ export const Sidebar = memo(function Sidebar({
       prefetchTimerRef.current = null;
     }
   }, []);
+
+  useEffect(() => () => cancelPrefetch(), [cancelPrefetch]);
 
   const counts = useMemo(() => {
     let total = 0;
@@ -612,7 +614,7 @@ export const Sidebar = memo(function Sidebar({
       {fleetNodes && fleetNodes.length > 1 && onSelectNodeFilter && (
         <div
           data-sidebar-device-filter
-          className="flex items-center gap-1 overflow-x-auto px-2 pb-2 no-scrollbar"
+          className="gh-scroll-fade-x flex items-center gap-1 overflow-x-auto px-2 pb-2 no-scrollbar"
         >
           <button
             type="button"
@@ -658,10 +660,18 @@ export const Sidebar = memo(function Sidebar({
           <div className="relative flex items-center">
             <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--ink-muted)] opacity-75" />
             <input
-              type="text"
+              type="search"
               data-sidebar-filter
               value={sidebarQuery}
               onChange={(e) => setSidebarQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  if (sidebarQuery) setSidebarQuery('');
+                  else e.currentTarget.blur();
+                }
+              }}
               placeholder={m.sidebar.filterInlinePlaceholder}
               className="h-[36px] md:h-[28px] w-full rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/55 pl-8 pr-7 text-[16px] md:text-[12px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]/80 outline-none transition-colors focus:border-[var(--border-focus)] focus:bg-[var(--bg-canvas)]"
             />
@@ -685,6 +695,7 @@ export const Sidebar = memo(function Sidebar({
           data-pin-form
           onSubmit={handlePinSubmit}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (e.key === 'Escape') setShowPinForm(false);
           }}
           className="gh-popover-down mx-2 mb-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/75 p-2 space-y-2"

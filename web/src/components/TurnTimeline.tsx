@@ -147,16 +147,32 @@ const TurnFooter = memo(function TurnFooter({ turn }: { turn: ConversationTurn }
 
 export function LiveApprovalCard({
   approval,
+  isPrimary = true,
   onRespond,
 }: {
   approval: ApprovalRequest;
+  isPrimary?: boolean;
   onRespond: (requestId: string, optionId: string | null, cancelled: boolean) => void;
 }) {
   const { m } = useI18n();
+  const [responded, setResponded] = useState(false);
+
+  const submit = useCallback(
+    (optionId: string | null, cancelled: boolean, haptic: 'medium' | 'warning') => {
+      if (responded) return;
+      setResponded(true);
+      triggerNativeHaptic(haptic);
+      onRespond(approval.requestId, optionId, cancelled);
+    },
+    [responded, approval.requestId, onRespond]
+  );
 
   useEffect(() => {
+    if (!isPrimary || responded) return;
     const primaryOption = approval.options[0];
     const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (document.querySelector('dialog[open]')) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -168,20 +184,22 @@ export function LiveApprovalCard({
       const k = e.key.toLowerCase();
       if (k === 'y' && primaryOption) {
         e.preventDefault();
-        triggerNativeHaptic('medium');
-        onRespond(approval.requestId, primaryOption.optionId, false);
+        submit(primaryOption.optionId, false, 'medium');
       } else if (k === 'n') {
         e.preventDefault();
-        triggerNativeHaptic('warning');
-        onRespond(approval.requestId, null, true);
+        submit(null, true, 'warning');
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [approval.requestId, approval.options, onRespond]);
+  }, [isPrimary, responded, approval.options, submit]);
 
   return (
-    <div className="gh-msg-in rounded-xl border border-[var(--status-approval)]/40 bg-[var(--status-approval-bg)] p-4">
+    <div
+      role="region"
+      aria-label={approval.title}
+      className="gh-msg-in rounded-xl border border-[var(--status-approval)]/40 bg-[var(--status-approval-bg)] p-4"
+    >
       <div className="flex items-start gap-3">
         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--status-approval)]" />
         <div className="min-w-0 flex-1 space-y-2.5">
@@ -198,15 +216,13 @@ export function LiveApprovalCard({
               <button
                 key={opt.optionId}
                 type="button"
-                onClick={() => {
-                  triggerNativeHaptic('medium');
-                  onRespond(approval.requestId, opt.optionId, false);
-                }}
+                disabled={responded}
+                onClick={() => submit(opt.optionId, false, 'medium')}
                 title={opt.warning ?? opt.label}
-                className="gh-pressable inline-flex min-h-[40px] sm:min-h-[30px] items-center gap-1.5 rounded-lg bg-[var(--cta-fill)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--cta-ink)] transition hover:bg-[var(--cta-fill-hover)]"
+                className="gh-pressable inline-flex min-h-[40px] sm:min-h-[30px] items-center gap-1.5 rounded-lg bg-[var(--cta-fill)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--cta-ink)] transition hover:bg-[var(--cta-fill-hover)] disabled:opacity-50"
               >
                 <span>{opt.label}</span>
-                {idx === 0 && (
+                {isPrimary && idx === 0 && (
                   <kbd className="hidden sm:inline-block rounded bg-black/15 px-1 py-0.2 font-mono text-[10px] opacity-80">
                     Y
                   </kbd>
@@ -215,16 +231,16 @@ export function LiveApprovalCard({
             ))}
             <button
               type="button"
-              onClick={() => {
-                triggerNativeHaptic('warning');
-                onRespond(approval.requestId, null, true);
-              }}
-              className="gh-pressable inline-flex min-h-[40px] sm:min-h-[30px] items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-transparent px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--ink-primary)] transition hover:bg-[var(--bg-hover)]"
+              disabled={responded}
+              onClick={() => submit(null, true, 'warning')}
+              className="gh-pressable inline-flex min-h-[40px] sm:min-h-[30px] items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-transparent px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--ink-primary)] transition hover:bg-[var(--bg-hover)] disabled:opacity-50"
             >
               <span>{m.timeline.decline}</span>
-              <kbd className="hidden sm:inline-block rounded border border-[var(--border-subtle)] px-1 py-0.2 font-mono text-[10px] text-[var(--ink-muted)]">
-                N
-              </kbd>
+              {isPrimary && (
+                <kbd className="hidden sm:inline-block rounded border border-[var(--border-subtle)] px-1 py-0.2 font-mono text-[10px] text-[var(--ink-muted)]">
+                  N
+                </kbd>
+              )}
             </button>
           </div>
         </div>
@@ -793,8 +809,13 @@ export const TurnTimeline = memo(function TurnTimeline({
         liveStatusLabel={liveStatusLabel}
       />
 
-      {approvals.map((req) => (
-        <LiveApprovalCard key={req.requestId} approval={req} onRespond={onRespondApproval} />
+      {approvals.map((req, idx) => (
+        <LiveApprovalCard
+          key={req.requestId}
+          approval={req}
+          isPrimary={idx === 0}
+          onRespond={onRespondApproval}
+        />
       ))}
     </div>
   );

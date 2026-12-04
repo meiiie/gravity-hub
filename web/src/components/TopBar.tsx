@@ -294,15 +294,22 @@ export const TopBar = memo(function TopBar({
             type="button"
             onClick={() => setMenuOpen((v) => !v)}
             aria-label={m.topBar.sessionOptions}
+            aria-expanded={menuOpen}
+            aria-haspopup="menu"
             className="inline-flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-md text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
           >
             <MoreVertical className="h-4 w-4" />
           </button>
 
           {menuOpen && (
-            <div className="gh-popover-in absolute right-0 top-full mt-1.5 z-40 w-52 rounded-xl bg-[var(--bg-elevated)] p-1.5 shadow-[var(--shadow-popover)] text-[12.5px]">
+            <div
+              role="menu"
+              aria-label={m.topBar.sessionOptions}
+              className="gh-popover-in absolute right-0 top-full mt-1.5 z-40 w-52 rounded-xl bg-[var(--bg-elevated)] p-1.5 shadow-[var(--shadow-popover)] text-[12.5px]"
+            >
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => {
                   onToggleTheme();
                   setMenuOpen(false);
@@ -319,6 +326,7 @@ export const TopBar = memo(function TopBar({
               {summary?.projectPath && (
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     copyPath();
                     setMenuOpen(false);
@@ -337,6 +345,7 @@ export const TopBar = memo(function TopBar({
               {summary && (
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     onExportMarkdown();
                     setMenuOpen(false);
@@ -350,6 +359,7 @@ export const TopBar = memo(function TopBar({
 
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => {
                   onSync();
                   setMenuOpen(false);
@@ -364,6 +374,7 @@ export const TopBar = memo(function TopBar({
 
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => {
                   onOpenPairModal();
                   setMenuOpen(false);
@@ -376,6 +387,7 @@ export const TopBar = memo(function TopBar({
 
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => {
                   onOpenSettings();
                   setMenuOpen(false);
