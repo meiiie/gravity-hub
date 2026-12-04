@@ -133,6 +133,8 @@ export const vi: Messages = {
     queuedSendNow: 'Gửi ngay lập tức',
     queuedEdit: 'Sửa tin chờ',
     queuedRemove: 'Xóa khỏi hàng đợi',
+    queuedMoveUp: 'Đưa lên trên',
+    queuedMoveDown: 'Đưa xuống dưới',
     queuedImageOnly: '[Ảnh đính kèm]',
     sendTitleEnter: 'Gửi tin nhắn (Enter)',
     sendTitleCtrlEnter: 'Gửi tin nhắn (Ctrl+Enter)',

@@ -161,8 +161,8 @@ export function QueuedMessagesBar({
                             type="button"
                             disabled={idx === 0}
                             onClick={() => onMove(item.id, 'up')}
-                            title="Move up"
-                            aria-label="Move up"
+                            title={m.composer.queuedMoveUp}
+                            aria-label={m.composer.queuedMoveUp}
                             className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-30"
                           >
                             <ArrowUp className="h-3.5 w-3.5" />
@@ -171,8 +171,8 @@ export function QueuedMessagesBar({
                             type="button"
                             disabled={idx === items.length - 1}
                             onClick={() => onMove(item.id, 'down')}
-                            title="Move down"
-                            aria-label="Move down"
+                            title={m.composer.queuedMoveDown}
+                            aria-label={m.composer.queuedMoveDown}
                             className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-30"
                           >
                             <ArrowDown className="h-3.5 w-3.5" />

@@ -255,15 +255,45 @@ pub fn merge_and_cleanup_worktree(
             .output()
             .ok();
         if status.is_some_and(|o| o.status.success() && !o.stdout.is_empty()) {
-            let _ = Command::new("git")
+            let add = Command::new("git")
                 .args(["add", "-A"])
                 .current_dir(worktree_path)
-                .output();
-            let msg = format!("gravity-hub: {commit_title}");
-            let _ = Command::new("git")
+                .output()
+                .map_err(|e| format!("Lỗi chạy git add trong worktree: {e}"))?;
+            if !add.status.success() {
+                let err = String::from_utf8_lossy(&add.stderr).trim().to_string();
+                return Err(format!(
+                    "Không thể stage thay đổi trong worktree (đã giữ nguyên worktree): {err}"
+                ));
+            }
+            let msg = format!("nekohub: {commit_title}");
+            let mut commit = Command::new("git")
                 .args(["commit", "-m", &msg])
                 .current_dir(worktree_path)
-                .output();
+                .output()
+                .map_err(|e| format!("Lỗi chạy git commit trong worktree: {e}"))?;
+            if !commit.status.success() {
+                // Retry once with explicit fallback identity in case global git user.name/email is unset
+                commit = Command::new("git")
+                    .args([
+                        "-c",
+                        "user.name=NekoHub",
+                        "-c",
+                        "user.email=nekohub@local",
+                        "commit",
+                        "-m",
+                        &msg,
+                    ])
+                    .current_dir(worktree_path)
+                    .output()
+                    .map_err(|e| format!("Lỗi chạy git commit dự phòng: {e}"))?;
+            }
+            if !commit.status.success() {
+                let stderr = String::from_utf8_lossy(&commit.stderr).trim().to_string();
+                return Err(format!(
+                    "Không thể commit thay đổi trong worktree (đã dừng merge để không mất dữ liệu): {stderr}"
+                ));
+            }
         }
     }
 

@@ -133,6 +133,8 @@ export const en: Messages = {
     queuedSendNow: 'Send now',
     queuedEdit: 'Edit queued message',
     queuedRemove: 'Remove from queue',
+    queuedMoveUp: 'Move up',
+    queuedMoveDown: 'Move down',
     queuedImageOnly: '[Image attachment]',
     sendTitleEnter: 'Send message (Enter)',
     sendTitleCtrlEnter: 'Send message (Ctrl+Enter)',

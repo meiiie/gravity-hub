@@ -502,6 +502,7 @@ export const Composer = memo(function Composer({
             }}
             onPaste={handlePaste}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
               if (mentionFiles.length > 0) {
                 if (e.key === 'ArrowDown') {
                   e.preventDefault();
@@ -577,7 +578,6 @@ export const Composer = memo(function Composer({
                 }
               }
 
-              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
               const shouldSubmit = enterToSend
                 ? e.key === 'Enter' && !e.shiftKey
                 : e.key === 'Enter' && (e.ctrlKey || e.metaKey);

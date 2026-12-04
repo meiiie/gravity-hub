@@ -137,7 +137,7 @@ struct HubWebView: UIViewRepresentable {
 
             let controller = WKUserContentController()
             let bootstrapJS = """
-            window.__GRAVITYHUB_NATIVE__ = Object.freeze({ platform: 'ios', version: '2.4.0', warmPool: true, brand: 'NekoHub' });
+            window.__GRAVITYHUB_NATIVE__ = Object.freeze({ platform: 'ios', version: '2.4.1', warmPool: true, brand: 'NekoHub' });
             """
             controller.addUserScript(
                 WKUserScript(source: bootstrapJS, injectionTime: .atDocumentStart, forMainFrameOnly: true)

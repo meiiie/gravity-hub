@@ -133,6 +133,8 @@ export interface Messages {
     queuedSendNow: string;
     queuedEdit: string;
     queuedRemove: string;
+    queuedMoveUp: string;
+    queuedMoveDown: string;
     queuedImageOnly: string;
     sendTitleEnter: string;
     sendTitleCtrlEnter: string;
