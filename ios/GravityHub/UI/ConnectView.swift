@@ -16,6 +16,8 @@ struct ConnectView: View {
     @State private var editingHost: HostProfile?
     @State private var editNickname = ""
     @State private var editGroup = ""
+    @State private var renamingCloudDevice: CloudDevice?
+    @State private var cloudDeviceNewName = ""
     @Environment(\.dismiss) private var dismiss
 
     private let obsidianBg = Color(red: 17 / 255, green: 17 / 255, blue: 20 / 255)
@@ -112,6 +114,20 @@ struct ConnectView: View {
             }
             Button("Hủy", role: .cancel) { editingHost = nil }
         }
+        .alert("Đổi tên máy tính Cloud", isPresented: Binding(
+            get: { renamingCloudDevice != nil },
+            set: { if !$0 { renamingCloudDevice = nil } }
+        )) {
+            TextField("Tên máy tính (vd: PC Nhà)", text: $cloudDeviceNewName)
+            Button("Lưu") {
+                if let dev = renamingCloudDevice {
+                    let next = cloudDeviceNewName
+                    Task { await model.renameCloudDevice(dev, newName: next) }
+                }
+                renamingCloudDevice = nil
+            }
+            Button("Hủy", role: .cancel) { renamingCloudDevice = nil }
+        }
     }
 
     private var headerSection: some View {
@@ -179,6 +195,7 @@ struct ConnectView: View {
                     } else {
                         ForEach(Array(model.cloudDevices.enumerated()), id: \.element.id) { index, device in
                             Button {
+                                guard device.online else { return }
                                 model.openCloudDevice(device)
                             } label: {
                                 HStack(spacing: 12) {
@@ -214,8 +231,20 @@ struct ConnectView: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .disabled(!device.online)
                             .opacity(device.online ? 1 : 0.6)
+                            .contextMenu {
+                                Button {
+                                    renamingCloudDevice = device
+                                    cloudDeviceNewName = device.name
+                                } label: {
+                                    Label("Đổi tên máy tính", systemImage: "pencil")
+                                }
+                                Button(role: .destructive) {
+                                    Task { await model.revokeCloudDevice(device) }
+                                } label: {
+                                    Label("Gỡ khỏi tài khoản", systemImage: "trash")
+                                }
+                            }
 
                             if index < model.cloudDevices.count - 1 {
                                 Divider().overlay(borderColor)

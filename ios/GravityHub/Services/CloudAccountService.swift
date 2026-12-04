@@ -149,6 +149,51 @@ enum CloudAccountService {
         _ = try? await session.data(for: req)
     }
 
+    static func renameDevice(
+        origin rawOrigin: String,
+        sessionToken: String,
+        deviceId: String,
+        newName: String
+    ) async throws {
+        guard let base = normalizedOrigin(rawOrigin) else {
+            throw CloudAccountError.invalidOrigin
+        }
+        var req = URLRequest(url: base.appendingPathComponent("api/relay/devices/\(deviceId)"))
+        req.httpMethod = "PATCH"
+        req.setValue("Bearer \(sessionToken)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONEncoder().encode(["name": newName])
+
+        let session = makeSession()
+        defer { session.invalidateAndCancel() }
+        let (data, resp) = try await session.data(for: req)
+        if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            let decoded = try? JSONDecoder().decode(AuthResponse.self, from: data)
+            throw CloudAccountError.serverError(decoded?.error ?? "Không đổi được tên máy (HTTP \(http.statusCode)).")
+        }
+    }
+
+    static func revokeDevice(
+        origin rawOrigin: String,
+        sessionToken: String,
+        deviceId: String
+    ) async throws {
+        guard let base = normalizedOrigin(rawOrigin) else {
+            throw CloudAccountError.invalidOrigin
+        }
+        var req = URLRequest(url: base.appendingPathComponent("api/relay/devices/\(deviceId)"))
+        req.httpMethod = "DELETE"
+        req.setValue("Bearer \(sessionToken)", forHTTPHeaderField: "Authorization")
+
+        let session = makeSession()
+        defer { session.invalidateAndCancel() }
+        let (data, resp) = try await session.data(for: req)
+        if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            let decoded = try? JSONDecoder().decode(AuthResponse.self, from: data)
+            throw CloudAccountError.serverError(decoded?.error ?? "Không gỡ được máy (HTTP \(http.statusCode)).")
+        }
+    }
+
     static func deviceWorkspaceURL(relayOrigin: String, deviceId: String) -> URL? {
         guard let base = normalizedOrigin(relayOrigin) else { return nil }
         return URL(string: "\(base.absoluteString)/d/\(deviceId)/")

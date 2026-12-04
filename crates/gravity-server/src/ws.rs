@@ -86,7 +86,14 @@ async fn handle_ws_socket(socket: WebSocket, state: AppState) {
                             }
                         }
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
-                            warn!("ws client lagged by {skipped} events");
+                            warn!("ws client lagged by {skipped} events; closing so client resyncs cleanly");
+                            let _ = sink
+                                .send(Message::Close(Some(axum::extract::ws::CloseFrame {
+                                    code: 4002,
+                                    reason: "lagged_resync".into(),
+                                })))
+                                .await;
+                            break;
                         }
                         Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                     }
@@ -149,7 +156,11 @@ async fn dispatch_ws_command(
             text,
             images,
         } => {
-            if let Err(err) = state.runtime.send_prompt(&session_id, text, images).await {
+            if let Err(err) = state
+                .runtime
+                .send_or_queue_prompt(&session_id, text, images)
+                .await
+            {
                 send_ws_error(direct_tx, session_id, err.to_string()).await;
             }
         }

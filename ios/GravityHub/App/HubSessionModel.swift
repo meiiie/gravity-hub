@@ -221,6 +221,49 @@ final class HubSessionModel: ObservableObject {
         NotificationService.shared.requestAuthorizationIfNeeded()
     }
 
+    func renameCloudDevice(_ device: CloudDevice, newName: String) async {
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let account = cloudAccount,
+              let token = KeychainStore.loadCloudSessionToken()
+        else { return }
+        do {
+            try await CloudAccountService.renameDevice(
+                origin: account.relayOrigin,
+                sessionToken: token,
+                deviceId: device.id,
+                newName: trimmed
+            )
+            HapticService.fire("success")
+            await refreshCloudDevices()
+        } catch {
+            cloudError = error.localizedDescription
+            HapticService.fire("error")
+        }
+    }
+
+    func revokeCloudDevice(_ device: CloudDevice) async {
+        guard let account = cloudAccount,
+              let token = KeychainStore.loadCloudSessionToken()
+        else { return }
+        do {
+            try await CloudAccountService.revokeDevice(
+                origin: account.relayOrigin,
+                sessionToken: token,
+                deviceId: device.id
+            )
+            if activeCloudDevice?.id == device.id {
+                activeCloudDevice = nil
+                persistState()
+            }
+            HapticService.fire("success")
+            await refreshCloudDevices()
+        } catch {
+            cloudError = error.localizedDescription
+            HapticService.fire("error")
+        }
+    }
+
     func signOutCloud() {
         let origin = cloudAccount?.relayOrigin
         let token = KeychainStore.loadCloudSessionToken()
