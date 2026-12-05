@@ -216,12 +216,12 @@ export function PromptVaultView({
           {m.prompts.noMatch(query)}
         </div>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {filtered.map((item) => (
             <div
               key={item.id}
               data-saved-prompt-card={item.id}
-              className="group flex flex-col justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-code-block)] p-3.5 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-composer)]"
+              className="group flex w-full min-w-0 flex-col justify-between gap-3 overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-code-block)] p-3.5 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-composer)]"
             >
               <div className="space-y-1.5 min-w-0">
                 <div className="flex items-start justify-between gap-2">

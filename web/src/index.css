@@ -1417,3 +1417,9 @@ textarea:is(:autofill, :-webkit-autofill) {
   caret-color: var(--ink-primary);
   border-color: var(--border-focus);
 }
+
+/* Defer layout/paint for below-the-fold catalog cards (76+ skills) while preserving intrinsic height */
+.gh-defer-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 116px;
+}

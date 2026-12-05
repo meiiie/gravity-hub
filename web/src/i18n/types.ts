@@ -426,6 +426,17 @@ export interface Messages {
     };
     filterPlaceholder: string;
     useSkill: string;
+    allSources: string;
+    sourceLabel: (source: string) => string;
+    details: string;
+    collapse: string;
+    copyCommand: string;
+    copyPath: string;
+    showAllTools: (n: number) => string;
+    hooksCount: (n: number) => string;
+    rulesPreview: string;
+    rulesRaw: string;
+    resultsCount: (shown: number, total: number) => string;
     emptySkills: string;
     emptyPlugins: string;
     emptyMcp: string;
