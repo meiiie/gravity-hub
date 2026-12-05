@@ -147,7 +147,7 @@ export function HostStatusFooter({
                     <span>{locale === 'vi' ? 'Máy trong NekoHub Cloud' : 'NekoHub Cloud devices'}</span>
                   </span>
                   <a
-                    href="/"
+                    href="/app"
                     className="inline-flex items-center gap-0.5 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                   >
                     <span>{locale === 'vi' ? 'Cổng' : 'Portal'}</span>

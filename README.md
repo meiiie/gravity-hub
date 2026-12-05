@@ -40,6 +40,21 @@ Measured by `.\target\release\gravity-harness.exe --all` and live Playwright scr
 
 ## Quickstart
 
+### Homepage development (no deployment)
+
+The Vietnamese public homepage lives in `apps/relay/src/home_html.ts` and is served by the existing relay Worker. Its AQUA SPLASH world combines a locally generated turquoise meadow and ivory cat (`aqua-meadow.webp`) with a separate transparent, white spiral galaxy (`aqua-galaxy.webp`). The locally bundled Bricolage Grotesque variable font includes Vietnamese glyphs and its OFL license in `public/home-assets/`. GSAP 3.13 and anime.js 4.1 are bundled locally with esbuild; there are no external font, image, script or CDN requests.
+
+```bash
+pnpm -C apps/relay install --frozen-lockfile
+pnpm -C apps/relay dev
+```
+
+Open `http://localhost:8787` for the homepage and `/app` for the account / computer portal. `/pair?code=…`, legacy `/?code=…`, `/download`, installers, and download routes remain available. Local development uses local Durable Objects, not production accounts. Wrangler builds `client/home_motion.ts` into the ignored `public/home-assets/motion.js` before dev, dry-run or deployment, and watches both `client/` and `src/` so homepage HTML/CSS changes also refresh locally. Static files are served only at matching `/home-assets/` paths, with other paths falling through to the existing Worker (no SPA fallback).
+
+Motion is optional. GSAP owns the tilted galaxy rotation (not the landscape), meadow breeze, entrance choreography, desktop scroll depth, cached-bounds pointer parallax, magnetic buttons and a fixed six-ring pool for click/touch light ripples. Anime.js v4 exclusively owns fourteen drifting light motes. Native IntersectionObservers trigger one-shot reveals and hero visibility; passive scroll events retarget reusable depth tweens without an always-running scroll-plugin frame loop. No canvas, WebGL, per-frame pixel processing, layout animation or ever-growing particle trail is required. Continuous scene motion and in-flight pointer/ripple tweens pause offscreen, in background tabs, on page suspension, on manual opt-out or when reduced motion is preferred, preserving their phase for resume. Pointer parallax/magnetism requires a fine hover pointer and a viewport above 900px. The motion control is initially hidden, so a blocked bundle leaves a complete, static scenic homepage; installer tabs, copy/fallback and FAQ remain independently usable.
+
+Verify with `pnpm -C apps/relay typecheck`, `pnpm -C apps/relay test`, and `pnpm -C apps/relay exec wrangler deploy --dry-run`. Do not deploy the Worker until ready to publish the homepage.
+
 ### 1-Line Install (Windows · macOS · Linux)
 
 **Windows (PowerShell):**

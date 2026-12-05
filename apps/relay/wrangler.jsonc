@@ -3,6 +3,15 @@
   "name": "nekohub-relay",
   "main": "src/index.ts",
   "compatibility_date": "2026-04-01",
+  "build": {
+    "command": "pnpm build:home",
+    "watch_dir": ["./client", "./src"]
+  },
+  "assets": {
+    "directory": "./public",
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
   "routes": [
     {
       "pattern": "nekohub.holilihu.online",
